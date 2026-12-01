@@ -110,7 +110,7 @@
       studyRoom.classList.remove("an");
       studyRoom.classList.add("trang-vao");
       window.scrollTo({ top: 0, behavior: "smooth" });
-      renderIn(studyRoomContent);
+      renderIn(studyRoomContent, lesson);
     } else {
       render();
     }
@@ -160,8 +160,8 @@
     return correct;
   }
 
-  function renderLesson(course, targetContent = content) {
-    const lesson = filteredLessons(course).find((item) => item.id === selectedLessonId);
+  function renderLesson(course, targetContent = content, selectedLesson = null) {
+    const lesson = selectedLesson || filteredLessons(course).find((item) => item.id === selectedLessonId);
     if (!lesson) {
     renderEmptyState(filteredLessons(course), targetContent);
       return;
@@ -251,17 +251,17 @@
     const retry = element("button", "🔀 Làm lại · đảo câu và đáp án", "gt-lam-lai-bai");
     retry.type = "button";
     retry.addEventListener("click", () => {
-      if (studyRoomContent && !studyRoom.classList.contains("an")) renderIn(studyRoomContent);
+      if (studyRoomContent && !studyRoom.classList.contains("an")) renderIn(studyRoomContent, lesson);
       else render();
     });
     panel.append(retry);
     targetContent.replaceChildren(panel);
   }
 
-  function renderIn(targetContent) {
+  function renderIn(targetContent, lesson = null) {
     const course = selectedCourse();
     targetContent.replaceChildren();
-    renderLesson(course, targetContent);
+    renderLesson(course, targetContent, lesson);
   }
 
   function render() {
