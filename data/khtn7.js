@@ -190,8 +190,12 @@
       choices = [answer, "không tạo hợp tử", "chỉ phân đôi một tế bào", "không truyền vật chất di truyền"];
     }
     const correct = String(answer);
-    const options = choices || [correct, String(Number(answer) + 1), String(Number(answer) - 1), String(Number(answer) + 2)];
-    return q(`k7-b${String(lessonIndex + 1).padStart(2, "0")}-q${String(index + 1).padStart(2, "0")}`, levels[index], prompt, options, 0, explanation);
+    const options = (choices ? choices.map(String) : [correct, String(Number(answer) + 1), String(Number(answer) - 1), String(Number(answer) + 2)]);
+    const correctIndex = options.indexOf(correct);
+    if (correctIndex === -1) {
+      throw new Error(`Câu hỏi không chứa đáp án đúng trong các lựa chọn: ${prompt}`);
+    }
+    return q(`k7-b${String(lessonIndex + 1).padStart(2, "0")}-q${String(index + 1).padStart(2, "0")}`, levels[index], prompt, options, correctIndex, explanation);
   }
   const lessons = curriculum.map(([title, theory, area, topic], lessonIndex) => ({
     id: `khtn7-bai-${lessonIndex + 1}`,

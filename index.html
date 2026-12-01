@@ -12,7 +12,7 @@
   <div id="trang-chu">
     <header class="hero">
       <div class="tai-khoan-actions">
-        <button class="nut-chinh" id="nut-dang-nhap-google" type="button">Đăng nhập bằng Google</button>
+        <button class="nut-chinh nut-dang-nhap-thuong" id="nut-dang-nhap-google" type="button"><span>🎁</span> Đăng nhập · nhận 10 💎</button>
         <button class="nut-phu an" id="nut-dang-xuat-google" type="button">Đăng xuất</button>
       </div>
       <div class="logo">🗺️ StudyMap</div>
@@ -23,6 +23,39 @@
         <span>✅ Chấm điểm tức thì</span>
         <span>💡 Giải thích từng câu</span>
       </div>
+
+      <section class="chuoi-hoc" id="chuoi-hoc" aria-label="Chuỗi học tập hàng ngày">
+        <div class="chuoi-dau">
+          <span class="chuoi-lua" id="chuoi-lua">🔥</span>
+          <div>
+            <p>Chuỗi học tập</p>
+            <strong><span id="so-ngay-chuoi">0</span> ngày liên tiếp</strong>
+          </div>
+        </div>
+        <div class="tuan-chuoi" id="tuan-chuoi" aria-label="Tình trạng học 7 ngày gần nhất"></div>
+        <div class="cuoi-doan-thong-ke">
+          <span class="tim-hoc" title="Tim hồi sinh">❤️ <b id="so-tim">5</b></span>
+          <span class="khiem-bao-ve" title="Khiên bảo vệ chuỗi">🛡️ <b id="so-khien">0</b></span>
+          <button class="chuoi-nhan" id="nut-cua-hang" type="button" aria-label="Mở cửa hàng">
+            <span>💎</span><b id="so-gem">0</b><small>Cửa hàng</small>
+          </button>
+        </div>
+      </section>
+
+      <section class="pet-doc an" id="pet-doc" aria-label="Bạn thú học tập">
+        <button class="pet-dau" id="pet-dau" type="button" aria-label="Cho pet ăn">
+          <span class="pet-anh" id="pet-anh">🐱</span>
+          <span class="pet-mat"></span>
+        </button>
+        <div class="pet-thong-tin">
+          <div><strong id="pet-ten">Mochi</strong><span id="pet-cap-do">Cấp 1</span></div>
+          <div class="pet-doi-noi"><i id="pet-doi"></i></div>
+          <div class="pet-kinh-nghiem"><i id="pet-kinh-nghiem"></i></div>
+          <small class="pet-xp-label" id="pet-xp-label">0/50 XP tới cấp tiếp</small>
+          <small><span id="pet-thuc-an">0</span> phần thức ăn · hôm nay</small>
+        </div>
+        <button class="pet-an" id="pet-an" type="button">Cho ăn 🍎</button>
+      </section>
     </header>
 
     <main class="container">
@@ -125,6 +158,29 @@
       </section>
     </main>
   </div>
+
+  <aside class="pet-companion an" id="pet-companion" aria-label="Bạn thú học tập nổi">
+    <div class="pet-bubble" id="pet-bubble">Sẵn sàng học cùng bạn!</div>
+    <button class="pet-companion-body" id="pet-companion-body" type="button" aria-label="Cho pet ăn">
+      <span class="pet-shadow"></span>
+      <span class="pet-face" id="pet-companion-face">🐱</span>
+      <span class="pet-spark pet-spark-a">✦</span>
+      <span class="pet-spark pet-spark-b">✨</span>
+    </button>
+  </aside>
+
+  <section id="trang-bai-hoc" class="an trang-phong-hoc" aria-label="Phòng học bài">
+    <div class="phong-hoc-khung">
+      <header class="phong-hoc-dau">
+        <div>
+          <p class="nhan-trang">STUDYMAP · PHÒNG HỌC</p>
+          <h2 id="tieu-de-phong-hoc">Học bài</h2>
+        </div>
+        <button class="nut-phu" id="nut-thoat-phong-hoc" type="button">← Chọn bài khác</button>
+      </header>
+      <div id="gt-noi-dung-phong" class="gt-khu-vuc-noi-dung" aria-live="polite"></div>
+    </div>
+  </section>
 
   <section id="trang-tieng-anh" class="an trang-phu">
     <div class="bai-thi">
@@ -338,7 +394,76 @@
   <script src="data/toan9.js"></script>
   <script src="data/khtn9.js"></script>
   <script src="data/tienganh9.js"></script>
+  <script src="data/tinhoc6.js"></script>
+  <script src="data/tinhoc7.js"></script>
+  <script src="data/tinhoc8.js"></script>
+  <script src="data/tinhoc9.js"></script>
   <script src="data/curriculum-ui.js"></script>
+
+  <div class="popup-pet an" id="popup-pet" role="dialog" aria-modal="true" aria-labelledby="pet-chon-tieu-de">
+    <div class="pet-chon-khung">
+      <p class="pet-chon-nhan">MỜI PHÒNG LAB NÀY</p>
+      <h2 id="pet-chon-tieu-de">Chọn bạn học cùng nhé!</h2>
+      <p>Chọn 1 người bạn sẽ theo bạn mỗi ngày. Hoàn thành câu đúng để nhận thức ăn nuôi pet.</p>
+      <div class="pet-options">
+        <button type="button" class="pet-option" data-pet="cat" data-name="Mochi"><span>🐱</span><strong>Mochi</strong><small>Mèo toán học</small></button>
+        <button type="button" class="pet-option" data-pet="dog" data-name="Bông"><span>🐶</span><strong>Bông</strong><small>Chó chăm chỉ</small></button>
+        <button type="button" class="pet-option" data-pet="rabbit" data-name="Tuti"><span>🐰</span><strong>Tuti</strong><small>Thỏ vui vẻ</small></button>
+        <button type="button" class="pet-option" data-pet="dragon" data-name="Draco"><span>🐲</span><strong>Draco</strong><small>Rồng thách thức</small></button>
+        <button type="button" class="pet-option" data-pet="robot" data-name="Bibi"><span>🤖</span><strong>Bibi</strong><small>Robot AI</small></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="popup-cua-hang an" id="popup-cua-hang" role="dialog" aria-modal="true" aria-labelledby="cua-hang-tieu-de">
+    <div class="cua-hang-khung">
+      <div class="cua-hang-dau">
+        <div>
+          <p>CỬA HÀNG STUDYMAP</p>
+          <h2 id="cua-hang-tieu-de">Đổi phần thưởng</h2>
+        </div>
+        <button class="cua-hang-dong" id="nut-dong-cua-hang" type="button" aria-label="Đóng cửa hàng">×</button>
+      </div>
+      <div class="cua-hang-kim-cuong"><span>💎</span><b id="cua-hang-gem">0</b> kim cương</div>
+      <div class="shop-grid">
+        <article class="shop-item">
+          <span class="shop-icon">❤️</span>
+          <h3>1 Tim</h3>
+          <p>Hồi sinh một lượt khi trả lời sai.</p>
+          <button class="shop-buy" type="button" data-buy="heart" data-price="8">Mua · 8 💎</button>
+        </article>
+        <article class="shop-item">
+          <span class="shop-icon">🛡️</span>
+          <h3>Khiên chuỗi</h3>
+          <p>Bảo vệ chuỗi 1 ngày nếu hôm đó quên học.</p>
+          <button class="shop-buy" type="button" data-buy="shield" data-price="25">Mua · 25 💎</button>
+        </article>
+        <article class="shop-item">
+          <span class="shop-icon">🍎</span>
+          <h3>5 phần thức ăn</h3>
+          <p>Cho pet thêm no bụng và tăng cảm xúc mỗi ngày.</p>
+          <button class="shop-buy" type="button" data-buy="food" data-price="10">Mua · 10 💎</button>
+        </article>
+        <article class="shop-item">
+          <span class="shop-icon">🌈</span>
+          <h3>Khung cầu vồng</h3>
+          <p>Trang trí lửa chuỗi trong 7 ngày.</p>
+          <button class="shop-buy" type="button" data-buy="rainbow" data-price="35">Mua · 35 💎</button>
+        </article>
+      </div>
+    </div>
+  </div>
+
+  <div class="popup-chuoi an" id="popup-chuoi" role="dialog" aria-modal="true" aria-labelledby="popup-chuoi-tieu-de">
+    <div class="popup-chuoi-khung">
+      <div class="popup-bong" aria-hidden="true">🎉</div>
+      <p class="popup-nhan" id="popup-chuoi-nhan">PHẦN THƯỞNG HỌC TẬP</p>
+      <h2 id="popup-chuoi-tieu-de">Chuỗi mới!</h2>
+      <p id="popup-chuoi-mo-ta">Bạn vừa duy trì thói quen học mỗi ngày.</p>
+      <button class="nut-chinh" id="nut-dong-popup-chuoi" type="button">Tiếp tục học!</button>
+    </div>
+  </div>
+
   <script src="script.js"></script>
 </body>
 </html>

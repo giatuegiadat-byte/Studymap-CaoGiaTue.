@@ -8,7 +8,7 @@
   function register(grade, subject, course) {
     const validLevels = ["nhan-biet", "thong-hieu", "van-dung", "van-dung-cao"];
     const exerciseIds = new Set();
-    if (!grades[String(grade)] || !["toan", "khtn", "tienganh"].includes(subject)) {
+    if (!grades[String(grade)] || !["toan", "khtn", "tienganh", "tinhoc"].includes(subject)) {
       throw new Error(`Môn/khối không hợp lệ: ${subject}${grade}`);
     }
     if (!course.lessons.length || !course.exams.length) {

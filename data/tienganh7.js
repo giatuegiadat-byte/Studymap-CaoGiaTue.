@@ -109,7 +109,7 @@
           ["You are ill. You ___ do strenuous exercise today.", "shouldn't"]
         ];
         const [stem, answer] = pick(items);
-        set(stem, answer, ["shouldn't", "can to", "did"], "Use should for good advice and shouldn't for advice against an action.");
+        set(stem, answer, ["can to", "did", "eats"], "Use should for good advice and shouldn't for advice against an action.");
       } else {
         const items = [
           ["Choose the correct simple sentence.", "We eat vegetables every day."],
@@ -253,11 +253,11 @@
           ["Our school year starts ___ September.", "in"],
           ["The English test is ___ Friday.", "on"],
           ["The lesson begins ___ 8 o'clock.", "at"],
-          ["We have a break ___ the morning.", "in"],
-          ["The school trip is ___ 15 May.", "on"]
+          ["We play in the schoolyard ___ the break.", "during"],
+          ["The library is ___ the main entrance.", "near"]
         ];
         const [stem, answer] = pick(items);
-        set(stem, answer, ["at", "on", "in"].filter((choice) => choice !== answer), "Use in with months/parts of the day, on with days/dates, and at with clock times.");
+        set(stem, answer, ["at", "on", "in", "during", "near"].filter((choice) => choice !== answer).slice(0, 3), "Use in with months/parts of the day, on with days/dates, at with clock times, and choose a location/time preposition that fits the context.");
       } else if (stage === 1) {
         const items = [
           ["The library is ___ the science lab and the computer room.", "between"],
@@ -267,7 +267,7 @@
           ["The school garden is ___ the library, beside it.", "next to"]
         ];
         const [stem, answer] = pick(items);
-        set(stem, answer, ["under", "between", "behind"].filter((choice) => choice !== answer), "The preposition describes the location stated in the sentence.");
+        set(stem, answer, ["under", "between", "behind", "opposite", "next to", "in", "on"].filter((choice) => choice !== answer).slice(0, 3), "The preposition describes the location stated in the sentence.");
       } else if (stage === 2) {
         const items = [
           ["We have Science ___ Tuesday afternoon.", "on"],
@@ -277,7 +277,7 @@
           ["The principal's office is ___ the entrance, across the hall.", "opposite"]
         ];
         const [stem, answer] = pick(items);
-        set(stem, answer, ["in", "at", "under"].filter((choice) => choice !== answer), "Choose a time preposition or place preposition that fits the clue.");
+        set(stem, answer, ["in", "at", "under", "on", "during", "near", "opposite"].filter((choice) => choice !== answer).slice(0, 3), "Choose a time preposition or place preposition that fits the clue.");
       } else {
         const items = [
           ["Choose the correct sentence.", "The music room is next to the library."],
@@ -309,7 +309,7 @@
           ["There ___ be fewer cars in this town.", "used to"]
         ];
         const [stem, answer] = pick(items);
-        set(stem, answer, ["use to", "used", "would to"], "Used to describes a past habit or state; after did/didn't use the base form use to.");
+        set(stem, answer, ["use to", "used", "would to", "used to", "use"].filter((choice) => choice !== answer).slice(0, 3), "Used to describes a past habit or state; after did/didn't use the base form use to.");
       } else if (stage === 2) {
         const items = [
           ["It is 4 km from the station to the school. Ask about the distance.", "How far is it from the station to the school?"],
@@ -361,7 +361,14 @@
           ["The film was funny, ___ the ending was sad.", "but"]
         ];
         const [stem, answer] = pick(items);
-        set(stem, answer, ["Despite", "Although", "because"].filter((choice) => choice !== answer), "Although is followed by a clause; despite is followed by a noun phrase or V-ing.");
+        const wrongOptions = [
+          ["Despite", "Because", "Therefore"],
+          ["Although", "Because", "So"],
+          ["go", "will go", "going"],
+          ["was", "are", "be"],
+          ["and", "so", "or"]
+        ][v];
+        set(stem, answer, wrongOptions, "Although is followed by a clause; despite is followed by a noun phrase or V-ing.");
       } else {
         const items = [
           ["Choose the correct sentence.", "Although the film was sad, I liked it."],
@@ -519,7 +526,7 @@
           ["They crossed ___ Atlantic Ocean by ship.", "the"]
         ];
         const [stem, answer] = pick(items);
-        set(stem, answer, ["a", "an", "the"].filter((choice) => choice !== answer).slice(0, 3), "Use no article for a language in general; use the with unique places and some country names.");
+        set(stem, answer, ["a", "an", "the", "some"].filter((choice) => choice !== answer).slice(0, 3), "Use no article for a language in general; use the with unique places and some country names.");
       } else if (stage === 2) {
         const items = [
           ["___ New Zealand is an island country.", "No article"],

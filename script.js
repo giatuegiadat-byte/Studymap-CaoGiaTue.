@@ -1,4 +1,5 @@
 (() => {
+let taiKhoanDangNhap = null;
 const nganHangCauHoi = {
   6: {
     toan: [
@@ -97,6 +98,10 @@ const nganHangCauHoi = {
     ]
   }
 };
+
+["6", "7", "8", "9"].forEach((khoi) => {
+  if (!nganHangCauHoi[khoi].tinhoc) nganHangCauHoi[khoi].tinhoc = [];
+});
 
 function taoCauTracNghiem(question, correct, distractors, topic, explanation, extra = {}) {
   const options = [...new Set([correct, ...distractors])].slice(0, 4);
@@ -1360,7 +1365,7 @@ function moRongNganHang() {
   });
 }
 
-const tenMon = { toan: "Toán", khtn: "Khoa học tự nhiên", anh: "Tiếng Anh" };
+const tenMon = { toan: "Toán", khtn: "Khoa học tự nhiên", anh: "Tiếng Anh", tinhoc: "Tin học" };
 const tenPhanMonKHTN = { ly: "Vật lý", hoa: "Hóa học", sinh: "Sinh học" };
 const dangDe = {
   "15p": { ten: "Đề 15 phút", giay: 15 * 60 },
@@ -1371,6 +1376,411 @@ const dangDe = {
 const keyNganHang = "studymap-question-bank";
 const keyBaiLam = "studymap-attempts";
 const keyBaiLamTaiKhoan = "studymap-attempts-user";
+const keyChuoiHoc = "studymap-learning-streak";
+function layNgayHomNay() {
+  const now = new Date();
+  const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+}
+
+function doiNgay(day, offset) {
+  const date = new Date(`${day}T12:00:00`);
+  date.setDate(date.getDate() + offset);
+  return layNgayTheoDate(date);
+}
+
+function layNgayTheoDate(date) {
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+}
+
+function readChuoiHoc() {
+  try {
+    const state = JSON.parse(localStorage.getItem(keyChuoiHoc));
+    const defaults = { streak: 0, longest: 0, gems: 0, hearts: 5, shields: 0, rainbow: false, food: 0, hunger: 20, pet: "", petName: "", petXp: 0, lastFedDate: "", lastHungerDate: "", loginRewardDate: "", lastDate: "", history: [], claimed: {} };
+    return state ? { ...defaults, ...state, claimed: state.claimed || {} } : defaults;
+  } catch (_) {
+    return { streak: 0, longest: 0, gems: 0, hearts: 5, shields: 0, rainbow: false, food: 0, hunger: 20, pet: "", petName: "", petXp: 0, lastFedDate: "", lastHungerDate: "", loginRewardDate: "", lastDate: "", history: [], claimed: {} };
+  }
+}
+
+function saveChuoiHoc(state) {
+  localStorage.setItem(keyChuoiHoc, JSON.stringify(state));
+}
+
+function popupChuoi(tieuDe, moTa, nhan) {
+  document.getElementById("popup-chuoi-tieu-de").textContent = tieuDe;
+  document.getElementById("popup-chuoi-mo-ta").textContent = moTa;
+  document.getElementById("popup-chuoi-nhan").textContent = nhan;
+  document.getElementById("popup-chuoi").classList.remove("an");
+}
+
+function taoPhaoHoa() {
+  const layer = document.createElement("div");
+  layer.className = "lop-phao-hoa";
+  const colors = ["#f59e0b", "#22c55e", "#3b82f6", "#ec4899", "#8b5cf6"];
+  for (let i = 0; i < 34; i += 1) {
+    const piece = document.createElement("span");
+    const angle = (Math.PI * 2 * i) / 34;
+    const distance = 90 + Math.random() * 170;
+    piece.style.setProperty("--dx", `${Math.cos(angle) * distance}px`);
+    piece.style.setProperty("--dy", `${Math.sin(angle) * distance}px`);
+    piece.style.setProperty("--mau", colors[i % colors.length]);
+    piece.style.animationDelay = `${Math.random() * 0.12}s`;
+    layer.append(piece);
+  }
+  document.body.append(layer);
+  setTimeout(() => layer.remove(), 1400);
+}
+
+function capNhatChuoiHoc() {
+  const today = layNgayHomNay();
+  const state = readChuoiHoc();
+  if (state.lastDate === today) {
+    renderChuoiHoc(state);
+    return state;
+  }
+  if (state.lastDate && doiNgay(state.lastDate, 1) === today) {
+    state.streak += 1;
+  } else if (state.lastDate && doiNgay(state.lastDate, 2) === today && state.shields > 0) {
+    state.shields -= 1;
+    state.streak += 1;
+  } else {
+    state.streak = 1;
+  }
+  state.longest = Math.max(state.longest, state.streak);
+  state.lastDate = today;
+  state.history = [...new Set([...(state.history || []), today])].slice(-60);
+  let reward = 0;
+  [3, 7, 14, 30, 60].forEach((milestone) => {
+    if (state.streak === milestone && !state.claimed[milestone]) {
+      state.claimed[milestone] = true;
+      reward = milestone === 3 ? 5 : milestone === 7 ? 10 : milestone === 14 ? 20 : milestone === 30 ? 40 : 80;
+      state.gems += reward;
+    }
+  });
+  if (reward === 0) state.gems += 1;
+  saveChuoiHoc(state);
+  renderChuoiHoc(state);
+  popupChuoi(
+    reward ? `Mốc ${state.streak} ngày!` : `${state.streak} ngày liên tiếp!`,
+    reward ? `Tuyệt vời! Bạn nhận ${reward} viên kim cương để duy trì chuỗi học tập.` : "Mỗi ngày đều có tiến bộ nhỏ. Hôm nay bạn đã hoàn thành một buổi học!",
+    reward ? "PHẦN THƯỞNG MỚI" : "CHƯƠNG TRÌNH ĐÃ THÊM CHUỖI"
+  );
+  taoPhaoHoa();
+  return state;
+}
+
+function setPetCompanion(state, mood = "ready", message = "") {
+  const companion = document.getElementById("pet-companion");
+  if (!companion) return;
+  companion.classList.remove("an");
+  if (!state.pet) {
+    companion.classList.remove("pet-vui", "pet-an", "pet-sai", "pet-no");
+    document.getElementById("pet-companion-face").textContent = "🥚";
+    const bubble = document.getElementById("pet-bubble");
+    bubble.textContent = message || (typeof taiKhoanDangNhap !== "undefined" && taiKhoanDangNhap
+      ? "Chọn 1 bạn thú để nở trứng!"
+      : "Đăng nhập để nở pet và lưu chuỗi học!");
+    return;
+  }
+  document.getElementById("pet-companion-face").textContent = { cat:"🐱", dog:"🐶", rabbit:"🐰", dragon:"🐲", robot:"🤖" }[state.pet] || "🐱";
+  companion.classList.remove("pet-vui", "pet-an", "pet-sai", "pet-no");
+  void companion.offsetWidth;
+  if (mood !== "ready") companion.classList.add(`pet-${mood}`);
+  const bubble = document.getElementById("pet-bubble");
+  if (message) bubble.textContent = message;
+}
+
+function capNhatDoDoiPet(state) {
+  if (!state.pet) return state;
+  const today = layNgayHomNay();
+  if (state.lastHungerDate !== today) {
+    if (state.lastHungerDate) {
+      let missedDays = 0;
+      for (let offset = 1; offset <= 7; offset += 1) {
+        if (doiNgay(state.lastHungerDate, offset) === today) {
+          missedDays = offset;
+          break;
+        }
+      }
+      if (missedDays > 1) state.hunger = Math.max(0, state.hunger - Math.min(25, missedDays * 8));
+    }
+    state.lastHungerDate = today;
+  }
+  return state;
+}
+
+function tienTrinhCapPet(xp = 0) {
+  const thresholds = [0, 50, 130, 240, 380, 550, 750, 980, 1240, 1530, 1850];
+  let level = 1;
+  while (level < thresholds.length && xp >= thresholds[level]) level += 1;
+  const start = thresholds[level - 1];
+  const next = thresholds[level];
+  return {
+    level,
+    current: xp - start,
+    required: next === undefined ? 0 : next - start,
+    percent: next === undefined ? 100 : Math.min(100, ((xp - start) / (next - start)) * 100),
+    maxed: next === undefined
+  };
+}
+
+function renderChuoiHoc(state = readChuoiHoc()) {
+  state = capNhatDoDoiPet(state);
+  const today = layNgayHomNay();
+  document.getElementById("so-ngay-chuoi").textContent = state.streak;
+  document.getElementById("so-gem").textContent = state.gems;
+  document.getElementById("so-tim").textContent = state.hearts;
+  document.getElementById("so-khien").textContent = state.shields;
+  document.getElementById("cua-hang-gem").textContent = state.gems;
+  const petDoc = document.getElementById("pet-doc");
+  document.getElementById("chuoi-hoc").classList.toggle("dang-chay", state.lastDate === today && state.streak > 0);
+  if (state.pet) {
+    petDoc.classList.remove("an");
+    document.getElementById("pet-anh").textContent = { cat:"🐱", dog:"🐶", rabbit:"🐰", dragon:"🐲", robot:"🤖" }[state.pet] || "🐱";
+    document.getElementById("pet-ten").textContent = state.petName || "Bạn nhỏ";
+    document.getElementById("pet-thuc-an").textContent = state.food;
+    document.getElementById("pet-doi").style.width = `${Math.min(100, state.hunger)}%`;
+    const petProgress = tienTrinhCapPet(state.petXp || 0);
+    document.getElementById("pet-cap-do").textContent = `Cấp ${petProgress.level}`;
+    document.getElementById("pet-kinh-nghiem").style.width = `${petProgress.percent}%`;
+    document.getElementById("pet-xp-label").textContent = petProgress.maxed
+      ? "Đã đạt cấp tối đa · Huyền thoại!"
+      : `${petProgress.current}/${petProgress.required} XP tới cấp tiếp`;
+    document.getElementById("pet-doc").classList.toggle("pet-dang-len-cap", petProgress.current === 0 && petProgress.level > 1);
+    setPetCompanion(state, "ready", state.hunger <= 20
+      ? "Mình đang đói nè… làm đúng để kiếm đồ ăn nhé!"
+      : state.hunger > 70
+        ? `No căng rồi! Mình đang ở cấp ${petProgress.level} ✨`
+        : `Cấp ${petProgress.level} · học đúng để mình lên cấp nhé!`);
+  } else {
+    petDoc.classList.add("an");
+    document.getElementById("pet-doc").classList.remove("pet-dang-len-cap");
+    setPetCompanion(state);
+  }
+  document.querySelectorAll(".shop-buy").forEach((button) => {
+    const price = Number(button.dataset.price);
+    button.disabled = state.gems < price;
+  });
+  document.getElementById("chuoi-lua").classList.toggle("chay", state.streak > 0);
+  document.getElementById("chuoi-lua").classList.toggle("rainbow", state.rainbow);
+  const week = document.getElementById("tuan-chuoi");
+  week.replaceChildren();
+  const names = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+  for (let offset = -6; offset <= 0; offset += 1) {
+    const day = doiNgay(today, offset);
+    const date = new Date(`${day}T12:00:00`);
+    const item = document.createElement("span");
+    item.className = "ngay-chuoi" + (day === today ? " hom-nay" : "") + ((state.history || []).includes(day) ? " da-hoc" : "");
+    item.innerHTML = `<i>${(state.history || []).includes(day) ? "✓" : ""}</i><b>${names[(date.getDay() + 6) % 7]}</b>`;
+    week.append(item);
+  }
+}
+
+function bayKimCuong(source, amount = 1) {
+  const target = document.getElementById("nut-cua-hang")?.getBoundingClientRect();
+  if (!target) return;
+  for (let index = 0; index < Math.min(amount, 12); index += 1) {
+    const diamond = document.createElement("span");
+    diamond.className = "kim-cuong-bay";
+    diamond.textContent = "💎";
+    const rect = source?.getBoundingClientRect?.() || { left: window.innerWidth / 2, top: window.innerHeight / 2, width: 0, height: 0 };
+    diamond.style.left = `${rect.left + rect.width / 2 + (Math.random() * 30 - 15)}px`;
+    diamond.style.top = `${rect.top + rect.height / 2}px`;
+    const targetX = target.left + target.width / 2;
+    const targetY = target.top + target.height / 2;
+    diamond.style.setProperty("--bay-y", `${targetY - rect.top}px`);
+    diamond.animate([
+      { transform: `translate(-50%, 0) scale(.7)`, left: `${rect.left + rect.width / 2}px`, top: `${rect.top + rect.height / 2}px` },
+      { transform: `translate(-50%, -55px) scale(1.15)`, left: `${targetX}px`, top: `${targetY - 20}px`, opacity: 1, offset: 0.7 },
+      { transform: `translate(-50%, 0) scale(.8)`, left: `${targetX}px`, top: `${targetY}px`, opacity: 0 }
+    ], { duration: 850 + index * 35, easing: "cubic-bezier(.18,.7,.25,1)", fill: "forwards" });
+    document.body.append(diamond);
+    setTimeout(() => diamond.remove(), 1300);
+  }
+}
+
+function congKimCuong(amount, source) {
+  const state = readChuoiHoc();
+  const oldLevel = tienTrinhCapPet(state.petXp || 0).level;
+  state.gems += amount;
+  if (state.pet) {
+    state.food += amount;
+    state.hunger = Math.min(100, state.hunger + 3 * amount);
+    state.petXp = (state.petXp || 0) + amount * 10;
+    state.lastFedDate = layNgayHomNay();
+  }
+  saveChuoiHoc(state);
+  renderChuoiHoc(state);
+  bayKimCuong(source, amount);
+  if (state.pet && tienTrinhCapPet(state.petXp).level > oldLevel) {
+    const newLevel = tienTrinhCapPet(state.petXp).level;
+    document.getElementById("pet-doc").classList.add("pet-dang-len-cap");
+    setPetCompanion(state, "vui", `Lên cấp ${newLevel}! Mình tự hào về bạn! 🎉`);
+    taoPhaoHoa();
+    popupChuoi(`Pet lên cấp ${newLevel}!`, "Mỗi câu đúng giúp bạn thú trưởng thành. Tiếp tục học để mở thêm cấp mới nhé!", "LEVEL UP");
+  }
+  return state;
+}
+
+function xuLyTraLoiDungSai(dung, source) {
+  const state = readChuoiHoc();
+  if (dung) {
+    const updatedState = congKimCuong(1, source);
+    setPetCompanion(updatedState, "vui", "Chính xác! +1 💎 · +1 🍎 · +10 XP");
+    source?.classList?.remove("cau-dung-bay");
+    void source?.offsetWidth;
+    source?.classList?.add("cau-dung-bay");
+  } else {
+    setPetCompanion(state, "sai", "Không sao! Chúng mình xem lại rồi làm câu tiếp nhé.");
+    if (state.hearts > 0) {
+      state.hearts -= 1;
+      saveChuoiHoc(state);
+      renderChuoiHoc(state);
+    }
+    source?.classList?.remove("cau-sai-rung");
+    void source?.offsetWidth;
+    source?.classList?.add("cau-sai-rung");
+    const rect = source?.getBoundingClientRect?.();
+    if (rect) {
+      const heart = document.createElement("span");
+      heart.className = "heart-loss";
+      heart.textContent = "−❤️";
+      heart.style.left = `${rect.left + rect.width / 2}px`;
+      heart.style.top = `${rect.top + 20}px`;
+      document.body.append(heart);
+      setTimeout(() => heart.remove(), 900);
+    }
+  }
+}
+
+function choPetAn() {
+  const state = readChuoiHoc();
+  if (!state.pet) {
+    document.getElementById("popup-pet").classList.remove("an");
+    return;
+  }
+  if (state.food <= 0) {
+    popupChuoi("Pet đang chờ món ăn!", "Trả lời đúng để nhận thêm thức ăn hoặc mua 5 phần tại cửa hàng.", "THỨC ĂN");
+    return;
+  }
+  state.food -= 1;
+  state.hunger = Math.min(100, state.hunger + 12);
+  state.lastFedDate = layNgayHomNay();
+  saveChuoiHoc(state);
+  renderChuoiHoc(state);
+  const pet = document.getElementById("pet-dau");
+  pet.classList.remove("pet-an-vui");
+  void pet.offsetWidth;
+  pet.classList.add("pet-an-vui");
+  setPetCompanion(readChuoiHoc(), "an", "Ngon quá! Cảm ơn bạn!");
+  document.getElementById("pet-an").classList.add("vui");
+  setTimeout(() => document.getElementById("pet-an").classList.remove("vui"), 600);
+  const rect = document.getElementById("pet-dau").getBoundingClientRect();
+  const food = document.createElement("span");
+  food.className = "thuc-an-bay";
+  food.textContent = "🍎";
+  food.style.left = `${window.innerWidth / 2}px`;
+  food.style.top = `${Math.max(90, rect.top + 20)}px`;
+  food.style.setProperty("--food-y", `${rect.top - window.innerHeight / 2}px`);
+  document.body.append(food);
+  setTimeout(() => food.remove(), 1100);
+  if (window.phatAmTuongTac) window.phatAmTuongTac("dung");
+}
+
+function chonPet(pet, name) {
+  const state = readChuoiHoc();
+  state.pet = pet;
+  state.petName = name;
+  state.gems += 10;
+  state.food += 5;
+  state.hunger = 35;
+  state.petXp = 0;
+  state.food = Math.max(state.food, 2);
+  state.lastFedDate = layNgayHomNay();
+  state.lastHungerDate = layNgayHomNay();
+  localStorage.setItem(`studymap-pet-chosen:${typeof taiKhoanDangNhap !== "undefined" ? (taiKhoanDangNhap?.uid || "guest") : "guest"}`, pet);
+  saveChuoiHoc(state);
+  renderChuoiHoc(state);
+  document.getElementById("popup-pet").classList.add("an");
+  setPetCompanion(state, "vui", `Chào bạn! Mình là ${name}, bắt đầu nào!`);
+  taoPhaoHoa();
+  popupChuoi(`Chào ${name}!`, "Trả lời đúng để nhận kim cương và thức ăn nuôi bạn nhỏ.", "BẠN HỌC MỚI");
+}
+
+function moPopupPetNeuCan(user) {
+  if (!user) return;
+  const state = readChuoiHoc();
+  const key = `studymap-pet-chosen:${user.uid}`;
+  if (!state.pet || !localStorage.getItem(key)) {
+    setPetCompanion(state, "ready", "Đăng nhập thành công! Chọn pet để nhận 5 phần thức ăn!");
+    document.getElementById("popup-pet").classList.remove("an");
+  } else {
+    const today = layNgayHomNay();
+    if (state.loginRewardDate !== today) {
+      state.gems += 10;
+      state.food += 5;
+      state.loginRewardDate = today;
+      saveChuoiHoc(state);
+      renderChuoiHoc(state);
+      setPetCompanion(state, "vui", "Chào mừng trở lại! +10 💎 · +5 🍎 hôm nay!");
+    }
+  }
+}
+
+function muaVatPham(type, price) {
+  const state = readChuoiHoc();
+  if (state.gems < price) return;
+  state.gems -= price;
+  if (type === "heart") state.hearts += 1;
+  if (type === "shield") state.shields += 1;
+  if (type === "food") state.food += 5;
+  if (type === "rainbow") state.rainbow = true;
+  saveChuoiHoc(state);
+  renderChuoiHoc(state);
+  popupChuoi("Đã mua thành công!", type === "heart" ? "Bạn nhận thêm 1 tim để tiếp tục hành trình." : type === "shield" ? "Một khiên mới đã sẵn sàng bảo vệ chuỗi học." : "Khung cầu vồng đã được kích hoạt cho chuỗi học!", "CỬA HÀNG");
+}
+
+window.congKimCuong = congKimCuong;
+window.xuLyTraLoiDungSai = xuLyTraLoiDungSai;
+window.capNhatChuoiHoc = capNhatChuoiHoc;
+window.renderChuoiHoc = renderChuoiHoc;
+renderChuoiHoc();
+setPetCompanion(readChuoiHoc(), "ready", typeof taiKhoanDangNhap !== "undefined" && taiKhoanDangNhap
+  ? "Chọn một bạn thú để bắt đầu!"
+  : "Đăng nhập để nở pet và nhận 10 💎!");
+document.getElementById("nut-dong-popup-chuoi").addEventListener("click", () => {
+  document.getElementById("popup-chuoi").classList.add("an");
+});
+document.getElementById("popup-chuoi").addEventListener("click", (event) => {
+  if (event.target.id === "popup-chuoi") event.currentTarget.classList.add("an");
+});
+document.getElementById("nut-cua-hang").addEventListener("click", () => {
+  renderChuoiHoc();
+  document.getElementById("popup-cua-hang").classList.remove("an");
+});
+document.getElementById("nut-dong-cua-hang").addEventListener("click", () => {
+  document.getElementById("popup-cua-hang").classList.add("an");
+});
+document.getElementById("popup-cua-hang").addEventListener("click", (event) => {
+  if (event.target.id === "popup-cua-hang") event.currentTarget.classList.add("an");
+});
+document.querySelectorAll(".shop-buy").forEach((button) => {
+  button.addEventListener("click", () => muaVatPham(button.dataset.buy, Number(button.dataset.price)));
+});
+document.getElementById("pet-an").addEventListener("click", choPetAn);
+document.getElementById("pet-dau").addEventListener("click", choPetAn);
+document.getElementById("pet-companion-body").addEventListener("click", choPetAn);
+document.querySelectorAll(".pet-option").forEach((button) => {
+  button.addEventListener("click", () => chonPet(button.dataset.pet, button.dataset.name));
+});
+document.getElementById("nut-thoat-phong-hoc").addEventListener("click", () => {
+  document.getElementById("trang-bai-hoc").classList.add("an");
+  document.getElementById("trang-chu").classList.remove("an");
+  window.scrollTo({ top: document.getElementById("khu-vuc-giao-trinh")?.offsetTop || 0, behavior: "smooth" });
+});
+
 const soCauMoiDang = { "15p": 10, giuaki: 20, cuoiki: 25, hsg: 12 };
 const soCauDienDapAnMoiDang = { "15p": 2, giuaki: 6, cuoiki: 8, hsg: 5 };
 
@@ -1407,7 +1817,6 @@ let tiengAnMuted = false;
 let boPhatAmAnMung = null;
 let firebaseAuth = null;
 let firebaseDb = null;
-let taiKhoanDangNhap = null;
 let baiLamCaNhan = [];
 const trangChu = document.getElementById("trang-chu");
 const trangLamBai = document.getElementById("trang-lam-bai");
@@ -1573,11 +1982,13 @@ async function napTienDoFirebase(user) {
       .collection("attempts").orderBy("thoiGian", "desc").limit(500).get();
     baiLamCaNhan = snapshots.docs.map((snapshot) => snapshot.data());
     ghiLuuTru(khoaBaiLamHienTai(), baiLamCaNhan);
+    moPopupPetNeuCan(user);
     capNhatTrangThaiTaiKhoan(`Đã đăng nhập: ${user.displayName || user.email}. Tiến độ đang đồng bộ riêng cho tài khoản này.`);
     veLoTrinhCaNhan(baiLamCaNhan);
   } catch (error) {
     console.error("Không tải được lộ trình cá nhân từ Firebase:", error);
     baiLamCaNhan = docLuuTru(khoaBaiLamHienTai(), []);
+    moPopupPetNeuCan(user);
     capNhatTrangThaiTaiKhoan(`Không tải được dữ liệu đám mây: ${error.message}. Kiểm tra Firestore Rules; tiến độ cục bộ vẫn được giữ.`, true);
     veLoTrinhCaNhan(Array.isArray(baiLamCaNhan) ? baiLamCaNhan : []);
   }
@@ -2103,6 +2514,17 @@ function chonMon(mon, kyNang = "") {
     if (mon !== "anh") return true;
     return cauHoi.skill === kyNangAnh;
   });
+  if (mon === "tinhoc" && bank.length === 0 && window.studyMapData?.grades?.[khoiDangChon]?.tinhoc) {
+    const course = window.studyMapData.grades[khoiDangChon].tinhoc;
+    bank = course.lessons.flatMap((lesson) => lesson.exercises.map((item) => ({
+      question: item.question,
+      options: item.options,
+      answer: item.answer,
+      topic: lesson.title,
+      explanation: item.explanation,
+      challenge: item.level === "van-dung-cao"
+    })));
+  }
   if (mon === "toan" && bank.length < 35) {
     bank = [...new Map([...bank, ...moRongToan(khoiDangChon)]
       .map((cauHoi) => [khoaCauHoi(cauHoi), cauHoi])).values()];
@@ -2445,6 +2867,10 @@ function traLoi(luaChon, ghiChu = "", diemMotCau = null) {
 
   const cauHoi = boCauHoiHienTai[cauHoiHienTai];
   const dung = laTraLoiDung(cauHoi, luaChon);
+  if (window.xuLyTraLoiDungSai) {
+    const source = document.getElementById("de-bai") || danhSachDapAn;
+    window.xuLyTraLoiDungSai(dung, source);
+  }
   diemTungCau[cauHoiHienTai] = diemMotCau === null
     ? cauHoi.loaiCauHoi === "tu-luan-nhieu-y"
       ? diemBaiTuLuanNhieuY(cauHoi, luaChon)
@@ -3215,6 +3641,7 @@ function nopBai(hetGio) {
   const phanTich = taoPhanTich();
   const danhSachYeu = phanTich.filter((item) => item.tiLe < 1).slice(0, 3);
   luuBaiLam(dung, diem, phanTich);
+  if (window.capNhatChuoiHoc) window.capNhatChuoiHoc();
 
   danhSachDapAn.replaceChildren();
   phanHoiCau.replaceChildren();
@@ -3685,4 +4112,5 @@ window.veTrangChu = veTrangChu;
 window.moChonTiengAnh = moChonTiengAnh;
 window.moChonKHTN = moChonKHTN;
 window.phatAmTuongTac = phatAmTuongTac;
+window.phatAmPhanHoi = phatAmPhanHoi;
 })();

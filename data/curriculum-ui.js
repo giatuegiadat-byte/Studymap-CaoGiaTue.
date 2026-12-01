@@ -4,6 +4,8 @@
   const branchSelect = document.getElementById("gt-phan-mon");
   const branchLabel = document.getElementById("gt-nhan-phan-mon");
   const content = document.getElementById("gt-noi-dung");
+  const studyRoomContent = document.getElementById("gt-noi-dung-phong");
+  const studyRoom = document.getElementById("trang-bai-hoc");
   const lessonNav = document.getElementById("gt-danh-sach-bai");
   const lessonCount = document.getElementById("gt-so-bai");
   const lessonLevels = ["nhan-biet", "thong-hieu", "van-dung", "van-dung-cao"];
@@ -46,7 +48,7 @@
     return course.lessons.filter((lesson) => lesson.area?.includes(branchSelect.value));
   }
 
-  function renderEmptyState(lessons) {
+  function renderEmptyState(lessons, targetContent = content) {
     const panel = element("article", undefined, "gt-trang-thai-bai");
     panel.append(element("span", "📖", "gt-trang-thai-icon"));
     panel.append(element("h3", lessons.length ? "Chọn một bài trong mục lục" : "Chưa có bài học"));
@@ -56,7 +58,7 @@
         ? "Bấm vào bài muốn học. Lý thuyết và bài tập từ dễ đến khó sẽ mở tại đây."
         : "Phân môn này chưa có bài học ở khối đang chọn."
     ));
-    content.replaceChildren(panel);
+    targetContent.replaceChildren(panel);
   }
 
   function syncSelectors() {
@@ -99,8 +101,19 @@
 
   function openLesson(lesson) {
     selectedLessonId = lesson.id;
-    window.phatAmTuongTac("bat-dau");
-    render();
+    window.phatAmTuongTac?.("bat-dau");
+    if (studyRoom && studyRoomContent) {
+      document.getElementById("tieu-de-phong-hoc").textContent = lesson.title;
+      document.getElementById("trang-chu").classList.add("an");
+      document.getElementById("trang-tieng-anh")?.classList.add("an");
+      document.getElementById("trang-khtn")?.classList.add("an");
+      studyRoom.classList.remove("an");
+      studyRoom.classList.add("trang-vao");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      renderIn(studyRoomContent);
+    } else {
+      render();
+    }
   }
 
   function addQuestion(container, question, groupId) {
@@ -147,10 +160,10 @@
     return correct;
   }
 
-  function renderLesson(course) {
+  function renderLesson(course, targetContent = content) {
     const lesson = filteredLessons(course).find((item) => item.id === selectedLessonId);
     if (!lesson) {
-      renderEmptyState(filteredLessons(course));
+    renderEmptyState(filteredLessons(course), targetContent);
       return;
     }
 
@@ -171,7 +184,14 @@
     back.type = "button";
     back.addEventListener("click", () => {
       selectedLessonId = "";
-      render();
+      if (studyRoom) {
+        studyRoom.classList.add("an");
+        document.getElementById("trang-chu").classList.remove("an");
+        studyRoomContent.replaceChildren();
+        render();
+      } else {
+        render();
+      }
     });
     header.append(headingGroup, back);
     panel.append(header);
@@ -203,14 +223,25 @@
           }
           return;
         }
-        if (showAnswer(record, Number(selected.value))) correctAnswers += 1;
+        const isCorrect = showAnswer(record, Number(selected.value));
+        if (isCorrect) {
+          correctAnswers += 1;
+          if (window.congKimCuong) window.congKimCuong(1, record.card);
+          if (window.phatAmTuongTac) window.phatAmTuongTac("dung");
+        } else {
+          if (window.xuLyTraLoiDungSai) window.xuLyTraLoiDungSai(false, record.card);
+          if (window.phatAmPhanHoi) window.phatAmPhanHoi(false);
+        }
         record.check.disabled = true;
         const answered = questionRecords.filter((item) => item.answered).length;
         progressFill.style.width = `${answered / questions.length * 100}%`;
         progress.textContent = answered === questions.length
           ? `Hoàn thành bài · ${correctAnswers}/${questions.length} câu đúng · ${(correctAnswers * 10 / questions.length).toFixed(1)}/10 điểm`
           : `Đã trả lời ${answered}/${questions.length} câu · đúng ${correctAnswers}`;
-        if (answered === questions.length) progress.classList.add("gt-hoan-thanh-bai");
+        if (answered === questions.length) {
+          progress.classList.add("gt-hoan-thanh-bai");
+          if (window.capNhatChuoiHoc) window.capNhatChuoiHoc();
+        }
       });
       questionRecords.push(record);
       questionList.append(questionPanel);
@@ -219,9 +250,18 @@
 
     const retry = element("button", "🔀 Làm lại · đảo câu và đáp án", "gt-lam-lai-bai");
     retry.type = "button";
-    retry.addEventListener("click", () => render());
+    retry.addEventListener("click", () => {
+      if (studyRoomContent && !studyRoom.classList.contains("an")) renderIn(studyRoomContent);
+      else render();
+    });
     panel.append(retry);
-    content.replaceChildren(panel);
+    targetContent.replaceChildren(panel);
+  }
+
+  function renderIn(targetContent) {
+    const course = selectedCourse();
+    targetContent.replaceChildren();
+    renderLesson(course, targetContent);
   }
 
   function render() {
