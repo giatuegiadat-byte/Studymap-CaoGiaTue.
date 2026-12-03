@@ -1397,10 +1397,10 @@ function layNgayTheoDate(date) {
 function readChuoiHoc() {
   try {
     const state = JSON.parse(localStorage.getItem(keyChuoiHoc));
-    const defaults = { streak: 0, longest: 0, gems: 0, hearts: 5, shields: 0, rainbow: false, food: 0, hunger: 20, pet: "", petName: "", petXp: 0, lastFedDate: "", lastHungerDate: "", loginRewardDate: "", lastDate: "", history: [], claimed: {} };
+    const defaults = { streak: 0, longest: 0, gems: 0, hearts: 5, shields: 0, rainbow: false, food: 0, hunger: 20, pet: "", petName: "", petXp: 0, petLevelPenalty: 0, petRecoveryCorrect: 0, petPenaltyCheckedDate: "", petLastStudiedDate: "", dailyCorrect: 0, dailyDate: "", lastFedDate: "", lastHungerDate: "", loginRewardDate: "", lastDate: "", history: [], claimed: {} };
     return state ? { ...defaults, ...state, claimed: state.claimed || {} } : defaults;
   } catch (_) {
-    return { streak: 0, longest: 0, gems: 0, hearts: 5, shields: 0, rainbow: false, food: 0, hunger: 20, pet: "", petName: "", petXp: 0, lastFedDate: "", lastHungerDate: "", loginRewardDate: "", lastDate: "", history: [], claimed: {} };
+    return { streak: 0, longest: 0, gems: 0, hearts: 5, shields: 0, rainbow: false, food: 0, hunger: 20, pet: "", petName: "", petXp: 0, petLevelPenalty: 0, petRecoveryCorrect: 0, petPenaltyCheckedDate: "", petLastStudiedDate: "", dailyCorrect: 0, dailyDate: "", lastFedDate: "", lastHungerDate: "", loginRewardDate: "", lastDate: "", history: [], claimed: {} };
   }
 }
 
@@ -1413,6 +1413,18 @@ function popupChuoi(tieuDe, moTa, nhan) {
   document.getElementById("popup-chuoi-mo-ta").textContent = moTa;
   document.getElementById("popup-chuoi-nhan").textContent = nhan;
   document.getElementById("popup-chuoi").classList.remove("an");
+}
+
+function mocTiepTheoMucTieu(dailyCorrect) {
+  if (dailyCorrect < 5) return 5;
+  if (dailyCorrect < 10) return 10;
+  if (dailyCorrect < 20) return 20;
+  if (dailyCorrect < 30) return 30;
+  return (Math.floor(dailyCorrect / 10) + 1) * 10;
+}
+
+function thuongMocMucTieu(milestone) {
+  return milestone === 5 ? 5 : milestone === 10 ? 8 : milestone === 20 ? 12 : 15;
 }
 
 function taoPhaoHoa() {
@@ -1495,18 +1507,39 @@ function setPetCompanion(state, mood = "ready", message = "") {
 function capNhatDoDoiPet(state) {
   if (!state.pet) return state;
   const today = layNgayHomNay();
+  let changed = false;
   if (state.lastHungerDate !== today) {
     if (state.lastHungerDate) {
-      let missedDays = 0;
-      for (let offset = 1; offset <= 7; offset += 1) {
-        if (doiNgay(state.lastHungerDate, offset) === today) {
-          missedDays = offset;
-          break;
-        }
-      }
-      if (missedDays > 1) state.hunger = Math.max(0, state.hunger - Math.min(25, missedDays * 8));
+      const elapsedDays = Math.max(0, Math.round(
+        (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${state.lastHungerDate}T00:00:00Z`)) / 86400000
+      ));
+      if (elapsedDays) state.hunger = Math.max(0, state.hunger - Math.min(25, elapsedDays * 8));
     }
     state.lastHungerDate = today;
+    changed = true;
+  }
+  if (state.petPenaltyCheckedDate !== today) {
+    if (state.petLastStudiedDate) {
+      const missedDays = Math.max(0, Math.round(
+        (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${state.petLastStudiedDate}T00:00:00Z`)) / 86400000
+      ) - 1);
+      if (missedDays > 0) {
+        state.petLevelPenalty = Math.min(2, Math.max(0, Number(state.petLevelPenalty) || 0) + missedDays);
+        state.petRecoveryCorrect = 0;
+      }
+    }
+    state.petPenaltyCheckedDate = today;
+    changed = true;
+  }
+  if (state.dailyDate !== today) {
+    state.dailyDate = today;
+    state.dailyCorrect = 0;
+    changed = true;
+  } else {
+    state.dailyCorrect = Math.max(0, Number(state.dailyCorrect) || 0);
+  }
+  if (changed) {
+    saveChuoiHoc(state);
   }
   return state;
 }
@@ -1543,11 +1576,31 @@ function renderChuoiHoc(state = readChuoiHoc()) {
     document.getElementById("pet-thuc-an").textContent = state.food;
     document.getElementById("pet-doi").style.width = `${Math.min(100, state.hunger)}%`;
     const petProgress = tienTrinhCapPet(state.petXp || 0);
-    document.getElementById("pet-cap-do").textContent = `Cấp ${petProgress.level}`;
-    document.getElementById("pet-kinh-nghiem").style.width = `${petProgress.percent}%`;
-    document.getElementById("pet-xp-label").textContent = petProgress.maxed
-      ? "Đã đạt cấp tối đa · Huyền thoại!"
-      : `${petProgress.current}/${petProgress.required} XP tới cấp tiếp`;
+    const petLevelPenalty = Math.min(2, Math.max(0, Number(state.petLevelPenalty) || 0));
+    const displayedPetLevel = Math.max(1, petProgress.level - petLevelPenalty);
+    document.getElementById("pet-cap-do").textContent = `Cấp ${displayedPetLevel}`;
+    document.getElementById("pet-kinh-nghiem").style.width = petLevelPenalty
+      ? `${Math.min(5, Number(state.petRecoveryCorrect) || 0) / 5 * 100}%`
+      : `${petProgress.percent}%`;
+    document.getElementById("pet-xp-label").textContent = petLevelPenalty
+      ? `Tụt ${petLevelPenalty} cấp · đúng ${Math.min(5, Number(state.petRecoveryCorrect) || 0)}/5 câu để hồi 1 cấp`
+      : petProgress.maxed
+        ? "Đã đạt cấp tối đa · Huyền thoại!"
+        : `${petProgress.current}/${petProgress.required} XP tới cấp tiếp`;
+    const dailyCorrect = Math.max(0, Number(state.dailyCorrect) || 0);
+    const nextMilestone = mocTiepTheoMucTieu(dailyCorrect);
+    const previousMilestone = nextMilestone === 5 ? 0 : nextMilestone === 10 ? 5 : nextMilestone - 10;
+    const nextReward = thuongMocMucTieu(nextMilestone);
+    const dailyGoal = document.getElementById("pet-muc-tieu-ngay");
+    const justReachedMilestone = dailyCorrect > 0 && dailyCorrect === previousMilestone;
+    document.getElementById("pet-muc-tieu-label").textContent = justReachedMilestone
+      ? `Mốc ${dailyCorrect} đạt! · +${nextReward} 💎`
+      : `${dailyCorrect}/${nextMilestone} câu · +${nextReward} 💎`;
+    document.getElementById("pet-tien-do-ngay").style.width = `${Math.min(100, (dailyCorrect - previousMilestone) / (nextMilestone - previousMilestone) * 100)}%`;
+    dailyGoal.classList.toggle("hoan-thanh", justReachedMilestone);
+    const progressBar = dailyGoal.querySelector('[role="progressbar"]');
+    progressBar.setAttribute("aria-valuemax", nextMilestone - previousMilestone);
+    progressBar.setAttribute("aria-valuenow", Math.max(0, dailyCorrect - previousMilestone));
     document.getElementById("pet-doc").classList.toggle("pet-dang-len-cap", petProgress.current === 0 && petProgress.level > 1);
     setPetCompanion(state, "ready", state.hunger <= 20
       ? "Mình đang đói nè… làm đúng để kiếm đồ ăn nhé!"
@@ -1603,23 +1656,74 @@ function bayKimCuong(source, amount = 1) {
 
 function congKimCuong(amount, source) {
   const state = readChuoiHoc();
-  const oldLevel = tienTrinhCapPet(state.petXp || 0).level;
+  capNhatDoDoiPet(state);
+  const oldLevel = Math.max(
+    1,
+    tienTrinhCapPet(state.petXp || 0).level - Math.min(2, Math.max(0, Number(state.petLevelPenalty) || 0))
+  );
   state.gems += amount;
+  const previousDailyCorrect = Math.max(0, Number(state.dailyCorrect) || 0);
+  state.dailyCorrect = previousDailyCorrect + amount;
+  const completedMilestones = [];
+  let nextMilestone = mocTiepTheoMucTieu(previousDailyCorrect);
+  while (nextMilestone <= state.dailyCorrect) {
+    completedMilestones.push({ count: nextMilestone, reward: thuongMocMucTieu(nextMilestone) });
+    state.gems += thuongMocMucTieu(nextMilestone);
+    nextMilestone = mocTiepTheoMucTieu(nextMilestone);
+  }
+  const milestoneReward = completedMilestones.reduce((total, milestone) => total + milestone.reward, 0);
+  let recoveredLevels = 0;
   if (state.pet) {
     state.food += amount;
     state.hunger = Math.min(100, state.hunger + 3 * amount);
     state.petXp = (state.petXp || 0) + amount * 10;
     state.lastFedDate = layNgayHomNay();
+    state.petLastStudiedDate = layNgayHomNay();
+    if (Number(state.petLevelPenalty) > 0) {
+      state.petRecoveryCorrect = (Number(state.petRecoveryCorrect) || 0) + amount;
+      while (state.petRecoveryCorrect >= 5 && state.petLevelPenalty > 0) {
+        state.petRecoveryCorrect -= 5;
+        state.petLevelPenalty -= 1;
+        recoveredLevels += 1;
+      }
+    } else {
+      state.petRecoveryCorrect = 0;
+    }
   }
   saveChuoiHoc(state);
   renderChuoiHoc(state);
   bayKimCuong(source, amount);
-  if (state.pet && tienTrinhCapPet(state.petXp).level > oldLevel) {
-    const newLevel = tienTrinhCapPet(state.petXp).level;
+  const newLevel = state.pet
+    ? Math.max(1, tienTrinhCapPet(state.petXp).level - Math.min(2, Math.max(0, Number(state.petLevelPenalty) || 0)))
+    : oldLevel;
+  if (state.pet && newLevel > oldLevel) {
     document.getElementById("pet-doc").classList.add("pet-dang-len-cap");
-    setPetCompanion(state, "vui", `Lên cấp ${newLevel}! Mình tự hào về bạn! 🎉`);
+    setPetCompanion(state, "vui", `${recoveredLevels ? "Hồi lại cấp" : "Lên cấp"} ${newLevel}! Mình tự hào về bạn! 🎉`);
     taoPhaoHoa();
-    popupChuoi(`Pet lên cấp ${newLevel}!`, "Mỗi câu đúng giúp bạn thú trưởng thành. Tiếp tục học để mở thêm cấp mới nhé!", "LEVEL UP");
+    popupChuoi(
+      `Pet ${recoveredLevels ? "hồi lại cấp" : "lên cấp"} ${newLevel}!`,
+      completedMilestones.length
+        ? `Bạn vừa đạt mốc ${completedMilestones.map((milestone) => milestone.count).join(", ")} câu đúng và nhận thêm ${milestoneReward} kim cương!${recoveredLevels ? " Pet cũng hồi lại cấp." : ""}`
+        : recoveredLevels
+          ? "Bạn đã trả lời đúng 5 câu, pet hồi lại một cấp. Cấp pet và XP tích lũy vẫn được giữ!"
+          : "Mỗi câu đúng giúp bạn thú trưởng thành. Tiếp tục học để mở thêm cấp mới nhé!",
+      completedMilestones.length ? `LEVEL UP · +${milestoneReward} 💎` : "LEVEL UP"
+    );
+  } else if (recoveredLevels > 0) {
+    setPetCompanion(state, "vui", `Tuyệt vời! Pet đã hồi lại ${recoveredLevels} cấp! 🎉`);
+    popupChuoi(
+      "Pet đã hồi cấp!",
+      completedMilestones.length
+        ? `Pet hồi lại ${recoveredLevels} cấp; bạn cũng nhận thêm ${milestoneReward} kim cương ở mốc ${completedMilestones.map((milestone) => milestone.count).join(", ")} câu đúng!`
+        : `Bạn trả lời đúng ${recoveredLevels * 5} câu, pet đã hồi lại ${recoveredLevels} cấp!`,
+      completedMilestones.length ? `HỒI CẤP · +${milestoneReward} 💎` : "HỒI CẤP"
+    );
+  } else if (completedMilestones.length) {
+    popupChuoi(
+      `Đạt mốc ${completedMilestones[completedMilestones.length - 1].count} câu đúng!`,
+      `Bạn nhận thêm ${milestoneReward} kim cương. Mốc kế tiếp là ${mocTiepTheoMucTieu(state.dailyCorrect)} câu đúng!`,
+      `THƯỞNG HẰNG NGÀY · +${milestoneReward} 💎`
+    );
   }
   return state;
 }
@@ -1697,6 +1801,12 @@ function chonPet(pet, name) {
   state.food += 5;
   state.hunger = 35;
   state.petXp = 0;
+  state.petLevelPenalty = 0;
+  state.petRecoveryCorrect = 0;
+  state.petPenaltyCheckedDate = layNgayHomNay();
+  state.petLastStudiedDate = layNgayHomNay();
+  state.dailyCorrect = 0;
+  state.dailyDate = layNgayHomNay();
   state.food = Math.max(state.food, 2);
   state.lastFedDate = layNgayHomNay();
   state.lastHungerDate = layNgayHomNay();
