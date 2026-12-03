@@ -2233,12 +2233,18 @@ function hienCongThuc(vung) {
   });
 }
 
+window.hienThiCongThucFallback = () => {
+  document.querySelectorAll("#trang-chu, #trang-lam-bai, #trang-bai-hoc, #trang-tieng-anh, #trang-khtn")
+    .forEach(hienCongThuc);
+};
+
 function taoMathML(latex) {
   const namespace = "http://www.w3.org/1998/Math/MathML";
   const symbols = {
     times: "×", cdot: "·", pi: "π", ne: "≠", le: "≤", leq: "≤", ge: "≥", geq: "≥",
-    pm: "±", infty: "∞", approx: "≈", sum: "∑", Delta: "Δ", theta: "θ",
-      alpha: "α", beta: "β", gamma: "γ", degree: "°", circ: "°"
+    pm: "±", infty: "∞", approx: "≈", sum: "∑", Delta: "Δ", Omega: "Ω", theta: "θ",
+    alpha: "α", beta: "β", gamma: "γ", degree: "°", circ: "°",
+    lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉"
   };
 
   function node(type, children = [], text = "") {
@@ -4113,4 +4119,5 @@ window.moChonTiengAnh = moChonTiengAnh;
 window.moChonKHTN = moChonKHTN;
 window.phatAmTuongTac = phatAmTuongTac;
 window.phatAmPhanHoi = phatAmPhanHoi;
+if (window.__studyMapMathJaxFailed) window.hienThiCongThucFallback();
 })();
