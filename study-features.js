@@ -1,0 +1,1797 @@
+(() => {
+  const OPTION_LABELS = {
+    design: "Giao diện đẹp và dễ dùng",
+    motion: "Hiệu ứng trực quan sinh động",
+    lessons: "Bài học dễ hiểu và thú vị",
+    practice: "Luyện tập và sửa lỗi hữu ích",
+    farm: "Nông trại sinh sôi",
+    companion: "Pet đồng hành",
+    achievements: "Thành tựu và bảng xếp hạng"
+  };
+  const AVATARS = {
+    default: "🎓",
+    sunrise: "🌅",
+    comet: "☄️",
+    lotus: "🪷",
+    phoenix: "🔥"
+  };
+  const PETS = {
+    cat: "🐱", dog: "🐶", rabbit: "🐰", dragon: "🐲", robot: "🤖",
+    owl: "🦉", fox: "🦊", "moon-cat": "🐈‍⬛", "season-pet": "🦄", "top-dragon": "🐉✨"
+  };
+  const ANIMALS = {
+    chicken: { name: "Gà đẻ trứng", icon: "🐔", interval: 30 * 60 * 1000 },
+    cow: { name: "Bò sữa", icon: "🐄", interval: 2 * 60 * 60 * 1000 },
+    sheep: { name: "Cừu lấy lông", icon: "🐑", interval: 90 * 60 * 1000 },
+    bee: { name: "Ong lấy mật", icon: "🐝", interval: 75 * 60 * 1000 },
+    rabbit: { name: "Thỏ vườn", icon: "🐇", interval: 45 * 60 * 1000 }
+  };
+  const CROP_ICONS = { common: "🌱", rare: "🌟" };
+  const WEATHER = {
+    sunny: ["☀️", "Nắng ấm"],
+    rain: ["🌧️", "Mưa nhẹ"],
+    breeze: ["🍃", "Gió mát"],
+    fog: ["🌫️", "Sương sớm"],
+    dusk: ["🌆", "Chiều tà"]
+  };
+  const FEEDBACK_BLOCKLIST = new Set([
+    "dit", "địt", "djt", "dm", "đm", "dmm", "đmm", "dcm", "đcm", "dkm", "đkm", "đéo", "deo",
+    "vcl", "vkl", "clgt", "cac", "cặc", "lon", "lồn", "buoi", "buồi", "đĩ",
+    "ngu", "khon", "khốn", "matday", "mấtdạy", "sucvat", "súcvật", "dosucvat", "concho",
+    "fuck", "fucking", "shit", "bitch", "asshole", "bastard"
+  ]);
+  const FEEDBACK_BLOCKED_PHRASES = ["concho", "dosucvat", "sucvat", "occho", "thangngu", "conngu", "dongu", "ngungoc", "khonnan", "khonkiep", "matday", "ditme", "ditconme", "dmm", "dcm", "dkm"];
+  const LOCAL_FARM_KEY = "studymap-farm-local-v1";
+  const LOCAL_PROFILE_KEY = "studymap-profile-local-v1";
+  const LOCAL_FEEDBACK_KEY = "studymap-feedback-local-v1";
+  const LOCAL_POLLS_KEY = "studymap-polls-local-v1";
+  const POLL_REFRESH_INTERVAL_MS = 5_000;
+  const pollStatsWarnings = new Set();
+  let app = null;
+  let user = null;
+  let auth = null;
+  let profile = null;
+  let farm = null;
+  let leaderboardRequestSequence = 0;
+  let farmRequestSequence = 0;
+  let farmGrowthTimer = null;
+  let userGeneration = 0;
+  let leaderboardRank = null;
+  let leaderboardScope = "";
+  let initialized = false;
+
+  function node(tag, text, className) {
+    const element = document.createElement(tag);
+    if (text !== undefined) element.textContent = text;
+    if (className) element.className = className;
+    return element;
+  }
+
+  function readLocal(key, fallback) {
+    try {
+      const value = localStorage.getItem(localDataKey(key));
+      return value ? JSON.parse(value) : fallback;
+    } catch (error) {
+      console.error(`Không đọc được dữ liệu StudyMap (${key}):`, error);
+      return fallback;
+    }
+  }
+
+  function writeLocal(key, value) {
+    try {
+      localStorage.setItem(localDataKey(key), JSON.stringify(value));
+      return true;
+    } catch (error) {
+      console.error(`Không lưu được dữ liệu StudyMap (${key}):`, error);
+      showNotice("Không lưu được dữ liệu trên thiết bị này. Hãy kiểm tra dung lượng lưu trữ của trình duyệt.", true);
+      return false;
+    }
+  }
+
+  function showNotice(message, isError = false, target = document.getElementById("sf-status")) {
+    if (!target) return;
+    target.textContent = message;
+    target.classList.toggle("sf-error", isError);
+  }
+
+  function localDataKey(key) {
+    return user ? `${key}:${user.uid}` : key;
+  }
+
+  function currentAuth() {
+    const firebase = window.firebase;
+    if (!firebase?.apps?.length || !firebase.auth) return null;
+    try {
+      return firebase.auth();
+    } catch (error) {
+      console.error("Không truy cập được phiên Firebase Auth:", error);
+      return null;
+    }
+  }
+
+  async function api(action, data = {}, isPublic = false) {
+    const currentUser = auth?.currentUser;
+    const headers = { "Content-Type": "application/json" };
+    if (!isPublic) {
+      if (!currentUser) throw new Error("Hãy đăng nhập Google để đồng bộ tính năng này.");
+      headers.Authorization = `Bearer ${await currentUser.getIdToken()}`;
+    }
+    let response;
+    try {
+      response = await fetch("/api/study", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action, ...data })
+      });
+    } catch (error) {
+      throw new Error(`Không kết nối được máy chủ StudyMap: ${error.message}`);
+    }
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error("Máy chủ StudyMap trả về dữ liệu không hợp lệ.");
+    }
+    if (!response.ok) {
+      const error = new Error(result.error || `Yêu cầu thất bại (${response.status}).`);
+      error.status = response.status;
+      throw error;
+    }
+    return result;
+  }
+
+  function createHub() {
+    const roadmap = document.querySelector(".lo-trinh-ca-nhan");
+    if (!roadmap || document.getElementById("study-feature-hub")) return;
+    const hub = node("section", undefined, "sf-hub");
+    hub.id = "study-feature-hub";
+    hub.innerHTML = `
+      <header class="sf-hub-head"><div><p class="sf-eyebrow">STUDYMAP · HÀNH TRÌNH CỦA BẠN</p><h3>Không gian của mình</h3><p class="sf-hub-subtitle">Hồ sơ, thành tựu và hoạt động học tập</p></div></header>
+      <section class="sf-profile-card">
+        <div class="sf-profile-hero">
+          <div class="sf-avatar-frame"><span class="sf-avatar sf-avatar-default" id="sf-avatar" aria-hidden="true">🎓</span><span class="sf-avatar-pet" id="sf-avatar-pet" aria-label="Pet đồng hành"></span></div>
+          <div class="sf-profile-identity"><span class="sf-profile-kicker">HỒ SƠ HỌC TẬP</span><h4 id="sf-profile-name">Học sinh StudyMap</h4><p id="sf-profile-grade">Lớp 6 · Thành viên StudyMap</p><span class="sf-profile-title">✨ Mỗi ngày tiến bộ hơn</span></div>
+          <div class="sf-profile-rank" id="sf-profile-rank"><span>🏅</span><small>Đang nỗ lực</small></div>
+        </div>
+        <div class="sf-stat-row" id="sf-stats"></div>
+        <div class="sf-badges" id="sf-badges" aria-label="Thành tựu"></div>
+        <details class="sf-profile-settings">
+          <summary><span>✏️</span><span>Chỉnh sửa hồ sơ</span><span class="sf-settings-chevron">⌄</span></summary>
+          <div class="sf-profile-edit">
+            <div class="sf-profile-edit-title"><div><h4>Trang trí hồ sơ</h4><p>Chọn tên, khối lớp, avatar và bạn đồng hành của bạn.</p></div><span>✨</span></div>
+            <div class="sf-profile">
+              <label>Tên hiển thị<input id="sf-display-name" maxlength="40" autocomplete="nickname" placeholder="Tên bạn muốn mọi người nhìn thấy"></label>
+              <label>Khối học<select id="sf-grade"><option value="6">Lớp 6</option><option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option></select></label>
+              <label>Avatar<select id="sf-avatar-choice"></select></label>
+              <label>Pet đồng hành<select id="sf-pet-choice"></select></label>
+              <button class="nut-chinh" id="sf-save-profile" type="button">Lưu hồ sơ</button>
+            </div>
+          </div>
+        </details>
+      </section>
+      <p class="sf-status" id="sf-status" aria-live="polite"></p>
+      <button class="sf-farm-entry" id="sf-open-farm" type="button">
+        <span class="sf-farm-entry-art" aria-hidden="true"><i>🌤️</i><b>🌱</b><em>🐓</em></span>
+        <span class="sf-farm-entry-copy"><small>GÓC THƯ GIÃN · CHĂM CÂY, NUÔI VẬT</small><strong>Khu vườn của mình</strong><span>Gieo hạt, chăm sóc vườn cây và gặp những người bạn nông trại.</span></span>
+        <span class="sf-farm-entry-arrow" aria-hidden="true">→</span>
+      </button>
+      <section class="sf-board-card">
+        <header class="sf-section-head">
+          <div><span class="sf-section-icon">🏆</span><div><h4>Bảng xếp hạng tuần</h4><p id="sf-board-caption">Thứ hạng được làm mới vào mỗi tuần</p></div></div>
+          <label class="sf-scope-select"><span class="sf-visually-hidden">Chọn bảng xếp hạng</span><select id="sf-board-scope"><option value="all">Toàn StudyMap</option><option value="6">Lớp 6</option><option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option></select></label>
+        </header>
+        <div class="sf-weekly-reward" id="sf-weekly-reward"></div>
+        <div class="sf-podium" id="sf-podium"></div>
+        <details class="sf-board-more" id="sf-board-more">
+          <summary><span id="sf-board-more-label">Xem thêm thứ hạng</span><span id="sf-board-more-count"></span></summary>
+          <ol class="sf-board" id="sf-board"></ol>
+        </details>
+        <footer class="sf-board-footer"><span>✨ Học đều đặn, tích điểm từng ngày</span><button class="nut-phu" id="sf-refresh-board" type="button">↻ Cập nhật</button></footer>
+      </section>
+      <details class="sf-panel">
+        <summary>✨ Cửa hàng avatar & pet hiếm</summary>
+        <div class="sf-panel-body"><p class="sf-wallet" id="sf-wallet"></p><div class="sf-shop-grid" id="sf-shop"></div><div class="sf-limited"><h4>🏆 Pet vinh danh Top 1</h4><p>Pet Long Vân 🐉✨ chỉ trao cho Top 1 khối khi nhận quà tuần; tối đa 30 bạn mỗi mùa. Pet này không bán trong cửa hàng.</p></div></div>
+      </details>`;
+    roadmap.append(hub);
+    const farmPage = node("section", undefined, "sf-farm-page an");
+    farmPage.id = "sf-farm-page";
+    farmPage.innerHTML = `
+      <header class="sf-farm-page-head">
+        <button class="sf-back-button" id="sf-back-farm" type="button"><span>←</span> Hồ sơ & hoạt động</button>
+        <div class="sf-farm-page-title"><span class="sf-eyebrow">STUDYMAP · GÓC THƯ GIÃN</span><h2>Khu vườn bình yên</h2><p>Một chút chăm sóc mỗi ngày, khu vườn sẽ lớn lên cùng bạn.</p></div>
+        <span class="sf-farm-head-art" aria-hidden="true">🌼</span>
+      </header>
+      <div class="sf-farm-scene" id="sf-farm-scene">
+        <div class="sf-farm-sky"><span id="sf-weather"></span><span class="sf-farm-sky-bird">🕊️</span></div>
+        <div class="sf-farm-meta" id="sf-farm-meta"></div>
+        <div class="sf-garden-title"><span>🌿</span><div><strong>Vườn cây</strong><small>6 ô đất · cây cần thời gian lớn lên</small></div></div>
+        <div class="sf-plots" id="sf-plots"></div>
+        <div class="sf-pasture">
+          <div class="sf-pasture-label"><span>🐄</span><span>Đồng cỏ của đàn vật nuôi</span><small id="sf-pasture-count">0/10</small></div>
+          <div class="sf-pasture-land" aria-label="Vật nuôi dạo chơi trên đồng cỏ">
+            <span class="sf-pasture-fence" aria-hidden="true"></span>
+            <span class="sf-pasture-path" aria-hidden="true"></span>
+            <span class="sf-pasture-barn" aria-hidden="true">🏡</span>
+            <span class="sf-pasture-tree sf-tree-one" aria-hidden="true">🌳</span>
+            <span class="sf-pasture-tree sf-tree-two" aria-hidden="true">🌲</span>
+            <span class="sf-pasture-cloud sf-cloud-one" aria-hidden="true"></span>
+            <span class="sf-pasture-cloud sf-cloud-two" aria-hidden="true"></span>
+            <span class="sf-pasture-flower sf-flower-one" aria-hidden="true">🌼</span>
+            <span class="sf-pasture-flower sf-flower-two" aria-hidden="true">🌷</span>
+            <span class="sf-weather-layer" aria-hidden="true"></span>
+            <div class="sf-roaming-animals" id="sf-roaming-animals"></div>
+            <span class="sf-roaming-companion" id="sf-roaming-companion" aria-label="Pet đồng hành dạo chơi"></span>
+          </div>
+          <p class="sf-pasture-empty" id="sf-pasture-empty">Đồng cỏ đang chờ những người bạn đầu tiên của bạn.</p>
+        </div>
+        <p class="sf-farm-note">🌱 Hạt thường nhận khi hoàn thành bài học; hạt hiếm dành cho phần thưởng Top 1. Tưới nước là thao tác miễn phí.</p>
+        <div class="sf-farm-toolbar">
+          <label>Hạt giống<select id="sf-seed-kind"><option value="common">🌱 Hạt thường</option><option value="rare">✨ Hạt xịn / hiếm</option></select></label>
+          <button class="nut-phu" id="sf-refresh-farm" type="button">↻ Làm mới</button>
+        </div>
+        <div class="sf-barn">
+        <div class="sf-garden-title"><span>🐓</span><div><strong>Góc vật nuôi</strong><small>Chuồng nhỏ ấm áp · tối đa 10 bạn</small></div></div>
+          <div class="sf-animals" id="sf-animals"></div>
+          <div class="sf-animal-toolbar"><label>Chọn bạn mới<select id="sf-animal-kind"><option value="chicken">🐔 Gà · 12 xu</option><option value="cow">🐄 Bò · 35 xu</option><option value="sheep">🐑 Cừu · 28 xu</option><option value="bee">🐝 Ong · 24 xu</option><option value="rabbit">🐇 Thỏ · 20 xu</option></select></label><button class="nut-chinh" id="sf-buy-animal" type="button">Nhận nuôi</button></div>
+        </div>
+        <div class="sf-companion-banner"><span id="sf-companion-icon">🐾</span><span id="sf-farm-companion"></span></div>
+      </div>`;
+    document.body.append(farmPage);
+    createSelectOptions();
+    document.getElementById("sf-save-profile").addEventListener("click", saveProfile);
+    document.getElementById("sf-board-scope").addEventListener("change", loadLeaderboard);
+    document.getElementById("sf-refresh-board").addEventListener("click", loadLeaderboard);
+    document.getElementById("sf-open-farm").addEventListener("click", openFarmPage);
+    document.getElementById("sf-back-farm").addEventListener("click", closeFarmPage);
+    ["sf-display-name", "sf-grade", "sf-avatar-choice", "sf-pet-choice"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", renderProfilePreview);
+      document.getElementById(id).addEventListener("change", renderProfilePreview);
+    });
+    document.getElementById("sf-refresh-farm").addEventListener("click", loadFarm);
+    document.getElementById("sf-buy-animal").addEventListener("click", () => farmAction("buy-animal", {
+      kind: document.getElementById("sf-animal-kind").value
+    }));
+    loadLeaderboard();
+    loadWeeklyRewardStatus();
+    loadFarm();
+    renderProfile();
+    renderStats();
+    renderShop();
+    renderLocalFeedback();
+  }
+
+  function createSelectOptions() {
+    const avatar = document.getElementById("sf-avatar-choice");
+    const pet = document.getElementById("sf-pet-choice");
+    Object.entries(AVATARS).forEach(([key, icon]) => {
+      const option = node("option", `${icon} ${key === "default" ? "Mặc định" : key}`);
+      option.value = key;
+      avatar.append(option);
+    });
+    [["", "Chưa trang bị"], ...Object.entries(PETS)].forEach(([key, icon]) => {
+      const option = node("option", key ? `${icon} ${key}` : icon);
+      option.value = key;
+      pet.append(option);
+    });
+  }
+
+  function openFarmPage() {
+    const page = document.getElementById("sf-farm-page");
+    if (!page) return;
+    document.body.classList.add("sf-farm-screen-active");
+    page.classList.remove("an");
+    page.setAttribute("aria-label", "Khu vườn của mình");
+    if (farmGrowthTimer === null) farmGrowthTimer = window.setInterval(updateCropProgress, 10_000);
+    updateCropProgress();
+    loadFarm();
+  }
+
+  function closeFarmPage() {
+    const page = document.getElementById("sf-farm-page");
+    if (!page) return;
+    document.body.classList.remove("sf-farm-screen-active");
+    page.classList.add("an");
+    if (farmGrowthTimer !== null) {
+      window.clearInterval(farmGrowthTimer);
+      farmGrowthTimer = null;
+    }
+    document.getElementById("sf-open-farm")?.focus({ preventScroll: true });
+  }
+
+  function localProfile() {
+    const saved = readLocal(LOCAL_PROFILE_KEY, {});
+    const savedGems = Number(saved.gems);
+    return {
+      displayName: saved.displayName || user?.displayName || user?.email || "Học sinh",
+      grade: saved.grade || document.getElementById("khoi-hoc")?.value || "6",
+      avatar: saved.avatar || "default",
+      pet: saved.pet || "",
+      gems: Number.isFinite(savedGems) ? savedGems : Number(app?.getState?.().gems) || 0,
+      points: Number(saved.points) || 0,
+      owned: Array.isArray(saved.owned) ? saved.owned : ["default"]
+    };
+  }
+
+  function renderProfile() {
+    if (!document.getElementById("sf-display-name")) return;
+    const local = localProfile();
+    const current = profile || local;
+    document.getElementById("sf-display-name").value = current.displayName;
+    document.getElementById("sf-grade").value = String(current.grade || "6");
+    document.getElementById("sf-avatar-choice").value = current.avatar || "default";
+    document.getElementById("sf-pet-choice").value = current.pet || "";
+    document.getElementById("sf-avatar").textContent = AVATARS[current.avatar] || AVATARS.default;
+    document.getElementById("sf-avatar").classList.toggle("sf-avatar-default", current.avatar === "default");
+    renderProfilePreview();
+    document.getElementById("sf-save-profile").disabled = Boolean(user && !profile);
+    [...document.getElementById("sf-avatar-choice").options].forEach((option) => {
+      option.disabled = option.value !== "default" && !(current.owned || []).includes(option.value);
+    });
+    const basicPets = new Set(["", "cat", "dog", "rabbit", "dragon", "robot"]);
+    [...document.getElementById("sf-pet-choice").options].forEach((option) => {
+      option.disabled = !basicPets.has(option.value) && !(current.owned || []).includes(option.value);
+    });
+    renderStats();
+    renderShop();
+    renderFarmCompanion();
+  }
+
+  function renderProfilePreview() {
+    const name = document.getElementById("sf-display-name")?.value.trim();
+    const grade = document.getElementById("sf-grade")?.value || "6";
+    const avatar = document.getElementById("sf-avatar-choice")?.value || "default";
+    const pet = document.getElementById("sf-pet-choice")?.value || "";
+    const current = profile || localProfile();
+    const nameTarget = document.getElementById("sf-profile-name");
+    const gradeTarget = document.getElementById("sf-profile-grade");
+    const petTarget = document.getElementById("sf-avatar-pet");
+    const rankTarget = document.getElementById("sf-profile-rank");
+    document.querySelector(".sf-avatar-frame")?.classList.toggle("sf-rainbow-frame", current.frame === "rainbow");
+    document.querySelector(".sf-avatar-frame")?.classList.toggle("sf-top-pet-equipped", pet === "top-dragon");
+    if (nameTarget) nameTarget.textContent = name || current.displayName || "Học sinh StudyMap";
+    if (gradeTarget) gradeTarget.textContent = `Lớp ${grade} · Thành viên StudyMap`;
+    if (petTarget) {
+      petTarget.textContent = PETS[pet] || "";
+      [...petTarget.classList].filter((name) => name.startsWith("sf-avatar-pet-kind-"))
+        .forEach((name) => petTarget.classList.remove(name));
+      if (pet) petTarget.classList.add(`sf-avatar-pet-kind-${pet.replace(/[^a-z0-9-]/gi, "")}`);
+      petTarget.classList.toggle("sf-avatar-pet-rare", pet === "top-dragon");
+    }
+    if (rankTarget) {
+      const rankText = leaderboardRank && leaderboardRank <= 10
+        ? `Top ${leaderboardRank}`
+        : (Number(current.points) >= 300 ? "Chiến thần luyện tập" : "Đang nỗ lực");
+      rankTarget.querySelector("small").textContent = rankText;
+    }
+    const avatarTarget = document.getElementById("sf-avatar");
+    avatarTarget?.classList.toggle("sf-avatar-default", avatar === "default");
+    if (avatarTarget && avatarTarget.textContent !== (AVATARS[avatar] || AVATARS.default)) {
+      avatarTarget.textContent = AVATARS[avatar] || AVATARS.default;
+    }
+  }
+
+  function renderStats() {
+    const container = document.getElementById("sf-stats");
+    if (!container) return;
+    const state = app?.getState?.() || {};
+    const current = profile || localProfile();
+    container.replaceChildren();
+    [
+      [String(Number(current.points) || 0), "điểm thi đua"],
+      [`${Number(current.gems) || 0} 💎`, "kim cương đồng bộ"],
+      [`${Number(state.hearts) || 0} ❤️`, "tim ôn tập"],
+      [`${Number(state.streak) || 0} ngày`, "chuỗi học"]
+    ].forEach(([value, label]) => {
+      const card = node("div", undefined, "sf-stat");
+      card.append(node("strong", value), node("span", label));
+      container.append(card);
+    });
+    renderBadges();
+  }
+
+  function renderBadges(rank = leaderboardRank, scope = leaderboardScope) {
+    leaderboardRank = rank;
+    leaderboardScope = scope;
+    const container = document.getElementById("sf-badges");
+    if (!container) return;
+    const points = Number((profile || localProfile()).points) || 0;
+    const badges = [];
+    if (points >= 100) badges.push(["📚", "Học giả chăm chỉ"]);
+    if (points >= 300) badges.push(["⚔️", "Chiến thần luyện tập"]);
+    if (rank === 1 && scope !== "all") badges.push(["🥇", "Top 1 Khối"]);
+    if (rank === 1 && scope === "all") badges.push(["🌟", "Top 1 Toàn StudyMap"]);
+    if (rank && rank <= 10) badges.push(["🏆", "Top Cao Xuất Sắc"]);
+    if (!badges.length) badges.push(["🌱", "Mầm non tri thức · học để mở khóa"]);
+    container.replaceChildren(...badges.map(([icon, title]) => {
+      const badge = node("span", `${icon} ${title}`, "sf-badge");
+      return badge;
+    }));
+  }
+
+  function localGrade() {
+    return document.getElementById("sf-grade")?.value || document.getElementById("khoi-hoc")?.value || "6";
+  }
+
+  async function saveProfile() {
+    const generation = userGeneration;
+    const button = document.getElementById("sf-save-profile");
+    const displayName = document.getElementById("sf-display-name").value.trim();
+    const grade = localGrade();
+    const avatar = document.getElementById("sf-avatar-choice").value;
+    const pet = document.getElementById("sf-pet-choice").value;
+    if (!displayName) {
+      showNotice("Hãy nhập tên hiển thị trước nhé.", true);
+      return;
+    }
+    button.disabled = true;
+    try {
+      if (user) {
+        const result = await api("profile-update", { displayName, grade, avatar, pet });
+        if (generation !== userGeneration) return;
+        profile = result.profile;
+        if (auth?.currentUser && auth.currentUser.displayName !== displayName) {
+          await auth.currentUser.updateProfile({ displayName });
+        }
+        app?.setGrade?.(grade);
+        showNotice("Đã lưu hồ sơ và đồng bộ riêng cho tài khoản Google.");
+      } else {
+        profile = { ...localProfile(), displayName, grade, avatar, pet };
+        writeLocal(LOCAL_PROFILE_KEY, profile);
+        app?.setGrade?.(grade);
+        showNotice("Đã lưu hồ sơ trên thiết bị này. Đăng nhập để đồng bộ giữa các thiết bị.");
+      }
+      renderProfile();
+      app?.setCompanion?.(pet);
+      void loadWeeklyRewardStatus();
+    } catch (error) {
+      if (generation !== userGeneration) return;
+      console.error("Không lưu được hồ sơ StudyMap:", error);
+      if (user && (error.message.includes("chưa được cấu hình") || error.message.includes("Không kết nối được"))) {
+        profile = { ...localProfile(), displayName, grade, avatar, pet };
+        writeLocal(LOCAL_PROFILE_KEY, profile);
+        app?.setGrade?.(grade);
+        app?.setCompanion?.(pet);
+        renderProfile();
+        showNotice("Backend hồ sơ chưa kết nối; thay đổi đang lưu trên thiết bị này.", true);
+      } else {
+        showNotice(`${error.message} Hồ sơ cục bộ vẫn được giữ.`, true);
+      }
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function updateQuickProfile(patch) {
+    const generation = userGeneration;
+    const hadProfile = Boolean(profile);
+    profile = { ...(profile || localProfile()), ...patch };
+    if (!user) {
+      writeLocal(LOCAL_PROFILE_KEY, profile);
+      renderProfile();
+      return;
+    }
+    try {
+      if (!hadProfile) {
+        const initializedProfile = await api("profile-get", {
+          grade: String(profile.grade),
+          legacyGems: Number(app?.getState?.().gems) || 0
+        });
+        if (generation !== userGeneration) return;
+        profile = initializedProfile.profile;
+        profile = { ...profile, ...patch };
+      }
+      const result = await api("profile-update", {
+        displayName: profile.displayName,
+        grade: String(profile.grade),
+        avatar: profile.avatar,
+        pet: profile.pet || ""
+      });
+      if (generation !== userGeneration) return;
+      profile = result.profile;
+      renderProfile();
+      showNotice("Hồ sơ đã được cập nhật và bảng xếp hạng đã đồng bộ.");
+      void loadWeeklyRewardStatus();
+    } catch (error) {
+      if (generation !== userGeneration) return;
+      console.error("Không đồng bộ được cập nhật hồ sơ nhanh:", error);
+      if (error.message.includes("chưa được cấu hình") || error.message.includes("Không kết nối được")) {
+        writeLocal(LOCAL_PROFILE_KEY, profile);
+        showNotice("Backend hồ sơ chưa kết nối; thay đổi đang lưu trên thiết bị này.", true);
+      } else {
+        showNotice(error.message, true);
+      }
+    }
+  }
+
+  function gradeChanged(grade) {
+    const validGrade = String(grade);
+    if (!["6", "7", "8", "9"].includes(validGrade)) return;
+    const picker = document.getElementById("sf-grade");
+    if (picker) picker.value = validGrade;
+    void updateQuickProfile({ grade: validGrade });
+  }
+
+  function petChanged(pet) {
+    const picker = document.getElementById("sf-pet-choice");
+    if (picker) picker.value = pet;
+    void updateQuickProfile({ pet });
+  }
+
+  async function setUser(nextUser) {
+    const generation = ++userGeneration;
+    leaderboardRequestSequence += 1;
+    farmRequestSequence += 1;
+    user = nextUser || null;
+    auth = currentAuth();
+    profile = null;
+    renderProfile();
+    if (!user) {
+      profile = localProfile();
+      renderProfile();
+      await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus()]);
+      await loadFarm();
+      return;
+    }
+    showNotice("Đang tải hồ sơ và phần thưởng đồng bộ…");
+    try {
+      const result = await api("profile-get", {
+        grade: document.getElementById("khoi-hoc")?.value || "6",
+        legacyGems: app?.getState?.().gems || 0
+      });
+      if (generation !== userGeneration) return;
+      profile = result.profile;
+      if (!profile.pet && app?.getState?.().pet) {
+        profile.pet = app.getState().pet;
+        void updateQuickProfile({ pet: profile.pet });
+      } else {
+        app?.setCompanion?.(profile.pet);
+      }
+      const state = app?.getState?.();
+      if (state && Number.isFinite(Number(profile.gems))) {
+        state.gems = Math.max(0, Number(profile.gems));
+        app.saveState(state);
+      }
+      renderProfile();
+      showNotice("Hồ sơ, điểm học tập và vật phẩm đã được đồng bộ riêng.");
+    } catch (error) {
+      if (generation !== userGeneration) return;
+      console.error("Không tải được hồ sơ đồng bộ:", error);
+      profile = localProfile();
+      renderProfile();
+      showNotice(`Không kết nối được hồ sơ đám mây: ${error.message} Dữ liệu cục bộ vẫn dùng được.`, true);
+    }
+    await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus(), loadFarm()]);
+  }
+
+  async function claimReward(kind, eventId) {
+    if (!user) {
+      const local = localProfile();
+      if (kind === "answer") local.points += 2;
+      if (kind === "lesson") local.points += 10;
+      writeLocal(LOCAL_PROFILE_KEY, local);
+      profile = local;
+      if (kind === "lesson") {
+        const state = readLocal(LOCAL_FARM_KEY, defaultFarm());
+        state.seeds = { ...defaultFarm().seeds, ...(state.seeds || {}) };
+        const seedGranted = Number(state.seeds.common) < 99;
+        if (seedGranted) state.seeds.common = Math.max(0, Math.floor(Number(state.seeds.common) || 0)) + 1;
+        writeLocal(LOCAL_FARM_KEY, state);
+        farm = state;
+        renderFarm();
+        showNotice(seedGranted
+          ? "Hoàn thành bài học: bạn nhận được 1 hạt giống thường để bắt đầu chăm vườn."
+          : "Hoàn thành bài học: túi hạt giống đã đầy, bạn vẫn nhận điểm và kim cương nhé.");
+      }
+      renderStats();
+      return;
+    }
+    const generation = userGeneration;
+    try {
+      const result = await api("reward", { kind, eventId });
+      if (generation !== userGeneration) return;
+      if (profile) {
+        profile.points = Number(result.points) || 0;
+        profile.gems = Number(result.gems) || 0;
+      }
+      const state = app?.getState?.();
+      if (state) {
+        state.gems = Number(result.gems) || 0;
+        app.saveState(state);
+      }
+      if (kind === "lesson" && result.farmSeeds) {
+        if (farm) {
+          farm.seeds = { ...farm.seeds, ...result.farmSeeds };
+          renderFarm();
+        } else {
+          void loadFarm();
+        }
+      }
+      renderStats();
+      renderShop();
+      if (result.claimed) {
+        loadLeaderboard();
+        showNotice(kind === "lesson" && result.seedGranted
+          ? "Bạn vừa nhận điểm, kim cương và 1 hạt giống thường từ bài học. Cảm ơn bạn đã chăm chỉ!"
+          : "Bạn vừa nhận điểm học tập và kim cương. Cảm ơn bạn đã chăm chỉ!");
+      } else if (result.capped) {
+        showNotice("Bạn đã nhận đủ phần thưởng học tập trong ngày. Ngày mai mình tiếp tục nhé.");
+      }
+    } catch (error) {
+      if (generation !== userGeneration) return;
+      console.error("Không ghi nhận được phần thưởng học tập:", error);
+      showNotice(`Không đồng bộ được phần thưởng: ${error.message}. Tiến độ trên thiết bị vẫn được giữ.`, true);
+    }
+  }
+
+  async function purchaseLegacy(type, cost) {
+    const generation = userGeneration;
+    const prices = { heart: 8, shield: 25, food: 10 };
+    if (prices[type] !== Number(cost)) throw new Error("Vật phẩm cửa hàng không hợp lệ.");
+    let balance;
+    if (user) {
+      try {
+        const result = await api("game-purchase", { type, cost });
+        if (generation !== userGeneration) return false;
+        balance = Number(result.gems) || 0;
+        if (profile) profile.gems = balance;
+      } catch (error) {
+        if (generation !== userGeneration) return false;
+        if (!error.message.includes("chưa được cấu hình") && !error.message.includes("Không kết nối được")) throw error;
+        const local = profile || localProfile();
+        const state = app?.getState?.();
+        local.gems = Math.max(Number(local.gems) || 0, Number(state?.gems) || 0);
+        if (local.gems < cost) throw new Error("Chưa đủ kim cương.");
+        balance = local.gems - cost;
+        local.gems = balance;
+        profile = local;
+        writeLocal(LOCAL_PROFILE_KEY, local);
+        showNotice("Backend cửa hàng chưa kết nối; giao dịch chỉ được lưu trên thiết bị này.", true);
+      }
+    } else {
+      const local = profile || localProfile();
+      const state = app?.getState?.();
+      local.gems = Math.max(Number(local.gems) || 0, Number(state?.gems) || 0);
+      if (local.gems < cost) throw new Error("Chưa đủ kim cương.");
+      balance = local.gems - cost;
+      local.gems = balance;
+      profile = local;
+      writeLocal(LOCAL_PROFILE_KEY, local);
+    }
+    if (generation !== userGeneration) return false;
+    const state = app?.getState?.();
+    if (state) {
+      state.gems = balance;
+      app.saveState(state);
+    }
+    renderProfile();
+    return true;
+  }
+
+  async function loadLeaderboard() {
+    const list = document.getElementById("sf-board");
+    if (!list) return;
+    const scope = document.getElementById("sf-board-scope").value;
+    const podium = document.getElementById("sf-podium");
+    const sequence = ++leaderboardRequestSequence;
+    try {
+      const result = await api("leaderboard", { scope }, true);
+      if (sequence !== leaderboardRequestSequence) return;
+      list.replaceChildren();
+      podium.replaceChildren();
+      const moreLabel = document.getElementById("sf-board-more-label");
+      const moreCount = document.getElementById("sf-board-more-count");
+      const morePositions = Math.max(0, result.entries.length - 3);
+      if (moreLabel) moreLabel.textContent = morePositions ? "Xem các vị trí tiếp theo" : "Chưa có thêm thứ hạng";
+      if (moreCount) moreCount.textContent = morePositions ? `${morePositions} người học` : "";
+      const caption = document.getElementById("sf-board-caption");
+      if (caption && result.week) {
+        caption.textContent = `Điểm tuần · bắt đầu ${new Date(`${result.week}T00:00:00`).toLocaleDateString("vi-VN")}`;
+      }
+      const topEntries = result.entries.slice(0, 3).map((entry, index) => ({ entry, rank: index + 1 }));
+      const podiumOrder = [topEntries[1], topEntries[0], topEntries[2]].filter(Boolean);
+      podiumOrder.forEach(({ entry, rank }) => {
+        const card = node("article", undefined, `sf-podium-card sf-podium-${rank}${entry.uid === user?.uid ? " sf-board-me" : ""}`);
+        const medal = node("span", ["🥇", "🥈", "🥉"][rank - 1], "sf-podium-medal");
+        const avatar = node("span", AVATARS[entry.avatar] || "🎓", `sf-podium-avatar${entry.frame === "rainbow" ? " sf-rainbow-frame" : ""}`);
+        const pet = PETS[entry.pet];
+        if (pet) avatar.append(node("small", pet, `sf-podium-pet${entry.pet === "top-dragon" ? " sf-podium-pet-rare" : ""}`));
+        const identity = node("span", undefined, "sf-podium-name");
+        const prize = scope === "all" ? "Thi đua tuần" : rank === 1 ? "Hạt hiếm" : "Hạt thường";
+        identity.append(node("strong", entry.displayName), node("small", `Lớp ${entry.grade} · ${prize}`));
+        card.append(medal, avatar, identity, node("strong", `${entry.points} điểm`, "sf-podium-points"));
+        podium.append(card);
+      });
+      result.entries.slice(3).forEach((entry, index) => {
+        const item = node("li", undefined, entry.uid === user?.uid ? "sf-board-me" : "");
+        const icon = node("span", `${AVATARS[entry.avatar] || "🎓"}${PETS[entry.pet] || ""}`, `sf-board-avatar${entry.frame === "rainbow" ? " sf-rainbow-frame" : ""}${entry.pet === "top-dragon" ? " sf-board-avatar-rare" : ""}`);
+        const name = node("span", undefined, "sf-board-name");
+        name.append(node("strong", entry.displayName), node("small", `Lớp ${entry.grade}`));
+        item.append(node("b", `#${index + 4}`, "sf-rank"), icon, name, node("strong", `${entry.points} điểm`, "sf-points"));
+        list.append(item);
+      });
+      renderBadges(result.entries.findIndex((entry) => entry.uid === user?.uid) + 1 || null, scope);
+      if (!result.entries.length) podium.append(node("p", "Bảng xếp hạng đang chờ những lượt học đầu tiên.", "sf-empty"));
+    } catch (error) {
+      if (sequence !== leaderboardRequestSequence) return;
+      console.error("Không tải được bảng xếp hạng:", error);
+      const local = localProfile();
+      podium.replaceChildren();
+      const moreLabel = document.getElementById("sf-board-more-label");
+      const moreCount = document.getElementById("sf-board-more-count");
+      if (moreLabel) moreLabel.textContent = "Thứ hạng tạm thời không khả dụng";
+      if (moreCount) moreCount.textContent = "";
+      list.replaceChildren(node("li", user
+        ? "Bảng liên tài khoản chưa kết nối được. Điểm của bạn vẫn được giữ ở hồ sơ."
+        : "Đăng nhập để tham gia bảng xếp hạng đồng bộ.", "sf-empty"));
+      if (local.points > 0) list.append(node("li", `${local.displayName} · ${local.points} điểm trên thiết bị này`, "sf-empty"));
+    }
+  }
+
+  async function loadWeeklyRewardStatus() {
+    const panel = document.getElementById("sf-weekly-reward");
+    if (!panel) return;
+    panel.replaceChildren();
+    const content = node("div", undefined, "sf-weekly-reward-copy");
+    content.append(
+      node("strong", "🎁 Quà đua hạng tuần"),
+      node("span", "Top 1 mỗi khối nhận hạt hiếm và Pet Long Vân 🐉✨ giới hạn 30 suất/mùa; Top 2–3 nhận hạt thường. Giữ Top 1 ba tuần liên tiếp để mở khung cầu vồng.")
+    );
+    panel.append(content);
+    if (!user) {
+      panel.append(node("span", "Đăng nhập Google để xem và nhận quà tuần trước.", "sf-weekly-reward-note"));
+      return;
+    }
+    const button = node("button", "Đang kiểm tra...", "sf-weekly-claim");
+    button.type = "button";
+    button.disabled = true;
+    panel.append(button);
+    try {
+      const result = await api("weekly-reward-status", {});
+      if (!panel.isConnected) return;
+      if (result.claimed) {
+        button.textContent = result.petAwarded
+          ? "✅ Đã nhận hạt hiếm + Pet Long Vân"
+          : result.award === "rare" ? "✅ Đã nhận hạt hiếm" : "✅ Đã nhận hạt thường";
+        panel.classList.add("sf-weekly-claimed");
+      } else if (result.rank) {
+        button.textContent = result.rank === 1 && result.petAvailable
+          ? "Nhận hạt hiếm + Pet Long Vân · Top 1"
+          : result.rank === 1
+            ? `Nhận hạt hiếm · ${result.petOwned ? "Bạn đã có pet vinh danh" : !result.petCapacityAvailable ? "Bộ sưu tập pet đã đủ 10" : "Pet mùa này đã hết suất"}`
+            : `Nhận hạt thường · Top ${result.rank}`;
+        button.disabled = false;
+        button.addEventListener("click", claimWeeklyReward, { once: true });
+      } else {
+        button.textContent = "Tuần trước chưa vào Top 3";
+        button.disabled = true;
+      }
+    } catch (error) {
+      console.error("Không tải được trạng thái quà tuần:", error);
+      button.textContent = "Chưa tải được quà tuần";
+      button.disabled = true;
+      button.title = error.message;
+    }
+  }
+
+  async function claimWeeklyReward() {
+    const panel = document.getElementById("sf-weekly-reward");
+    const button = panel?.querySelector(".sf-weekly-claim");
+    if (!button) return;
+    button.disabled = true;
+    button.textContent = "Đang nhận quà...";
+    try {
+      const result = await api("claim-weekly-reward", {});
+      if (profile) {
+        profile.frame = result.profile.frame || profile.frame || "";
+        profile.owned = result.profile.owned || profile.owned || ["default"];
+      }
+      if (result.farm) farm = result.farm;
+      renderProfile();
+      renderFarm();
+      await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus()]);
+      showNotice(result.petGranted
+        ? "Chúc mừng Top 1! Bạn nhận hạt hiếm và Pet Long Vân 🐉✨ độc quyền của mùa giải!"
+        : result.rainbowUnlocked
+          ? "Bạn giữ Top 1 ba tuần liên tiếp! Khung cầu vồng đã mở khóa 🌈"
+          : result.award === "rare"
+            ? "Chúc mừng Top 1! Bạn nhận hạt giống hiếm 🌟"
+            : `Chúc mừng Top ${result.rank}! Bạn nhận được hạt giống thường 🌱`);
+    } catch (error) {
+      console.error("Không nhận được quà tuần:", error);
+      button.disabled = false;
+      button.textContent = "Thử nhận lại quà tuần trước";
+      button.addEventListener("click", claimWeeklyReward, { once: true });
+      showNotice(error.message, true);
+    }
+  }
+
+  function renderShop() {
+    const shop = document.getElementById("sf-shop");
+    if (!shop) return;
+    const current = profile || localProfile();
+    document.getElementById("sf-wallet").textContent = `Số dư: ${Number(current.gems) || 0} 💎 · Điểm học: ${Number(current.points) || 0}`;
+    const products = [
+      ["avatar-sunrise", "🌅", "Avatar Bình minh", 35, "avatar"],
+      ["avatar-comet", "☄️", "Avatar Sao chổi", 55, "avatar"],
+      ["avatar-lotus", "🪷", "Avatar Hoa sen", 75, "avatar"],
+      ["avatar-phoenix", "🔥", "Avatar Phượng hoàng", 140, "avatar"],
+      ["pet-owl", "🦉", "Pet Cú học giả", 600, "pet"],
+      ["pet-fox", "🦊", "Pet Cáo tinh anh", 950, "pet"],
+      ["pet-moon-cat", "🐈‍⬛", "Pet Mèo ánh trăng", 1500, "pet"]
+    ];
+    const collectiblePets = (current.owned || []).filter((value) =>
+      ["owl", "fox", "moon-cat", "season-pet", "top-dragon"].includes(value)
+    ).length;
+    document.getElementById("sf-wallet").textContent += ` · Bộ sưu tập pet ${collectiblePets}/10`;
+    shop.replaceChildren();
+    products.forEach(([id, icon, name, cost, kind]) => {
+      const card = node("article", undefined, "sf-shop-item");
+      card.append(node("span", icon, "sf-shop-icon"), node("strong", name), node("small", `${cost} 💎 · ${kind === "pet" ? "Pet đồng hành" : "Avatar"}`));
+      const owned = (current.owned || ["default"]).includes(id.replace(/^avatar-/, "").replace(/^pet-/, ""));
+      const canSell = owned && kind === "pet";
+      const refund = Math.floor(cost / 2);
+      const button = node("button", canSell ? `Bán · +${refund} 💎` : owned ? "Đã mở khóa" : "Đổi kim cương", canSell ? "sf-pet-sell" : "nut-phu");
+      button.type = "button";
+      button.disabled = canSell ? current.pet === id.replace(/^pet-/, "") : owned || (Number(current.gems) || 0) < cost;
+      button.title = canSell && current.pet === id.replace(/^pet-/, "")
+        ? "Hãy đổi sang pet khác trước khi bán."
+        : canSell ? "Bán lại với 50% giá đổi." : "";
+      button.addEventListener("click", () => canSell
+        ? sellPet(id.replace(/^pet-/, ""), refund)
+        : redeemItem(id, kind));
+      if (kind === "pet") {
+        const collectionFull = collectiblePets >= 10;
+        if (!owned) button.disabled = button.disabled || collectionFull;
+        if (collectionFull && !owned) button.title = "Bộ sưu tập đã đủ 10 pet.";
+      }
+      card.append(button);
+      shop.append(card);
+    });
+  }
+
+  async function sellPet(pet, refund) {
+    if (!window.confirm(`Bán pet này để nhận ${refund} 💎? Pet đang đồng hành không thể bán.`)) return;
+    try {
+      if (user) {
+        try {
+          const result = await api("pet-sell", { pet });
+          profile.gems = Number(result.profile.gems) || 0;
+          profile.owned = result.profile.owned || [];
+        } catch (error) {
+          if (!error.message.includes("chưa được cấu hình") && !error.message.includes("Không kết nối được")) throw error;
+          sellLocally();
+        }
+      } else {
+        sellLocally();
+      }
+      const state = app?.getState?.();
+      if (state && profile) {
+        state.gems = Number(profile.gems) || 0;
+        app.saveState(state);
+      }
+      renderProfile();
+      showNotice(`Đã bán pet và nhận ${refund} 💎.`);
+    } catch (error) {
+      console.error("Không bán được pet:", error);
+      showNotice(error.message, true);
+    }
+
+    function sellLocally() {
+      const local = profile || localProfile();
+      if ((local.owned || []).indexOf(pet) < 0) throw new Error("Bạn chưa sở hữu pet này.");
+      if (local.pet === pet) throw new Error("Hãy đổi sang pet khác trước khi bán pet đang đồng hành.");
+      local.owned = local.owned.filter((value) => value !== pet);
+      local.gems = (Number(local.gems) || 0) + refund;
+      profile = local;
+      writeLocal(LOCAL_PROFILE_KEY, local);
+    }
+  }
+
+  async function redeemItem(itemId, kind) {
+    if (!window.confirm("Xác nhận dùng kim cương để mở khóa vật phẩm này?")) return;
+    try {
+      if (user) {
+        try {
+          const result = await api("shop-redeem", { itemId });
+          profile.gems = result.profile.gems;
+          profile.owned = result.profile.owned;
+        } catch (error) {
+          if (!error.message.includes("chưa được cấu hình") && !error.message.includes("Không kết nối được")) throw error;
+          redeemLocally(itemId);
+        }
+      } else {
+        redeemLocally(itemId);
+      }
+      renderShop();
+      renderStats();
+      document.getElementById("sf-avatar").classList.add("sf-unlock");
+      window.setTimeout(() => document.getElementById("sf-avatar")?.classList.remove("sf-unlock"), 900);
+      const state = app?.getState?.();
+      if (state && profile) {
+        state.gems = Number(profile.gems) || 0;
+        app.saveState(state);
+      }
+      showNotice(kind === "pet" ? "Pet đồng hành mới đã mở khóa! Hãy chọn pet trong hồ sơ." : "Avatar mới đã mở khóa! Hãy chọn avatar trong hồ sơ.");
+    } catch (error) {
+      console.error("Không đổi được vật phẩm:", error);
+      showNotice(error.message, true);
+    }
+
+    function redeemLocally(itemId) {
+      const costs = { "avatar-sunrise": 35, "avatar-comet": 55, "avatar-lotus": 75, "avatar-phoenix": 140, "pet-owl": 600, "pet-fox": 950, "pet-moon-cat": 1500 };
+      const local = profile || localProfile();
+      const value = itemId.replace(/^avatar-/, "").replace(/^pet-/, "");
+      if ((local.owned || []).includes(value)) throw new Error("Bạn đã sở hữu vật phẩm này.");
+      if (kind === "pet" && (local.owned || []).filter((pet) =>
+        ["owl", "fox", "moon-cat", "season-pet", "top-dragon"].includes(pet)
+      ).length >= 10) throw new Error("Bộ sưu tập đã đủ 10 pet.");
+      if (Number(local.gems) < costs[itemId]) throw new Error("Chưa đủ kim cương.");
+      local.gems -= costs[itemId];
+      local.owned = [...new Set([...(local.owned || []), value])];
+      profile = local;
+      writeLocal(LOCAL_PROFILE_KEY, local);
+    }
+  }
+
+  function defaultFarm() {
+    return {
+      plots: Array(6).fill(null), animals: [],
+      seeds: { common: 0, rare: 0 }, produce: {}, coins: 0,
+      weather: "sunny", weatherAt: Date.now(), version: 2, starterAnimalGranted: false
+    };
+  }
+
+  async function loadFarm() {
+    if (!document.getElementById("sf-plots")) return;
+    const sequence = ++farmRequestSequence;
+    try {
+      if (user) {
+        const result = await api("farm-read");
+        if (sequence !== farmRequestSequence) return;
+        farm = result.farm;
+      } else {
+        farm = advanceLocalFarm(readLocal(LOCAL_FARM_KEY, defaultFarm()));
+      }
+      renderFarm();
+    } catch (error) {
+      if (sequence !== farmRequestSequence) return;
+      console.error("Không tải được nông trại:", error);
+      farm = advanceLocalFarm(readLocal(LOCAL_FARM_KEY, defaultFarm()));
+      renderFarm();
+      showNotice(`Nông trại đang dùng bản lưu trên thiết bị này. Chưa đồng bộ được máy chủ: ${error.message}`);
+    }
+  }
+
+  async function farmAction(operation, extra = {}) {
+    const generation = userGeneration;
+    try {
+      if (user) {
+        try {
+          const result = await api("farm-action", { operation, ...extra });
+          if (generation !== userGeneration) return;
+          farm = result.farm;
+        } catch (error) {
+          if (generation !== userGeneration) return;
+          if (!isBackendUnavailable(error) && ![401, 403].includes(error.status)) throw error;
+          farm = localFarmAction(operation, extra);
+          showNotice("Nông trại đang chạy bằng bản lưu trên thiết bị này; thay đổi chưa đồng bộ lên máy chủ.");
+        }
+      } else {
+        farm = localFarmAction(operation, extra);
+      }
+      if (generation !== userGeneration) return;
+      renderFarm();
+      animateFarmAction();
+    } catch (error) {
+      if (generation !== userGeneration) return;
+      console.error("Thao tác nông trại không thành công:", error);
+      showNotice(error.message, true);
+      document.getElementById("sf-farm-scene")?.classList.add("sf-shake");
+      window.setTimeout(() => document.getElementById("sf-farm-scene")?.classList.remove("sf-shake"), 450);
+    }
+  }
+
+  function advanceLocalFarm(state) {
+    const now = Date.now();
+    let changed = false;
+    if (!state.starterAnimalGranted) {
+      if (!state.animals.length) {
+        state.animals.push({
+          id: `${now}-starter-chicken`,
+          kind: "chicken",
+          bornAt: now,
+          lastCollectedAt: 0,
+          lastBreedAt: now,
+          happiness: 1
+        });
+      }
+      state.starterAnimalGranted = true;
+      changed = true;
+    }
+    if (!state.weatherAt || now - state.weatherAt > 3 * 60 * 60 * 1000) {
+      state.weather = Object.keys(WEATHER)[Math.floor(Math.random() * Object.keys(WEATHER).length)];
+      state.weatherAt = now;
+      changed = true;
+    }
+    state.plots.forEach((crop, index) => {
+      if (!crop) return;
+      const kind = crop.kind === "rare" ? "rare" : "common";
+      const max = kind === "rare" ? 10 : 99;
+      if (state.seeds[kind] >= max
+        || now - Number(crop.plantedAt) < 24 * 60 * 60 * 1000
+        || now - Number(crop.lastSeedAt || crop.plantedAt) < 7 * 24 * 60 * 60 * 1000) return;
+      state.seeds[kind] += 1;
+      state.plots[index] = { ...crop, lastSeedAt: now };
+      changed = true;
+    });
+    if (state.animals.length < 10) {
+      const parent = state.animals.find((animal) => {
+        const cycle = 7 * 24 * 60 * 60 * 1000;
+        return Number(animal.happiness) >= 3
+          && now - Number(animal.bornAt) >= 3 * 24 * 60 * 60 * 1000
+          && now - Number(animal.lastBreedAt || animal.bornAt) >= cycle
+          && state.animals.some((partner) => partner.id !== animal.id && partner.kind === animal.kind
+            && Number(partner.happiness) >= 3
+            && now - Number(partner.bornAt) >= 3 * 24 * 60 * 60 * 1000
+            && now - Number(partner.lastBreedAt || partner.bornAt) >= cycle);
+      });
+      if (parent) {
+        state.animals = state.animals.map((animal) => animal.kind === parent.kind
+          ? { ...animal, lastBreedAt: now, happiness: 0 }
+          : animal);
+        state.animals.push({
+          id: `${now}-${Math.random()}`, kind: parent.kind, bornAt: now,
+          lastCollectedAt: 0, lastBreedAt: now, happiness: 0
+        });
+        changed = true;
+      }
+    }
+    if (changed) writeLocal(LOCAL_FARM_KEY, state);
+    return state;
+  }
+
+  function localFarmAction(operation, extra) {
+    const state = farm || defaultFarm();
+    const now = Date.now();
+    if (operation === "plant") {
+      const slot = Number(extra.slot);
+      const kind = extra.kind === "rare" ? "rare" : "common";
+      if (!Number.isInteger(slot) || slot < 0 || slot >= 6 || state.plots[slot]) throw new Error("Ô đất này chưa sẵn sàng.");
+      if (state.seeds[kind] <= 0) throw new Error("Bạn chưa có hạt giống phù hợp.");
+      state.seeds[kind] -= 1;
+      state.plots[slot] = { kind, plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
+    } else if (operation === "water") {
+      const slot = Number(extra.slot);
+      if (!Number.isInteger(slot) || slot < 0 || slot >= 6) throw new Error("Ô đất này không hợp lệ.");
+      const crop = state.plots[slot];
+      if (!crop) throw new Error("Không có cây ở ô đất này.");
+      crop.wateredAt = now;
+    } else if (operation === "harvest") {
+      const slot = Number(extra.slot);
+      if (!Number.isInteger(slot) || slot < 0 || slot >= 6) throw new Error("Ô đất này không hợp lệ.");
+      const crop = state.plots[slot];
+      const growTime = crop?.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000;
+      if (!crop || now - crop.plantedAt < growTime) throw new Error("Cây vẫn đang lớn.");
+      if (!crop.wateredAt && state.weather !== "rain") throw new Error("Cây cần được tưới trước khi thu hoạch.");
+      const produce = crop.kind === "rare" ? "rare-fruit" : "fruit";
+      state.produce[produce] = Math.min(99, (state.produce[produce] || 0) + 1);
+      state.coins = Math.min(9999, state.coins + (crop.kind === "rare" ? 12 : 4));
+      state.plots[slot] = null;
+    } else if (operation === "buy-animal") {
+      const costs = { chicken: 12, cow: 35, sheep: 28, bee: 24, rabbit: 20 };
+      if (state.animals.length >= 10) throw new Error("Chuồng đã đủ 10 vật nuôi.");
+      if (state.coins < costs[extra.kind]) throw new Error("Chưa đủ xu nông trại.");
+      state.coins -= costs[extra.kind];
+      state.animals.push({ id: `${now}-${Math.random()}`, kind: extra.kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now, happiness: 0 });
+    } else if (operation === "collect") {
+      const animal = state.animals.find((item) => item.id === extra.animalId);
+      const config = animal && ANIMALS[animal.kind];
+      const last = Number(animal?.lastCollectedAt || animal?.bornAt);
+      if (!animal || !config || now - last < config.interval) throw new Error("Nông sản chưa sẵn sàng.");
+      const product = { chicken: "egg", cow: "milk", sheep: "wool", bee: "honey", rabbit: "carrot" }[animal.kind];
+      state.produce[product] = Math.min(99, (state.produce[product] || 0) + 1);
+      state.coins = Math.min(9999, state.coins + 3);
+      animal.lastCollectedAt = now;
+    } else if (operation === "care") {
+      const animal = state.animals.find((item) => item.id === extra.animalId);
+      if (!animal) throw new Error("Không tìm thấy vật nuôi này.");
+      if (now - Number(animal.lastCareAt || 0) < 12 * 60 * 60 * 1000) {
+        throw new Error("Vật nuôi đã được chăm sóc hôm nay; mình quay lại sau nhé.");
+      }
+      animal.happiness = Math.min(5, (Number(animal.happiness) || 0) + 1);
+      animal.lastCareAt = now;
+    } else if (operation === "breed") {
+      const parent = state.animals.find((item) => item.id === extra.animalId);
+      const partner = parent && state.animals.find((item) => item.id !== parent.id && item.kind === parent.kind);
+      if (!parent || !partner || state.animals.length >= 10) throw new Error("Cần hai vật nuôi cùng loài và còn chỗ trong chuồng (tối đa 10 con).");
+      const cycle = 7 * 24 * 60 * 60 * 1000;
+      if ([parent, partner].some((animal) => Number(animal.happiness) < 3
+        || now - Number(animal.bornAt) < 3 * 24 * 60 * 60 * 1000
+        || now - Number(animal.lastBreedAt || animal.bornAt) < cycle)) {
+        throw new Error("Hãy chăm sóc vật nuôi đủ 3 lần và chờ hết chu kỳ 7 ngày nhé.");
+      }
+      state.animals = state.animals.map((animal) => animal.kind === parent.kind
+        ? { ...animal, lastBreedAt: now, happiness: 0 }
+        : animal);
+      state.animals.push({ id: `${now}-${Math.random()}`, kind: parent.kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now, happiness: 0 });
+    }
+    state.weatherAt = now;
+    writeLocal(LOCAL_FARM_KEY, state);
+    return state;
+  }
+
+  function renderFarm() {
+    if (!farm) return;
+    const weather = WEATHER[farm.weather] || WEATHER.sunny;
+    const scene = document.getElementById("sf-farm-scene");
+    if (!scene) return;
+    scene.dataset.weather = farm.weather || "sunny";
+    document.getElementById("sf-weather").replaceChildren(node("span", weather[0]), node("strong", weather[1]));
+    const meta = document.getElementById("sf-farm-meta");
+    meta.replaceChildren();
+    [
+      ["🪙", `${farm.coins || 0}`, "Xu nông trại"],
+      ["🌱", `${farm.seeds?.common || 0}`, "Hạt thường"],
+      ["✨", `${farm.seeds?.rare || 0}`, "Hạt xịn"],
+      ["🐓", `${(farm.animals || []).length}/10`, "Vật nuôi"]
+    ].forEach(([icon, amount, label]) => {
+      const stat = node("div", undefined, "sf-farm-hud-item");
+      stat.append(node("span", icon), node("strong", amount), node("small", label));
+      meta.append(stat);
+    });
+    const produce = Object.entries(farm.produce || {}).filter(([, count]) => Number(count) > 0)
+      .map(([name, count]) => `${name} ×${count}`).join(" · ");
+    const barnTitle = document.querySelector(".sf-barn .sf-garden-title small");
+    if (barnTitle) barnTitle.textContent = `Chuồng nhỏ ấm áp · ${(farm.animals || []).length}/10 bạn`;
+    const gardenTitle = document.querySelector(".sf-farm-scene > .sf-garden-title small");
+    if (gardenTitle) gardenTitle.textContent = produce ? `Kho nông sản · ${produce}` : "6 ô đất · cây cần thời gian lớn lên";
+    const plotRoot = document.getElementById("sf-plots");
+    plotRoot.replaceChildren();
+    (farm.plots || Array(6).fill(null)).forEach((crop, slot) => {
+      const cropKind = crop?.kind === "rare" ? "rare" : "common";
+      const plot = node("article", undefined, `sf-plot${crop ? ` sf-plot-growing sf-plot-${cropKind}` : ""}`);
+      plot.append(node("span", crop ? CROP_ICONS[crop.kind] || "🌱" : "🟫", "sf-plot-icon"));
+      plot.append(node("strong", `Ô vườn ${slot + 1}`));
+      if (!crop) {
+        const plant = node("button", "＋ Gieo hạt", "sf-game-action");
+        plant.type = "button";
+        plant.addEventListener("click", () => farmAction("plant", {
+          slot,
+          kind: document.getElementById("sf-seed-kind").value
+        }));
+        plot.append(plant);
+      } else {
+        const growth = crop.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000;
+        const percent = Math.min(100, Math.floor((Date.now() - crop.plantedAt) / growth * 100));
+        plot.dataset.plantedAt = String(crop.plantedAt);
+        plot.dataset.growthMs = String(growth);
+        const progress = node("div", undefined, "sf-crop-progress");
+        progress.setAttribute("role", "progressbar");
+        progress.setAttribute("aria-label", `Ô vườn ${slot + 1}: tiến độ cây trồng`);
+        progress.setAttribute("aria-valuemin", "0");
+        progress.setAttribute("aria-valuemax", "100");
+        progress.setAttribute("aria-valuenow", String(percent));
+        const fill = node("i");
+        fill.style.width = `${percent}%`;
+        progress.append(fill);
+        plot.append(node("small", percent >= 100 ? "Cây đã trưởng thành" : `Đang lớn · ${percent}%`, "sf-crop-label"), progress);
+        if (!crop.wateredAt && farm.weather !== "rain") {
+          const water = node("button", "💧 Tưới nước", "sf-game-action");
+          water.type = "button";
+          water.addEventListener("click", () => farmAction("water", { slot }));
+          plot.append(water);
+        }
+        const harvest = node("button", "🧺 Thu hoạch", "sf-game-action");
+        harvest.type = "button";
+        harvest.dataset.action = "harvest";
+        harvest.disabled = percent < 100;
+        harvest.addEventListener("click", () => farmAction("harvest", { slot }));
+        plot.append(harvest);
+      }
+      plotRoot.append(plot);
+    });
+    const animalRoot = document.getElementById("sf-animals");
+    animalRoot.replaceChildren(node("h4", `🐓 Chuồng trại · ${(farm.animals || []).length}/10`));
+    const pasture = document.getElementById("sf-roaming-animals");
+    const pastureEmpty = document.getElementById("sf-pasture-empty");
+    const pastureCount = document.getElementById("sf-pasture-count");
+    if (pasture) {
+      pasture.replaceChildren();
+      (farm.animals || []).forEach((animal, index) => {
+        const config = ANIMALS[animal.kind];
+        if (!config) return;
+        const roamingAnimal = node("span", config.icon, "sf-roaming-animal");
+        roamingAnimal.title = `${config.name} dạo chơi`;
+        roamingAnimal.setAttribute("aria-label", `${config.name} đang đi lại trên đồng cỏ`);
+        roamingAnimal.style.setProperty("--animal-delay", `${index * -2.7}s`);
+        roamingAnimal.style.setProperty("--animal-speed", `${16 + index * 2.5}s`);
+        pasture.append(roamingAnimal);
+      });
+    }
+    if (pastureCount) pastureCount.textContent = `${(farm.animals || []).length}/10`;
+    if (pastureEmpty) pastureEmpty.hidden = Boolean(farm.animals?.length);
+    if (!farm.animals?.length) animalRoot.append(node("p", "Nông trại chưa có vật nuôi. Thu hoạch cây để tích xu và nhận nuôi nhé."));
+    (farm.animals || []).forEach((animal) => {
+      const config = ANIMALS[animal.kind];
+      if (!config) return;
+      const card = node("article", undefined, "sf-animal");
+      card.append(node("span", config.icon, "sf-animal-portrait"), node("strong", config.name), node("small", `💚 ${Number(animal.happiness) || 0}/5`));
+      const care = node("button", "🤲 Chăm sóc", "sf-game-action");
+      care.type = "button";
+      care.addEventListener("click", () => farmAction("care", { animalId: animal.id }));
+      const product = node("button", "🧺 Thu hoạch", "sf-game-action");
+      product.type = "button";
+      product.addEventListener("click", () => farmAction("collect", { animalId: animal.id }));
+      const breed = node("button", "🐣 Sinh sôi", "sf-game-action");
+      breed.type = "button";
+      breed.addEventListener("click", () => farmAction("breed", { animalId: animal.id }));
+      card.append(care, product, breed);
+      animalRoot.append(card);
+    });
+    renderFarmCompanion();
+  }
+
+  function updateCropProgress() {
+    if (!document.body.classList.contains("sf-farm-screen-active")) return;
+    document.querySelectorAll(".sf-plot[data-growth-ms]").forEach((plot) => {
+      const growth = Number(plot.dataset.growthMs);
+      const plantedAt = Number(plot.dataset.plantedAt);
+      if (!Number.isFinite(growth) || growth <= 0 || !Number.isFinite(plantedAt)) return;
+      const percent = Math.min(100, Math.max(0, Math.floor((Date.now() - plantedAt) / growth * 100)));
+      const label = plot.querySelector(".sf-crop-label");
+      const progress = plot.querySelector(".sf-crop-progress");
+      const harvest = plot.querySelector('[data-action="harvest"]');
+      const fill = progress?.querySelector("i");
+      if (label) label.textContent = percent >= 100 ? "Cây đã trưởng thành" : `Đang lớn · ${percent}%`;
+      if (progress) progress.setAttribute("aria-valuenow", String(percent));
+      if (fill) fill.style.width = `${percent}%`;
+      if (harvest) harvest.disabled = percent < 100;
+    });
+  }
+
+  function animateFarmAction() {
+    const scene = document.getElementById("sf-farm-scene");
+    if (!scene) return;
+    scene.classList.remove("sf-action-success");
+    window.requestAnimationFrame(() => scene.classList.add("sf-action-success"));
+    window.setTimeout(() => scene.classList.remove("sf-action-success"), 700);
+  }
+
+  function renderFarmCompanion() {
+    const target = document.getElementById("sf-farm-companion");
+    if (!target) return;
+    const current = profile || localProfile();
+    const icon = document.getElementById("sf-companion-icon");
+    const roamingCompanion = document.getElementById("sf-roaming-companion");
+    if (roamingCompanion) {
+      roamingCompanion.textContent = PETS[current.pet] || "";
+      roamingCompanion.hidden = !current.pet;
+    }
+    if (icon) icon.textContent = PETS[current.pet] || "🐾";
+    target.textContent = current.pet
+      ? `${PETS[current.pet] || "🐾"} Pet đồng hành dạo chơi bên bạn — chỉ cổ vũ, không tạo nông sản.`
+      : "Pet đồng hành sẽ dạo chơi và cổ vũ bên nhân vật khi bạn trang bị một bạn trong hồ sơ.";
+  }
+
+  async function createPoll(root, lessonId, title, insertAfter = null, revealWhenReady = false) {
+    lessonId = normalizePollId(lessonId);
+    if (!root?.isConnected || [...document.querySelectorAll(".sf-poll")].some((poll) => poll.dataset.lessonId === lessonId)) return;
+    const anchor = node("span", undefined, "sf-poll-anchor");
+    anchor.tabIndex = -1;
+    anchor.setAttribute("aria-hidden", "true");
+    if (insertAfter?.parentElement === root) insertAfter.after(anchor);
+    else root.append(anchor);
+    const overlay = node("div", undefined, "sf-poll-overlay");
+    overlay.setAttribute("role", "presentation");
+    const panel = node("section", undefined, "sf-poll");
+    panel.classList.add("sf-poll-dialog");
+    panel.tabIndex = -1;
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.dataset.lessonId = lessonId;
+    const header = node("div", undefined, "sf-poll-head");
+    const heading = node("h3", "💬 Chia sẻ cảm nhận");
+    heading.id = `sf-poll-title-${lessonId}`;
+    panel.setAttribute("aria-labelledby", heading.id);
+    const collapseButton = node("button", "Để sau", "sf-poll-toggle");
+    collapseButton.type = "button";
+    collapseButton.setAttribute("aria-expanded", "true");
+    header.append(heading, collapseButton);
+    panel.append(header);
+    panel.append(node("p", `Sau "${title}", bạn yêu thích điểm nào? Có thể bỏ qua hoặc thu gọn.`));
+    panel.append(node("small", "Không bắt buộc · Có thể chọn nhiều điểm yêu thích", "sf-poll-hint"));
+    const choices = node("div", undefined, "sf-poll-choices");
+    Object.entries(OPTION_LABELS).forEach(([key, label]) => {
+      const wrapper = node("label", undefined, "sf-poll-option");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = key;
+      checkbox.setAttribute("aria-label", label);
+      wrapper.append(checkbox, node("span", label));
+      choices.append(wrapper);
+    });
+    const satisfactionLabel = node("label", "Mức độ hài lòng chung", "sf-satisfaction");
+    const satisfaction = document.createElement("select");
+    satisfaction.id = `sf-satisfaction-${lessonId}`;
+    satisfaction.required = true;
+    const satisfactionPlaceholder = node("option", "Chọn mức độ hài lòng");
+    satisfactionPlaceholder.value = "";
+    satisfactionPlaceholder.disabled = true;
+    satisfactionPlaceholder.selected = true;
+    satisfaction.append(satisfactionPlaceholder);
+    ["1 · Chưa hài lòng", "2 · Tạm ổn", "3 · Bình thường", "4 · Hài lòng", "5 · Rất hài lòng"].forEach((label, index) => {
+      const option = node("option", label);
+      option.value = String(index + 1);
+      satisfaction.append(option);
+    });
+    satisfactionLabel.append(satisfaction);
+    const voteButton = node("button", "Gửi bình chọn", "nut-chinh");
+    voteButton.type = "button";
+    const skipButton = node("button", "Bỏ qua", "nut-phu");
+    skipButton.type = "button";
+    const voteStatus = node("p", "", "sf-status");
+    voteStatus.setAttribute("role", "status");
+    voteStatus.setAttribute("aria-live", "polite");
+    const stats = node("div", undefined, "sf-poll-results");
+    const details = node("details", undefined, "sf-feedback-details");
+    details.open = true;
+    const summary = node("summary", "Góp ý cải thiện");
+    const form = node("div", undefined, "sf-feedback-form");
+    const textarea = document.createElement("textarea");
+    textarea.maxLength = 600;
+    textarea.rows = 3;
+    textarea.setAttribute("aria-label", "Nội dung góp ý");
+    textarea.placeholder = "Chia sẻ mong muốn hoặc ý tưởng của bạn…";
+    const moderationHint = node("small", "Góp ý được kiểm tra tự động; nội dung xúc phạm hoặc thiếu văn minh sẽ không được tiếp nhận.", "sf-feedback-hint");
+    const submit = node("button", "Gửi góp ý", "nut-phu");
+    submit.type = "button";
+    const feedbackStatus = node("p", "", "sf-status");
+    feedbackStatus.setAttribute("role", "status");
+    feedbackStatus.setAttribute("aria-live", "polite");
+    const feedbackList = node("ul", undefined, "sf-feedback-list");
+    form.append(textarea, moderationHint, submit, feedbackStatus, feedbackList);
+    details.append(summary, form);
+    const ballot = node("div", undefined, "sf-poll-ballot");
+    const actions = node("div", undefined, "sf-poll-actions");
+    actions.append(voteButton, skipButton);
+    ballot.append(choices, satisfactionLabel, actions, voteStatus);
+    panel.append(ballot, stats, details);
+    stats.append(node("strong", "Đang tải thống kê bình chọn…"));
+    feedbackList.append(node("li", "Đang tải góp ý…"));
+    overlay.append(panel);
+    document.body.append(overlay);
+    const openDialog = () => {
+      if (!panel.isConnected) return;
+      if (panel.parentElement !== overlay) overlay.append(panel);
+      panel.classList.remove("sf-collapsed");
+      collapseButton.textContent = "Để sau";
+      collapseButton.setAttribute("aria-expanded", "true");
+      skipButton.textContent = "Để sau";
+      document.body.classList.add("sf-poll-open");
+      window.requestAnimationFrame(() => panel.focus({ preventScroll: true }));
+    };
+    const deferDialog = () => {
+      if (panel.parentElement === overlay && anchor.isConnected) anchor.after(panel);
+      panel.classList.add("sf-collapsed");
+      collapseButton.textContent = "Mở đánh giá";
+      collapseButton.setAttribute("aria-expanded", "false");
+      skipButton.textContent = "Để sau";
+      document.body.classList.remove("sf-poll-open");
+      if (overlay.isConnected) overlay.remove();
+      collapseButton.focus({ preventScroll: true });
+    };
+    const toggleDialog = () => {
+      if (panel.parentElement === overlay) deferDialog();
+      else openDialog();
+    };
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) deferDialog();
+    });
+    panel.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        deferDialog();
+        return;
+      }
+      if (event.key === "Tab") {
+        const focusable = [...panel.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary")]
+          .filter((element) => element.getClientRects().length > 0);
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!first || !last) {
+          event.preventDefault();
+        } else if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    });
+    collapseButton.addEventListener("click", toggleDialog);
+    skipButton.addEventListener("click", deferDialog);
+    voteButton.addEventListener("click", async () => {
+      const selected = [...choices.querySelectorAll("input:checked")].map((input) => input.value);
+      if (!selected.length) {
+        showNotice("Chọn ít nhất một điểm bạn yêu thích nhé.", true, voteStatus);
+        return;
+      }
+      const rating = Number(satisfaction.value);
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+        showNotice("Chọn mức độ hài lòng chung để gửi bình chọn nhé.", true, voteStatus);
+        satisfaction.focus();
+        return;
+      }
+      voteButton.disabled = true;
+      try {
+        let savedLocally = !user;
+        if (user) {
+          try {
+            await api("poll-vote", { lessonId, choices: selected, satisfaction: rating });
+          } catch (error) {
+            if (!isBackendUnavailable(error)) throw error;
+            console.warn("Máy chủ bình chọn chưa sẵn sàng; sẽ dùng dữ liệu trên thiết bị:", error);
+            savedLocally = true;
+          }
+        }
+        if (savedLocally) saveLocalPollVote(lessonId, selected, rating);
+        await renderPollStats(stats, lessonId);
+        choices.classList.add("an");
+        satisfactionLabel.classList.add("an");
+        voteButton.classList.add("an");
+        skipButton.classList.add("an");
+        showNotice(savedLocally
+          ? user
+            ? "Cảm ơn bạn! Bình chọn đang lưu trên thiết bị này; sẽ đồng bộ lên thống kê chung khi máy chủ kết nối lại."
+            : "Cảm ơn bạn! Bình chọn đã lưu trên thiết bị này. Đăng nhập Google để đóng góp vào thống kê chung."
+          : "Cảm ơn bạn đã bình chọn. Thống kê chung đã được cập nhật.", false, voteStatus);
+      } catch (error) {
+        if (error.status === 409) {
+          choices.classList.add("an");
+          satisfactionLabel.classList.add("an");
+          voteButton.classList.add("an");
+          skipButton.classList.add("an");
+          showNotice("Bạn đã bình chọn cho bài học này rồi. Thống kê đã được cập nhật.", false, voteStatus);
+          await renderPollStats(stats, lessonId);
+          return;
+        }
+        console.error("Không ghi được bình chọn:", error);
+        showNotice(error.message, true, voteStatus);
+        voteButton.disabled = false;
+      }
+    });
+    submit.addEventListener("click", async () => {
+      submit.disabled = true;
+      try {
+        await submitFeedback(textarea, feedbackStatus, feedbackList);
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    if (revealWhenReady) openDialog();
+    else deferDialog();
+    await renderPollStats(stats, lessonId);
+    await loadFeedback(feedbackList);
+  }
+
+  function normalizePollId(value) {
+    return String(value || "")
+      .toLocaleLowerCase("vi")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 90) || "general";
+  }
+
+  function saveLocalPollVote(lessonId, choices, satisfaction) {
+    const all = readLocal(LOCAL_POLLS_KEY, {});
+    const poll = all[lessonId] || { votes: 0, options: {}, satisfaction: 0 };
+    if (poll.voted) throw new Error("Bạn đã bình chọn cho bài học này trên thiết bị rồi.");
+    poll.votes += 1;
+    poll.satisfaction += satisfaction;
+    choices.forEach((key) => { poll.options[key] = (poll.options[key] || 0) + 1; });
+    poll.voted = true;
+    all[lessonId] = poll;
+    if (!writeLocal(LOCAL_POLLS_KEY, all)) {
+      throw new Error("Không lưu được bình chọn trên thiết bị. Hãy kiểm tra dung lượng trình duyệt rồi thử lại.");
+    }
+  }
+
+  function isBackendUnavailable(error) {
+    return error.status === 404 || error.status >= 500
+      || error.message.includes("chưa được cấu hình")
+      || error.message.includes("Không kết nối được");
+  }
+
+  async function renderPollStats(container, lessonId) {
+    if (!container?.isConnected || container.dataset.loading === "true") return;
+    container.dataset.loading = "true";
+    let stats = { votes: 0, satisfaction: 0, options: {} };
+    let remoteAvailable = true;
+    try {
+      stats = await api("poll-stats", { lessonId }, true);
+      pollStatsWarnings.delete(lessonId);
+    } catch (error) {
+      remoteAvailable = false;
+      if (!pollStatsWarnings.has(lessonId)) {
+        console.warn("Không tải được thống kê bình chọn công khai:", error.message);
+        pollStatsWarnings.add(lessonId);
+      }
+    }
+    const local = readLocal(LOCAL_POLLS_KEY, {})[lessonId] || { votes: 0, options: {}, satisfaction: 0 };
+    if (local.votes) {
+      const remoteVotes = Number(stats.votes) || 0;
+      const localVotes = Number(local.votes) || 0;
+      const satisfactionTotal = (Number(stats.satisfactionTotal) || (Number(stats.satisfaction) || 0) * remoteVotes)
+        + (Number(local.satisfaction) || 0);
+      stats = {
+        votes: remoteVotes + localVotes,
+        satisfactionTotal,
+        satisfaction: remoteVotes + localVotes ? Math.round(satisfactionTotal / (remoteVotes + localVotes)) : 0,
+        options: Object.fromEntries(Object.keys(OPTION_LABELS).map((key) => [
+          key,
+          (Number(stats.options?.[key]) || 0) + (Number(local.options?.[key]) || 0)
+        ]))
+      };
+    }
+    try {
+      if (!container.isConnected) return;
+      const statsLabel = local.votes
+        ? remoteAvailable ? "Thống kê chung + lượt trên thiết bị này" : "Thống kê trên thiết bị này"
+        : remoteAvailable ? "Thống kê chung" : "Chưa kết nối được thống kê chung";
+      container.replaceChildren(node("strong", `${statsLabel} · ${stats.votes || 0} lượt bình chọn`));
+      Object.entries(OPTION_LABELS).forEach(([key, label]) => {
+        const count = Number(stats.options?.[key]) || 0;
+        const percent = stats.votes ? Math.round(count / stats.votes * 100) : 0;
+        const row = node("div", undefined, "sf-poll-row");
+        const heading = node("div", undefined, "sf-poll-row-head");
+        heading.append(node("span", label), node("strong", `${percent}% · ${count} lượt`));
+        const bar = node("div", undefined, "sf-poll-bar");
+        bar.setAttribute("role", "progressbar");
+        bar.setAttribute("aria-label", `${label}: ${percent}%`);
+        bar.setAttribute("aria-valuemin", "0");
+        bar.setAttribute("aria-valuemax", "100");
+        bar.setAttribute("aria-valuenow", String(percent));
+        const fill = node("i");
+        fill.style.width = `${percent}%`;
+        bar.append(fill);
+        row.append(heading, bar);
+        container.append(row);
+      });
+      container.append(node("small", stats.votes
+        ? `${local.votes && remoteAvailable ? "Lượt trên thiết bị này chưa được tính vào thống kê chung. · " : ""}Mức hài lòng: ${stats.satisfaction}/5 · Có thể chọn nhiều phương án nên tổng tỷ lệ không nhất thiết bằng 100%.`
+        : remoteAvailable
+          ? "Chưa có lượt bình chọn. Các tỷ lệ hiện là 0% và sẽ được tính lại sau mỗi lượt mới."
+          : "Chưa tải được số liệu. Thống kê sẽ tự thử kết nối lại khi máy chủ sẵn sàng."));
+    } finally {
+      delete container.dataset.loading;
+    }
+  }
+
+  function refreshVisiblePolls() {
+    if (document.visibilityState !== "visible") return;
+    document.querySelectorAll(".sf-poll[data-lesson-id]").forEach((panel) => {
+      if (panel.closest(".an")) return;
+      const stats = panel.querySelector(".sf-poll-results");
+      if (stats) void renderPollStats(stats, panel.dataset.lessonId);
+    });
+  }
+
+  function normalizeWords(text) {
+    return text.toLocaleLowerCase("vi")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function hasInappropriateLanguage(text) {
+    const words = normalizeWords(text);
+    const folded = text.toLocaleLowerCase("vi")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/[@4]/g, "a")
+      .replace(/0/g, "o")
+      .replace(/[1!|]/g, "i")
+      .replace(/3/g, "e")
+      .replace(/5/g, "s")
+      .replace(/7/g, "t")
+      .replace(/[^a-z0-9]+/g, "");
+    return words.some((word) => FEEDBACK_BLOCKLIST.has(word))
+      || FEEDBACK_BLOCKED_PHRASES.some((phrase) => folded.includes(phrase));
+  }
+
+  async function submitFeedback(textarea, status, list) {
+    const text = textarea.value.trim();
+    if (!text) {
+      showNotice("Góp ý không được để trống nhé.", true, status);
+      return;
+    }
+    if (hasInappropriateLanguage(text)) {
+      showNotice("Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé", false, status);
+      return;
+    }
+    try {
+      if (user) {
+        await api("feedback-submit", { text });
+      } else {
+        saveLocalFeedback(text);
+      }
+      textarea.value = "";
+      showNotice(user ? "Cảm ơn bạn! Góp ý đã được gửi." : "Đã lưu góp ý trên trình duyệt này. Đăng nhập để đồng bộ.", false, status);
+      await loadFeedback(list);
+    } catch (error) {
+      console.error("Không gửi được góp ý:", error);
+      if (isBackendUnavailable(error)) {
+        try {
+          saveLocalFeedback(text);
+        } catch (storageError) {
+          console.error("Không lưu được góp ý trên thiết bị:", storageError);
+          showNotice(storageError.message, true, status);
+          return;
+        }
+        textarea.value = "";
+        showNotice("Máy chủ chưa kết nối; góp ý hợp lệ đã được lưu cục bộ trên thiết bị này.", false, status);
+        await loadFeedback(list);
+        return;
+      }
+      if (error.status === 422) {
+        showNotice("Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé", false, status);
+        return;
+      }
+      showNotice(error.message, true, status);
+    }
+  }
+
+  function saveLocalFeedback(text) {
+    const comments = readLocal(LOCAL_FEEDBACK_KEY, []);
+    comments.unshift({
+      text,
+      displayName: profile?.displayName || localProfile().displayName,
+      createdAt: new Date().toISOString()
+    });
+    if (!writeLocal(LOCAL_FEEDBACK_KEY, comments.slice(0, 20))) {
+      throw new Error("Không lưu được góp ý trên thiết bị. Hãy kiểm tra dung lượng trình duyệt rồi thử lại.");
+    }
+  }
+
+  async function loadFeedback(list) {
+    const stored = readLocal(LOCAL_FEEDBACK_KEY, []);
+    let items = Array.isArray(stored) ? stored : [];
+    try {
+      const result = await api("feedback-list", {}, true);
+      items = [...(Array.isArray(result.feedback) ? result.feedback : []), ...items];
+    } catch (error) {
+      console.warn("Không tải được góp ý công khai:", error.message);
+    }
+    items = items.filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text)).slice(0, 20);
+    list.replaceChildren();
+    if (!items.length) {
+      list.append(node("li", "Chưa có góp ý. Ý kiến văn minh của bạn luôn được trân trọng."));
+      return;
+    }
+    items.forEach((item) => {
+      const comment = node("li");
+      comment.append(node("strong", item.displayName || "Học sinh StudyMap"), node("span", item.text));
+      list.append(comment);
+    });
+  }
+
+  function renderLocalFeedback() {
+    document.querySelectorAll(".sf-feedback-list").forEach((list) => { void loadFeedback(list); });
+  }
+
+  function showHeartRecovery() {
+    const modal = document.getElementById("sf-heart-modal");
+    if (!modal) return;
+    modal.classList.remove("an");
+    modal.querySelector("#sf-close-heart-modal").focus();
+  }
+
+  function createHeartModal() {
+    if (document.getElementById("sf-heart-modal")) return;
+    const modal = node("div", undefined, "sf-heart-modal an");
+    modal.id = "sf-heart-modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "sf-heart-title");
+    const card = node("section", undefined, "sf-heart-card");
+    card.append(node("span", "❤️", "sf-heart-icon"));
+    card.append(node("h2", "Mình tạm nghỉ một chút nhé", ""));
+    card.querySelector("h2").id = "sf-heart-title";
+    card.append(node("p", "Bạn đã dùng hết tim. Hoàn thành ít nhất 5 câu đúng trong một bài luyện tập để nhận lại 1 tim rồi tiếp tục ôn bài."));
+    card.append(node("p", "Chọn một môn luyện tập phù hợp với bạn — không cần vội đâu."));
+    const buttons = node("div", undefined, "sf-recovery-options");
+    [["toan", "📐 Toán"], ["khtn", "🔬 KHTN"], ["anh", "🔤 Tiếng Anh"], ["tinhoc", "💻 Tin học"]].forEach(([subject, label]) => {
+      const button = node("button", label, "nut-phu");
+      button.type = "button";
+      button.addEventListener("click", () => {
+        const started = app?.startHeartRecovery?.(subject);
+        if (started) modal.classList.add("an");
+      });
+      buttons.append(button);
+    });
+    const close = node("button", "Để sau", "nut-phu");
+    close.id = "sf-close-heart-modal";
+    close.type = "button";
+    close.addEventListener("click", () => modal.classList.add("an"));
+    card.append(buttons, close);
+    modal.append(card);
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal) modal.classList.add("an");
+    });
+    document.body.append(modal);
+  }
+
+  function watchLessonCompletion() {
+    const root = document.querySelector("#danh-sach-dap-an");
+    if (!root) return;
+    const observer = new MutationObserver(() => {
+      const quizComplete = root.querySelector(".ket-qua h3")?.textContent?.includes("Hoàn thành");
+      if (!quizComplete) return;
+      const title = document.getElementById("ten-mon")?.textContent || "Bài luyện tập";
+      const grade = document.getElementById("khoi-hoc")?.value || "6";
+      void createPoll(root, `quiz-${grade}-${title}`, title, null, true);
+    });
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+  }
+
+  function initialize(appApi) {
+    if (initialized) return;
+    initialized = true;
+    app = appApi;
+    auth = currentAuth();
+    createHub();
+    createHeartModal();
+    watchLessonCompletion();
+    window.setInterval(refreshVisiblePolls, POLL_REFRESH_INTERVAL_MS);
+    document.addEventListener("visibilitychange", refreshVisiblePolls);
+    document.addEventListener("change", (event) => {
+      if (event.target.id === "sf-grade" && !user) app?.setGrade?.(event.target.value);
+    });
+    window.addEventListener("studyMapLessonCompleted", (event) => {
+      const detail = event.detail || {};
+      const root = document.getElementById("gt-noi-dung-phong");
+      if (root && detail.lessonId) {
+        const grade = detail.grade || document.getElementById("khoi-hoc")?.value || "6";
+        const subject = detail.subject || document.getElementById("gt-mon")?.value || "general";
+        const lessonPanel = root.querySelector(".gt-bai-hoc");
+        const pollRoot = lessonPanel || root;
+        const progressBar = lessonPanel?.querySelector(".gt-thanh-tien-do");
+        void createPoll(
+          pollRoot,
+          `lesson-${grade}-${subject}-${detail.lessonId}`,
+          detail.title || "Bài học",
+          progressBar,
+          true
+        );
+      }
+    });
+    const currentUser = auth?.currentUser;
+    if (currentUser) void setUser(currentUser);
+    else {
+      profile = localProfile();
+      renderProfile();
+      void loadLeaderboard();
+      void loadFarm();
+    }
+  }
+
+  window.studyMapFeatures = {
+    initialize,
+    setUser,
+    claimReward,
+    purchaseLegacy,
+    showHeartRecovery,
+    gradeChanged,
+    petChanged,
+    farmAction,
+    loadFarm,
+    hasInappropriateLanguage
+  };
+  initialize(window.studyMapApp);
+})();

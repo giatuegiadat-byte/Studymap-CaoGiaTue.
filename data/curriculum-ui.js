@@ -100,6 +100,10 @@
   }
 
   function openLesson(lesson) {
+    if (window.studyMapApp?.isLearningLocked()) {
+      window.studyMapFeatures?.showHeartRecovery();
+      return;
+    }
     selectedLessonId = lesson.id;
     window.phatAmTuongTac?.("bat-dau");
     if (studyRoom && studyRoomContent) {
@@ -214,6 +218,10 @@
       questionPanel.append(badge, element("span", `Câu ${index + 1}/${questions.length}`, "gt-so-cau"));
       const record = addQuestion(questionPanel, question, `lesson-${lesson.id}-${index}`);
       record.check.addEventListener("click", () => {
+        if (window.studyMapApp?.isLearningLocked()) {
+          window.studyMapFeatures?.showHeartRecovery();
+          return;
+        }
         const selected = record.radios.find((radio) => radio.checked);
         if (!selected) {
           let warning = record.card.querySelector(".gt-luu-y");
@@ -241,6 +249,16 @@
         if (answered === questions.length) {
           progress.classList.add("gt-hoan-thanh-bai");
           if (window.capNhatChuoiHoc) window.capNhatChuoiHoc();
+          window.dispatchEvent(new CustomEvent("studyMapLessonCompleted", {
+            detail: {
+              lessonId: lesson.id,
+              title: lesson.title,
+              grade: gradeSelect.value,
+              subject: subjectSelect.value,
+              correctAnswers,
+              totalQuestions: questions.length
+            }
+          }));
         }
       });
       questionRecords.push(record);

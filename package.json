@@ -1,0 +1,14 @@
+{
+  "name": "studymap-cao-gia-tue",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1"
+  },
+  "scripts": {
+    "check": "node --check script.js && node --check study-features.js && node --check api/study.js && node --check api/score-pronunciation.js"
+  }
+}

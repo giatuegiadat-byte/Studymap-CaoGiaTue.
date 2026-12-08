@@ -1,0 +1,807 @@
+const { cert, getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { FieldValue, getFirestore } = require("firebase-admin/firestore");
+const crypto = require("node:crypto");
+
+const GRADES = new Set(["6", "7", "8", "9"]);
+const AVATARS = new Set(["default", "sunrise", "comet", "lotus", "phoenix"]);
+const PETS = new Set(["", "cat", "dog", "rabbit", "dragon", "robot", "owl", "fox", "moon-cat", "season-pet", "top-dragon"]);
+const BASIC_PETS = new Set(["cat", "dog", "rabbit", "dragon", "robot"]);
+const COLLECTIBLE_PETS = new Set(["owl", "fox", "moon-cat", "season-pet", "top-dragon"]);
+const PET_COLLECTION_LIMIT = 10;
+const FARM_ANIMAL_LIMIT = 10;
+const POLL_OPTIONS = new Set(["design", "motion", "lessons", "practice", "farm", "companion", "achievements"]);
+const SHOP_ITEMS = {
+  "avatar-sunrise": { cost: 35, kind: "avatar", value: "sunrise" },
+  "avatar-comet": { cost: 55, kind: "avatar", value: "comet" },
+  "avatar-lotus": { cost: 75, kind: "avatar", value: "lotus" },
+  "avatar-phoenix": { cost: 140, kind: "avatar", value: "phoenix" },
+  "pet-owl": { cost: 600, kind: "pet", value: "owl" },
+  "pet-fox": { cost: 950, kind: "pet", value: "fox" },
+  "pet-moon-cat": { cost: 1500, kind: "pet", value: "moon-cat" }
+};
+const GAME_PURCHASES = { heart: 8, shield: 25, food: 10 };
+const LIMITED_REWARDS = {
+  "top-dragon": { maximum: 30, season: "2026-27", kind: "pet", value: "top-dragon" }
+};
+const DAILY_REWARD_LIMITS = { answer: { gems: 1, points: 2, max: 30 }, lesson: { gems: 5, points: 10, max: 3 } };
+const DEFAULT_FARM = {
+  plots: Array(6).fill(null),
+  animals: [],
+  seeds: { common: 0, rare: 0 },
+  produce: {},
+  coins: 0,
+  weather: "sunny",
+  weatherAt: 0,
+  version: 2,
+  starterAnimalGranted: false
+};
+const PROFANITY = new Set([
+  "dit", "địt", "djt", "dm", "đm", "dmm", "đmm", "dcm", "đcm", "dkm", "đkm", "đéo", "deo",
+  "vcl", "vkl", "clgt", "cac", "cặc", "lon", "lồn", "buoi", "buồi", "đĩ",
+  "ngu", "khon", "khốn", "matday", "mấtdạy", "sucvat", "súcvật", "dosucvat", "concho",
+  "fuck", "fucking", "shit", "bitch", "asshole", "bastard"
+]);
+const BLOCKED_FEEDBACK_PHRASES = ["concho", "dosucvat", "sucvat", "occho", "thangngu", "conngu", "dongu", "ngungoc", "khonnan", "khonkiep", "matday", "ditme", "ditconme", "dmm", "dcm", "dkm"];
+const PLANT_TIMES = { common: 60 * 60 * 1000, rare: 4 * 60 * 60 * 1000 };
+const ANIMAL_TYPES = {
+  chicken: { cost: 12, product: "egg", interval: 30 * 60 * 1000, emoji: "🐔" },
+  cow: { cost: 35, product: "milk", interval: 2 * 60 * 60 * 1000, emoji: "🐄" },
+  sheep: { cost: 28, product: "wool", interval: 90 * 60 * 1000, emoji: "🐑" },
+  bee: { cost: 24, product: "honey", interval: 75 * 60 * 1000, emoji: "🐝" },
+  rabbit: { cost: 20, product: "carrot", interval: 45 * 60 * 1000, emoji: "🐇" }
+};
+
+function json(res, status, body) {
+  return res.status(status).json(body);
+}
+
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (typeof origin !== "string" || typeof host !== "string") return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.host.toLowerCase() === host.toLowerCase()
+      && (parsed.protocol === "https:" || ["localhost", "127.0.0.1"].includes(parsed.hostname));
+  } catch {
+    return false;
+  }
+}
+
+function firebase() {
+  if (getApps().length) return getApps()[0];
+  const encoded = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64;
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  let credentials;
+  try {
+    credentials = encoded
+      ? JSON.parse(Buffer.from(encoded, "base64").toString("utf8"))
+      : raw ? JSON.parse(raw) : null;
+  } catch {
+    throw new Error("FIREBASE_SERVICE_ACCOUNT hoặc FIREBASE_SERVICE_ACCOUNT_BASE64 không phải JSON hợp lệ.");
+  }
+  if (!credentials || !credentials.project_id || !credentials.private_key || !credentials.client_email) {
+    throw new Error("Thiếu FIREBASE_SERVICE_ACCOUNT hoặc FIREBASE_SERVICE_ACCOUNT_BASE64 trên Vercel.");
+  }
+  return initializeApp({
+    credential: cert(credentials),
+    projectId: process.env.FIREBASE_PROJECT_ID || credentials.project_id
+  });
+}
+
+async function authenticatedUser(req, app) {
+  const authorization = req.headers.authorization || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!token) return null;
+  try {
+    return await getAuth(app).verifyIdToken(token);
+  } catch {
+    return null;
+  }
+}
+
+function cleanText(value, maxLength) {
+  return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
+}
+
+function normalizedWords(value) {
+  return value.toLocaleLowerCase("vi")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function isCivilFeedback(value) {
+  const normalized = normalizedWords(value);
+  const folded = value.toLocaleLowerCase("vi")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/[@4]/g, "a")
+    .replace(/0/g, "o")
+    .replace(/[1!|]/g, "i")
+    .replace(/3/g, "e")
+    .replace(/5/g, "s")
+    .replace(/7/g, "t")
+    .replace(/[^a-z0-9]+/g, "");
+  return normalized.every((word) => !PROFANITY.has(word))
+    && !BLOCKED_FEEDBACK_PHRASES.some((phrase) => folded.includes(phrase));
+}
+
+function dateKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function weekKey(date = new Date()) {
+  const monday = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const day = monday.getUTCDay() || 7;
+  monday.setUTCDate(monday.getUTCDate() - day + 1);
+  return monday.toISOString().slice(0, 10);
+}
+
+function priorWeekKey(key) {
+  const monday = new Date(`${key}T00:00:00.000Z`);
+  monday.setUTCDate(monday.getUTCDate() - 7);
+  return monday.toISOString().slice(0, 10);
+}
+
+function validWeekKey(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const monday = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(monday.getTime()) && monday.toISOString().slice(0, 10) === value
+    && weekKey(monday) === value && value < weekKey();
+}
+
+function validDocumentId(value, maxLength = 100) {
+  return typeof value === "string" && value.length > 0 && value.length <= maxLength
+    && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+function publicLeaderboardRow(snapshot, profileSnapshot) {
+  const value = snapshot.data();
+  const currentProfile = profileSnapshot?.exists ? profileSnapshot.data() : value;
+  return {
+    uid: snapshot.id,
+    displayName: currentProfile.displayName || value.displayName || "Học sinh StudyMap",
+    grade: currentProfile.grade || value.grade || "",
+    avatar: currentProfile.avatar || value.avatar || "default",
+    pet: currentProfile.pet || value.pet || "",
+    frame: currentProfile.frame === "rainbow" ? "rainbow" : "",
+    points: Math.max(0, Number(value.points) || 0)
+  };
+}
+
+async function updateLeaderboard(db, uid, profile) {
+  const row = {
+    displayName: profile.displayName,
+    grade: profile.grade,
+    avatar: profile.avatar,
+    pet: profile.pet,
+    frame: profile.frame === "rainbow" ? "rainbow" : "",
+    points: profile.points,
+    updatedAt: FieldValue.serverTimestamp()
+  };
+  await Promise.all([
+    db.collection("studyLeaderboards").doc(profile.grade).collection("entries").doc(uid).set(row, { merge: true }),
+    db.collection("studyLeaderboards").doc("all").collection("entries").doc(uid).set(row, { merge: true })
+  ]);
+}
+
+function defaultProfile(uid, displayName, grade, legacyGems) {
+  return {
+    displayName: cleanText(displayName, 40) || "Học sinh StudyMap",
+    grade: GRADES.has(grade) ? grade : "6",
+    avatar: "default",
+    pet: "",
+    gems: Math.max(0, Math.min(100, Math.floor(Number(legacyGems) || 0))),
+    points: 0,
+    owned: ["default"],
+    frame: "",
+    ownedFrames: [],
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp()
+  };
+}
+
+function farmState(value) {
+  if (!value || typeof value !== "object") return structuredClone(DEFAULT_FARM);
+  return {
+    ...structuredClone(DEFAULT_FARM),
+    ...value,
+    plots: Array.from({ length: 6 }, (_, index) => value.plots?.[index] || null),
+    animals: Array.isArray(value.animals) ? value.animals.slice(0, FARM_ANIMAL_LIMIT) : [],
+    seeds: {
+      common: Math.max(0, Math.min(99, Number(value.seeds?.common) || 0)),
+      rare: Math.max(0, Math.min(10, Number(value.seeds?.rare) || 0))
+    },
+    produce: value.produce && typeof value.produce === "object" ? value.produce : {},
+    coins: Math.max(0, Math.floor(Number(value.coins) || 0))
+  };
+}
+
+async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return json(res, 405, { error: "Phương thức không được hỗ trợ." });
+  }
+  if (!sameOrigin(req)) return json(res, 403, { error: "Yêu cầu không cùng nguồn với StudyMap." });
+  if (!req.headers["content-type"]?.startsWith("application/json")) {
+    return json(res, 415, { error: "Yêu cầu phải sử dụng application/json." });
+  }
+  if (Number(req.headers["content-length"] || 0) > 24_000) {
+    return json(res, 413, { error: "Dữ liệu gửi lên vượt quá giới hạn." });
+  }
+
+  const { action } = req.body || {};
+  const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list"]);
+  let app;
+  try {
+    app = firebase();
+    const db = getFirestore(app);
+    const user = publicActions.has(action) ? null : await authenticatedUser(req, app);
+    if (!publicActions.has(action) && !user) return json(res, 401, { error: "Vui lòng đăng nhập lại bằng Google." });
+    const uid = user?.uid;
+
+    if (action === "leaderboard") {
+      const scope = req.body.scope;
+      if (scope !== "all" && !GRADES.has(String(scope))) return json(res, 400, { error: "Khối học không hợp lệ." });
+      const currentWeek = weekKey();
+      const entries = await db.collection("studyWeeklyLeaderboards").doc(`${currentWeek}_${scope}`)
+        .collection("entries").orderBy("points", "desc").limit(30).get();
+      const profiles = entries.empty ? [] : await db.getAll(...entries.docs.map((entry) =>
+        db.collection("studyProfiles").doc(entry.id)
+      ));
+      const weekEnd = new Date(`${currentWeek}T00:00:00.000Z`);
+      weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
+      return json(res, 200, {
+        entries: entries.docs.map((entry, index) => publicLeaderboardRow(entry, profiles[index])),
+        week: currentWeek,
+        weekEndsAt: weekEnd.toISOString()
+      });
+    }
+
+    if (action === "poll-stats") {
+      const lessonId = validDocumentId(req.body.lessonId) ? req.body.lessonId : "general";
+      const snapshot = await db.collection("studyPolls").doc(lessonId).get();
+      const data = snapshot.exists ? snapshot.data() : {};
+      const votes = Math.max(0, Number(data.votes) || 0);
+      const counts = data.counts || {};
+      return json(res, 200, {
+        votes,
+        satisfactionTotal: Math.max(0, Number(data.satisfactionTotal) || 0),
+        satisfaction: votes ? Math.round((Number(data.satisfactionTotal) || 0) / votes) : 0,
+        options: Object.fromEntries([...POLL_OPTIONS].map((key) => [key, Math.max(0, Number(counts[key]) || 0)]))
+      });
+    }
+
+    if (action === "feedback-list") {
+      const snapshot = await db.collection("studyFeedback").orderBy("createdAt", "desc").limit(40).get();
+      return json(res, 200, {
+        feedback: snapshot.docs.map((item) => ({
+          text: item.data().text,
+          displayName: item.data().displayName || "Học sinh StudyMap",
+          createdAt: item.data().createdAt?.toDate?.().toISOString() || ""
+        })).filter((item) => typeof item.text === "string" && isCivilFeedback(item.text)).slice(0, 20)
+      });
+    }
+
+    const profileRef = db.collection("studyProfiles").doc(uid);
+    const profileSnapshot = await profileRef.get();
+    const profile = profileSnapshot.exists
+      ? profileSnapshot.data()
+      : defaultProfile(uid, user.name, req.body.grade, req.body.legacyGems);
+
+    if (action === "profile-get") {
+      if (!profileSnapshot.exists) await profileRef.set(profile);
+      await updateLeaderboard(db, uid, profile);
+      return json(res, 200, { profile: { ...profile, createdAt: undefined, updatedAt: undefined } });
+    }
+
+    if (action === "profile-update") {
+      const displayName = cleanText(req.body.displayName, 40);
+      const grade = String(req.body.grade || "");
+      const avatar = String(req.body.avatar || "default");
+      const pet = String(req.body.pet || "");
+      if (!displayName || !GRADES.has(grade) || !AVATARS.has(avatar) || !PETS.has(pet)) {
+        return json(res, 400, { error: "Tên, khối hoặc vật phẩm hồ sơ không hợp lệ." });
+      }
+      if (!(profile.owned || ["default"]).includes(avatar)
+        || (pet && !BASIC_PETS.has(pet) && !(profile.owned || []).includes(pet))) {
+        return json(res, 403, { error: "Bạn chưa mở khóa vật phẩm này." });
+      }
+      const updated = { ...profile, displayName, grade, avatar, pet, updatedAt: FieldValue.serverTimestamp() };
+      await profileRef.set(updated, { merge: true });
+      await updateLeaderboard(db, uid, updated);
+      return json(res, 200, { profile: { ...updated, createdAt: undefined, updatedAt: undefined } });
+    }
+
+    if (action === "reward") {
+      const kind = req.body.kind;
+      const eventId = req.body.eventId;
+      const rule = DAILY_REWARD_LIMITS[kind];
+      if (!rule || !validDocumentId(eventId, 120)) return json(res, 400, { error: "Phần thưởng hoặc mã sự kiện không hợp lệ." });
+      const day = dateKey();
+      const claimRef = db.collection("studyRewardClaims").doc(`${uid}_${eventId}`);
+      const usageRef = db.collection("studyRewardUsage").doc(`${uid}_${day}`);
+      const farmRef = db.collection("studyFarms").doc(uid);
+      const result = await db.runTransaction(async (transaction) => {
+        const [claim, usage, current, farmSnapshot] = await Promise.all([
+          transaction.get(claimRef), transaction.get(usageRef), transaction.get(profileRef), transaction.get(farmRef)
+        ]);
+        if (claim.exists) return { duplicate: true, profile: current.exists ? current.data() : profile };
+        const usageData = usage.exists ? usage.data() : { answer: 0, lesson: 0 };
+        if ((Number(usageData[kind]) || 0) >= rule.max) return { capped: true, profile: current.exists ? current.data() : profile };
+        const source = current.exists ? current.data() : profile;
+        const week = weekKey();
+        const weeklyGradeRef = db.collection("studyWeeklyLeaderboards").doc(`${week}_${source.grade}`)
+          .collection("entries").doc(uid);
+        const weeklyAllRef = db.collection("studyWeeklyLeaderboards").doc(`${week}_all`)
+          .collection("entries").doc(uid);
+        const [weeklyGrade, weeklyAll] = await Promise.all([
+          transaction.get(weeklyGradeRef), transaction.get(weeklyAllRef)
+        ]);
+        const updated = {
+          ...source,
+          gems: Math.max(0, Number(source.gems) || 0) + rule.gems,
+          points: Math.max(0, Number(source.points) || 0) + rule.points,
+          updatedAt: FieldValue.serverTimestamp()
+        };
+        let updatedFarm = null;
+        let seedGranted = false;
+        if (kind === "lesson") {
+          updatedFarm = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
+          seedGranted = updatedFarm.seeds.common < 99;
+          if (seedGranted) updatedFarm.seeds.common += 1;
+        }
+        transaction.set(profileRef, updated, { merge: true });
+        if (updatedFarm) transaction.set(farmRef, updatedFarm, { merge: true });
+        transaction.set(usageRef, { ...usageData, [kind]: (Number(usageData[kind]) || 0) + 1, updatedAt: FieldValue.serverTimestamp() });
+        transaction.create(claimRef, { uid, kind, createdAt: FieldValue.serverTimestamp() });
+        const weeklyRow = (snapshot) => ({
+          uid,
+          displayName: updated.displayName,
+          grade: updated.grade,
+          avatar: updated.avatar,
+          pet: updated.pet,
+          frame: updated.frame === "rainbow" ? "rainbow" : "",
+          points: Math.max(0, Number(snapshot.data()?.points) || 0) + rule.points,
+          updatedAt: FieldValue.serverTimestamp()
+        });
+        transaction.set(weeklyGradeRef, weeklyRow(weeklyGrade));
+        transaction.set(weeklyAllRef, weeklyRow(weeklyAll));
+        return { duplicate: false, capped: false, profile: updated, farm: updatedFarm, seedGranted };
+      });
+      if (!result.capped && !result.duplicate) await updateLeaderboard(db, uid, result.profile);
+      return json(res, 200, {
+        claimed: !result.capped && !result.duplicate,
+        capped: Boolean(result.capped),
+        gems: Math.max(0, Number(result.profile.gems) || 0),
+        points: Math.max(0, Number(result.profile.points) || 0),
+        farmSeeds: result.farm ? result.farm.seeds : null,
+        seedGranted: Boolean(result.seedGranted)
+      });
+    }
+
+    if (action === "shop-redeem") {
+      const itemId = String(req.body.itemId || "");
+      const item = SHOP_ITEMS[itemId];
+      if (!item) return json(res, 400, { error: "Vật phẩm cửa hàng không hợp lệ." });
+      const ownedRef = db.collection("studyOwnedItems").doc(`${uid}_${item.value}`);
+      const result = await db.runTransaction(async (transaction) => {
+        const [current, owned] = await Promise.all([transaction.get(profileRef), transaction.get(ownedRef)]);
+        const data = current.exists ? current.data() : profile;
+        if (owned.exists) return { error: "Bạn đã sở hữu vật phẩm này.", profile: data };
+        if (item.kind === "pet") {
+          const petCount = (data.owned || []).filter((value) => COLLECTIBLE_PETS.has(value)).length;
+          if (petCount >= PET_COLLECTION_LIMIT) return { error: `Bộ sưu tập đã đủ ${PET_COLLECTION_LIMIT} pet.`, profile: data };
+        }
+        if ((Number(data.gems) || 0) < item.cost) return { error: "Chưa đủ kim cương.", profile: data };
+        const updated = { ...data, gems: data.gems - item.cost, owned: [...new Set([...(data.owned || ["default"]), item.value])] };
+        transaction.set(profileRef, updated, { merge: true });
+        transaction.create(ownedRef, { uid, itemId, createdAt: FieldValue.serverTimestamp() });
+        return { profile: updated };
+      });
+      if (result.error) return json(res, 409, { error: result.error, gems: result.profile.gems });
+      await updateLeaderboard(db, uid, result.profile);
+      return json(res, 200, { profile: { gems: result.profile.gems, owned: result.profile.owned } });
+    }
+
+    if (action === "pet-sell") {
+      const pet = String(req.body.pet || "");
+      const item = Object.values(SHOP_ITEMS).find((candidate) => candidate.kind === "pet" && candidate.value === pet);
+      if (!item) return json(res, 400, { error: "Chỉ có thể bán pet thường đã đổi từ cửa hàng." });
+      const ownedRef = db.collection("studyOwnedItems").doc(`${uid}_${pet}`);
+      const result = await db.runTransaction(async (transaction) => {
+        const current = await transaction.get(profileRef);
+        const owned = await transaction.get(ownedRef);
+        const data = current.exists ? current.data() : profile;
+        if (!(data.owned || []).includes(pet)) return { error: "Bạn chưa sở hữu pet này.", profile: data };
+        if (data.pet === pet) return { error: "Hãy đổi sang pet khác trước khi bán pet đang đồng hành.", profile: data };
+        const updated = {
+          ...data,
+          gems: Math.max(0, Number(data.gems) || 0) + Math.floor(item.cost / 2),
+          owned: data.owned.filter((value) => value !== pet),
+          updatedAt: FieldValue.serverTimestamp()
+        };
+        transaction.set(profileRef, updated, { merge: true });
+        if (owned.exists) transaction.delete(ownedRef);
+        return { profile: updated };
+      });
+      if (result.error) return json(res, 409, { error: result.error });
+      await updateLeaderboard(db, uid, result.profile);
+      return json(res, 200, { profile: { gems: result.profile.gems, owned: result.profile.owned } });
+    }
+
+    if (action === "game-purchase") {
+      const type = String(req.body.type || "");
+      const cost = GAME_PURCHASES[type];
+      if (!cost || Number(req.body.cost) !== cost) return json(res, 400, { error: "Vật phẩm cửa hàng không hợp lệ." });
+      const result = await db.runTransaction(async (transaction) => {
+        const current = await transaction.get(profileRef);
+        const data = current.exists ? current.data() : profile;
+        if ((Number(data.gems) || 0) < cost) return { error: "Chưa đủ kim cương.", profile: data };
+        const updated = { ...data, gems: Number(data.gems) - cost, updatedAt: FieldValue.serverTimestamp() };
+        transaction.set(profileRef, updated, { merge: true });
+        return { profile: updated };
+      });
+      if (result.error) return json(res, 409, { error: result.error, gems: result.profile.gems });
+      await updateLeaderboard(db, uid, result.profile);
+      return json(res, 200, { gems: result.profile.gems });
+    }
+
+    if (action === "claim-limited") {
+      const itemId = String(req.body.itemId || "");
+      if (itemId === "top-dragon") {
+        return json(res, 403, { error: "Pet Long Vân chỉ được trao trực tiếp cho Top 1 khối trong quà tuần." });
+      }
+      const reward = LIMITED_REWARDS[itemId];
+      if (!reward) return json(res, 400, { error: "Phần thưởng giới hạn không tồn tại." });
+      const seasonRef = db.collection("studyLimitedRewards").doc(`${reward.season}_${itemId}`);
+      const ownedRef = db.collection("studyOwnedItems").doc(`${uid}_${reward.value}`);
+      const result = await db.runTransaction(async (transaction) => {
+        const [current, season, owned] = await Promise.all([
+          transaction.get(profileRef), transaction.get(seasonRef), transaction.get(ownedRef)
+        ]);
+        const data = current.exists ? current.data() : profile;
+        const seasonData = season.exists ? season.data() : { claimed: 0 };
+        const requiredPoints = 500;
+        if ((Number(data.points) || 0) < requiredPoints) return { error: `Cần đạt ${requiredPoints} điểm học tập để nhận.` };
+        if (owned.exists) return { error: "Tài khoản đã nhận phần thưởng này rồi." };
+        if ((Number(seasonData.claimed) || 0) >= reward.maximum) return { error: "Phần quà giới hạn của mùa này đã hết." };
+        const updated = { ...data, owned: [...new Set([...(data.owned || ["default"]), reward.value])] };
+        transaction.set(profileRef, updated, { merge: true });
+        transaction.set(seasonRef, { claimed: (Number(seasonData.claimed) || 0) + 1, maximum: reward.maximum, season: reward.season });
+        transaction.create(ownedRef, { uid, itemId, season: reward.season, createdAt: FieldValue.serverTimestamp() });
+        return { profile: updated, claimed: seasonData.claimed + 1 };
+      });
+      if (result.error) return json(res, 409, { error: result.error });
+      return json(res, 200, { owned: result.profile.owned, claimed: result.claimed, maximum: reward.maximum });
+    }
+
+    if (action === "weekly-reward-status" || action === "claim-weekly-reward") {
+      const requestedWeek = req.body.week || priorWeekKey(weekKey());
+      if (!validWeekKey(requestedWeek)) return json(res, 400, { error: "Tuần nhận quà không hợp lệ hoặc chưa kết thúc." });
+      const grade = profile.grade;
+      const entriesRef = db.collection("studyWeeklyLeaderboards").doc(`${requestedWeek}_${grade}`).collection("entries");
+      const ranked = await entriesRef.orderBy("points", "desc").limit(3).get();
+      const rank = ranked.docs.findIndex((entry) => entry.id === uid) + 1;
+      const claimRef = db.collection("studyWeeklySeedClaims").doc(`${requestedWeek}_${grade}_${uid}`);
+      const topPetOwnedRef = db.collection("studyOwnedItems").doc(`${uid}_top-dragon`);
+      const topPetReward = LIMITED_REWARDS["top-dragon"];
+      const topPetSeasonRef = db.collection("studyLimitedRewards").doc(`${topPetReward.season}_top-dragon`);
+      const [claimSnapshot, topPetSeason, topPetOwned] = await Promise.all([
+        claimRef.get(), topPetSeasonRef.get(), topPetOwnedRef.get()
+      ]);
+      const award = rank === 1 ? "rare" : rank > 1 ? "common" : "";
+      const petCapacityAvailable = (profile.owned || []).filter((value) => COLLECTIBLE_PETS.has(value)).length < PET_COLLECTION_LIMIT;
+      if (action === "weekly-reward-status") {
+        const claimedReward = claimSnapshot.exists ? claimSnapshot.data() : {};
+        return json(res, 200, {
+          week: requestedWeek,
+          rank: rank || null,
+          award: claimSnapshot.exists ? claimedReward.award : award,
+          claimed: claimSnapshot.exists,
+          petAwarded: Boolean(claimedReward.petAwarded),
+          petOwned: topPetOwned.exists,
+          petCapacityAvailable,
+          petAvailable: !topPetOwned.exists
+            && petCapacityAvailable
+            && (Number(topPetSeason.data()?.claimed) || 0) < topPetReward.maximum,
+          points: ranked.docs[rank - 1]?.data()?.points || 0
+        });
+      }
+      if (!rank || rank > 3) return json(res, 403, { error: "Tuần trước bạn chưa nằm trong Top 3 khối. Cùng cố gắng cho tuần này nhé!" });
+      if (claimSnapshot.exists) return json(res, 409, { error: "Phần thưởng tuần này đã được nhận rồi." });
+      const farmRef = db.collection("studyFarms").doc(uid);
+      const awardResult = await db.runTransaction(async (transaction) => {
+        const [farmSnapshot, currentProfile, existingClaim, topPetSeason, topPetOwned] = await Promise.all([
+          transaction.get(farmRef), transaction.get(profileRef), transaction.get(claimRef),
+          transaction.get(topPetSeasonRef), transaction.get(topPetOwnedRef)
+        ]);
+        if (existingClaim.exists) return { error: "Phần thưởng tuần này đã được nhận rồi." };
+        const state = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
+        const seedType = rank === 1 ? "rare" : "common";
+        const seedLimit = seedType === "rare" ? 10 : 99;
+        if (state.seeds[seedType] >= seedLimit) return { error: "Túi hạt giống tương ứng đã đầy. Hãy gieo bớt rồi nhận quà nhé." };
+        state.seeds[seedType] += 1;
+        let updatedProfile = currentProfile.exists ? currentProfile.data() : profile;
+        let rainbowUnlocked = false;
+        const petCount = (updatedProfile.owned || []).filter((value) => COLLECTIBLE_PETS.has(value)).length;
+        const petGranted = rank === 1
+          && !topPetOwned.exists
+          && petCount < PET_COLLECTION_LIMIT
+          && (Number(topPetSeason.data()?.claimed) || 0) < topPetReward.maximum;
+        if (petGranted) {
+          updatedProfile = { ...updatedProfile, owned: [...new Set([...(updatedProfile.owned || ["default"]), topPetReward.value])] };
+          transaction.create(topPetOwnedRef, {
+            uid,
+            itemId: "top-dragon",
+            season: topPetReward.season,
+            createdAt: FieldValue.serverTimestamp()
+          });
+          transaction.set(topPetSeasonRef, {
+            claimed: (Number(topPetSeason.data()?.claimed) || 0) + 1,
+            maximum: topPetReward.maximum,
+            season: topPetReward.season
+          });
+        }
+        if (rank === 1) {
+          const previousTwoWeeks = [priorWeekKey(requestedWeek), priorWeekKey(priorWeekKey(requestedWeek))];
+          const previousTopEntries = await Promise.all(previousTwoWeeks.map((week) =>
+            db.collection("studyWeeklyLeaderboards").doc(`${week}_${grade}`)
+              .collection("entries").orderBy("points", "desc").limit(1).get()
+          ));
+          const streak = 1 + previousTopEntries.filter((entries) => entries.docs[0]?.id === uid).length;
+          if (streak >= 3 && updatedProfile.frame !== "rainbow") {
+            rainbowUnlocked = true;
+            updatedProfile = {
+              ...updatedProfile,
+              frame: "rainbow",
+              ownedFrames: [...new Set([...(updatedProfile.ownedFrames || []), "rainbow"])]
+            };
+          }
+        }
+        if (petGranted || rainbowUnlocked) transaction.set(profileRef, updatedProfile, { merge: true });
+        transaction.set(farmRef, state);
+        transaction.create(claimRef, {
+          uid,
+          grade,
+          rank,
+          award: seedType,
+          petAwarded: petGranted,
+          week: requestedWeek,
+          points: ranked.docs[rank - 1].data().points,
+          createdAt: FieldValue.serverTimestamp()
+        });
+        return { farm: state, profile: updatedProfile, rainbowUnlocked, petGranted };
+      });
+      if (awardResult.error) return json(res, 409, { error: awardResult.error });
+      if (awardResult.rainbowUnlocked || awardResult.petGranted) await updateLeaderboard(db, uid, awardResult.profile);
+      return json(res, 200, {
+        farm: awardResult.farm,
+        profile: { frame: awardResult.profile.frame || "", owned: awardResult.profile.owned || ["default"] },
+        rank,
+        award,
+        petGranted: awardResult.petGranted,
+        rainbowUnlocked: awardResult.rainbowUnlocked
+      });
+    }
+
+    if (action === "poll-vote") {
+      const lessonId = validDocumentId(req.body.lessonId) ? req.body.lessonId : "general";
+      const choices = [...new Set(Array.isArray(req.body.choices) ? req.body.choices.filter((choice) => POLL_OPTIONS.has(choice)) : [])];
+      const satisfaction = Math.floor(Number(req.body.satisfaction));
+      if (!choices.length || choices.length > POLL_OPTIONS.size || satisfaction < 1 || satisfaction > 5) {
+        return json(res, 400, { error: "Chọn ít nhất một điểm yêu thích và mức độ hài lòng từ 1 đến 5." });
+      }
+      const pollRef = db.collection("studyPolls").doc(lessonId);
+      const voterRef = db.collection("studyPollVoters").doc(`${uid}_${lessonId}`);
+      const result = await db.runTransaction(async (transaction) => {
+        const [voter, poll] = await Promise.all([transaction.get(voterRef), transaction.get(pollRef)]);
+        if (voter.exists) return { duplicate: true };
+        const data = poll.exists ? poll.data() : { counts: {}, votes: 0, satisfactionTotal: 0 };
+        const counts = { ...(data.counts || {}) };
+        choices.forEach((choice) => { counts[choice] = (Number(counts[choice]) || 0) + 1; });
+        transaction.set(pollRef, {
+          counts,
+          votes: (Number(data.votes) || 0) + 1,
+          satisfactionTotal: (Number(data.satisfactionTotal) || 0) + satisfaction,
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+        transaction.create(voterRef, { uid, choices, satisfaction, createdAt: FieldValue.serverTimestamp() });
+        return { duplicate: false };
+      });
+      if (result.duplicate) return json(res, 409, { error: "Bạn đã bình chọn cho bài học này rồi." });
+      const poll = (await pollRef.get()).data();
+      return json(res, 200, { votes: poll.votes, options: poll.counts, satisfaction: Math.round(poll.satisfactionTotal / poll.votes) });
+    }
+
+    if (action === "feedback-submit") {
+      const text = cleanText(req.body.text, 600);
+      if (!text) return json(res, 400, { error: "Góp ý không được để trống." });
+      if (!isCivilFeedback(text)) return json(res, 422, { error: "Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé." });
+      const feedbackRef = db.collection("studyFeedback").doc(crypto.randomUUID());
+      await feedbackRef.create({
+        text,
+        uid,
+        displayName: profile.displayName || "Học sinh StudyMap",
+        createdAt: FieldValue.serverTimestamp()
+      });
+      return json(res, 201, { saved: true });
+    }
+
+    if (action === "farm-read") {
+      const farmRef = db.collection("studyFarms").doc(uid);
+      const farmSnapshot = await farmRef.get();
+      const state = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
+      const now = Date.now();
+      if (!state.weatherAt || now - state.weatherAt > 3 * 60 * 60 * 1000) {
+        const weather = ["sunny", "rain", "breeze", "fog", "dusk"];
+        state.weather = weather[Math.floor(Math.random() * weather.length)];
+        state.weatherAt = now;
+      }
+      let changed = !farmSnapshot.exists || state.weatherAt !== (farmSnapshot.data()?.weatherAt || 0);
+      if (!state.starterAnimalGranted) {
+        if (!state.animals.length) {
+          state.animals.push({
+            id: crypto.randomUUID(),
+            kind: "chicken",
+            bornAt: now,
+            lastCollectedAt: 0,
+            lastBreedAt: now,
+            happiness: 1
+          });
+        }
+        state.starterAnimalGranted = true;
+        changed = true;
+      }
+      state.plots.forEach((crop, index) => {
+        if (!crop) return;
+        const seedBag = crop.kind === "rare" ? state.seeds.rare : state.seeds.common;
+        const seedCap = crop.kind === "rare" ? 10 : 99;
+        if (seedBag >= seedCap) return;
+        if (now - Number(crop.plantedAt) >= 24 * 60 * 60 * 1000
+          && now - Number(crop.lastSeedAt || crop.plantedAt) >= 7 * 24 * 60 * 60 * 1000) {
+          state.seeds[crop.kind === "rare" ? "rare" : "common"] += 1;
+          state.plots[index] = { ...crop, lastSeedAt: now };
+          changed = true;
+        }
+      });
+      if (state.animals.length < FARM_ANIMAL_LIMIT) {
+        const counts = state.animals.reduce((result, animal) => {
+          result[animal.kind] = (result[animal.kind] || 0) + 1;
+          return result;
+        }, {});
+        const parent = state.animals.find((animal) =>
+          counts[animal.kind] > 1
+          && now - Number(animal.bornAt) >= 3 * 24 * 60 * 60 * 1000
+          && now - Number(animal.lastBreedAt || animal.bornAt) >= 7 * 24 * 60 * 60 * 1000
+          && Number(animal.happiness) >= 3
+          && state.animals.some((partner) => partner.id !== animal.id
+            && partner.kind === animal.kind
+            && Number(partner.happiness) >= 3
+            && now - Number(partner.bornAt) >= 3 * 24 * 60 * 60 * 1000
+            && now - Number(partner.lastBreedAt || partner.bornAt) >= 7 * 24 * 60 * 60 * 1000));
+        if (parent) {
+          state.animals = state.animals.map((animal) => animal.kind === parent.kind
+            ? { ...animal, lastBreedAt: now, happiness: 0 }
+            : animal);
+          state.animals.push({
+            id: crypto.randomUUID(),
+            kind: parent.kind,
+            bornAt: now,
+            lastCollectedAt: 0,
+            lastBreedAt: now,
+            happiness: 0
+          });
+          changed = true;
+        }
+      }
+      if (changed) await farmRef.set(state, { merge: true });
+      return json(res, 200, { farm: state });
+    }
+
+    if (action === "farm-action") {
+      const farmRef = db.collection("studyFarms").doc(uid);
+      const operation = req.body.operation;
+      const result = await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(farmRef);
+        const state = farmState(snapshot.exists ? snapshot.data() : null);
+        const now = Date.now();
+        if (operation === "plant") {
+          const slot = Math.floor(Number(req.body.slot));
+          const kind = req.body.kind === "rare" ? "rare" : "common";
+          if (!Number.isInteger(Number(req.body.slot)) || slot < 0 || slot >= 6 || state.plots[slot]) {
+            return { error: "Ô đất này chưa sẵn sàng để trồng." };
+          }
+          if (state.seeds[kind] <= 0) return { error: "Bạn chưa có hạt giống phù hợp." };
+          state.seeds[kind] -= 1;
+          state.plots[slot] = { kind, plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
+        } else if (operation === "water") {
+          const slot = Math.floor(Number(req.body.slot));
+          if (!Number.isInteger(Number(req.body.slot)) || slot < 0 || slot >= 6 || !state.plots[slot]) {
+            return { error: "Không có cây ở ô đất này." };
+          }
+          state.plots[slot] = { ...state.plots[slot], wateredAt: now };
+        } else if (operation === "harvest") {
+          const slot = Math.floor(Number(req.body.slot));
+          if (!Number.isInteger(Number(req.body.slot)) || slot < 0 || slot >= 6) {
+            return { error: "Ô đất này không hợp lệ." };
+          }
+          const crop = state.plots[slot];
+          if (!crop) return { error: "Ô đất này chưa có cây." };
+          const growTime = PLANT_TIMES[crop.kind] || PLANT_TIMES.common;
+          if (now - crop.plantedAt < growTime) return { error: "Cây vẫn đang lớn, mình chờ thêm một chút nhé." };
+          if (!crop.wateredAt && state.weather !== "rain") return { error: "Cây cần được tưới trước khi thu hoạch." };
+          const produce = crop.kind === "rare" ? "rare-fruit" : "fruit";
+          state.produce[produce] = Math.min(99, (Number(state.produce[produce]) || 0) + 1);
+          state.coins = Math.min(9999, state.coins + (crop.kind === "rare" ? 12 : 4));
+          state.plots[slot] = null;
+        } else if (operation === "buy-animal") {
+          const kind = String(req.body.kind || "");
+          const animal = ANIMAL_TYPES[kind];
+          if (!animal) return { error: "Vật nuôi không hợp lệ." };
+          if (state.animals.length >= FARM_ANIMAL_LIMIT) return { error: `Chuồng đã đủ ${FARM_ANIMAL_LIMIT} vật nuôi.` };
+          if (state.coins < animal.cost) return { error: `Cần ${animal.cost} xu nông trại để nhận nuôi.` };
+          state.coins -= animal.cost;
+          state.animals.push({ id: crypto.randomUUID(), kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now });
+        } else if (operation === "collect") {
+          const animal = state.animals.find((item) => item.id === req.body.animalId);
+          if (!animal) return { error: "Không tìm thấy vật nuôi này." };
+          const config = ANIMAL_TYPES[animal.kind];
+          if (!config || now - Number(animal.lastCollectedAt || animal.bornAt) < config.interval) {
+            return { error: "Nông sản chưa sẵn sàng, vật nuôi cần thêm thời gian." };
+          }
+          state.produce[config.product] = Math.min(99, (Number(state.produce[config.product]) || 0) + 1);
+          state.coins = Math.min(9999, state.coins + 3);
+          state.animals = state.animals.map((item) => item.id === animal.id ? { ...item, lastCollectedAt: now } : item);
+        } else if (operation === "care") {
+          const animal = state.animals.find((item) => item.id === req.body.animalId);
+          if (!animal) return { error: "Không tìm thấy vật nuôi này." };
+          if (now - Number(animal.lastCareAt || 0) < 12 * 60 * 60 * 1000) {
+            return { error: "Vật nuôi đã được chăm sóc hôm nay; mình quay lại sau nhé." };
+          }
+          state.animals = state.animals.map((item) => item.id === animal.id
+            ? { ...item, happiness: Math.min(5, (Number(item.happiness) || 0) + 1), lastCareAt: now }
+            : item);
+        } else if (operation === "breed") {
+          const parent = state.animals.find((item) => item.id === req.body.animalId);
+          const partner = parent && state.animals.find((item) => item.id !== parent.id && item.kind === parent.kind);
+          if (!parent || !partner || state.animals.length >= FARM_ANIMAL_LIMIT) {
+            return { error: `Cần hai vật nuôi cùng loài và còn chỗ trong chuồng (tối đa ${FARM_ANIMAL_LIMIT} con).` };
+          }
+          const cycle = 7 * 24 * 60 * 60 * 1000;
+          if ([parent, partner].some((animal) => now - Number(animal.bornAt) < 3 * 24 * 60 * 60 * 1000
+            || now - Number(animal.lastBreedAt || animal.bornAt) < cycle
+            || Number(animal.happiness) < 3)) {
+            return { error: "Hãy chăm sóc vật nuôi đủ 3 lần và chờ hết chu kỳ 7 ngày nhé." };
+          }
+          state.animals = state.animals.map((item) => item.kind === parent.kind
+            ? { ...item, lastBreedAt: now, happiness: 0 }
+            : item);
+          state.animals.push({ id: crypto.randomUUID(), kind: parent.kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now, happiness: 0 });
+        } else {
+          return { error: "Thao tác nông trại không hợp lệ." };
+        }
+        transaction.set(farmRef, state);
+        return { farm: state };
+      });
+      if (result.error) return json(res, 409, { error: result.error });
+      return json(res, 200, { farm: result.farm });
+    }
+
+    return json(res, 400, { error: "Thao tác StudyMap không hợp lệ." });
+  } catch (error) {
+    console.error("StudyMap API error:", error);
+    if (error.message.includes("FIREBASE_SERVICE_ACCOUNT")) {
+      return json(res, 503, { error: "Backend Firebase chưa được cấu hình. Hãy xem DEPLOYMENT.md." });
+    }
+    return json(res, 500, { error: "Không thể hoàn tất yêu cầu lúc này. Vui lòng thử lại sau." });
+  }
+}
+
+module.exports = handler;

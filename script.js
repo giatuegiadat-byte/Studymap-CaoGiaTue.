@@ -1,5 +1,7 @@
 (() => {
 let taiKhoanDangNhap = null;
+let taiKhoanNapTheHe = 0;
+let dangHoiTim = false;
 const nganHangCauHoi = {
   6: {
     toan: [
@@ -1377,6 +1379,21 @@ const keyNganHang = "studymap-question-bank";
 const keyBaiLam = "studymap-attempts";
 const keyBaiLamTaiKhoan = "studymap-attempts-user";
 const keyChuoiHoc = "studymap-learning-streak";
+function khoaChuoiHocHienTai() {
+  return taiKhoanDangNhap ? `${keyChuoiHoc}:${taiKhoanDangNhap.uid}` : `${keyChuoiHoc}:guest`;
+}
+
+function trangThaiChuoiMacDinh() {
+  return {
+    streak: 0, longest: 0, gems: 0, hearts: 5, shields: 0, rainbow: false,
+    food: 0, hunger: 20, pet: "", petName: "", petXp: 0, petLevelPenalty: 0,
+    petRecoveryCorrect: 0, petPenaltyCheckedDate: "", petLastStudiedDate: "",
+    dailyCorrect: 0, dailyDate: "", lastFedDate: "", lastHungerDate: "",
+    loginRewardDate: "", lastDate: "", history: [], claimed: {}
+  };
+}
+
+let dongBoChuoiHẹnGio = null;
 function layNgayHomNay() {
   const now = new Date();
   const offset = now.getTimezoneOffset() * 60000;
@@ -1396,16 +1413,50 @@ function layNgayTheoDate(date) {
 
 function readChuoiHoc() {
   try {
-    const state = JSON.parse(localStorage.getItem(keyChuoiHoc));
-    const defaults = { streak: 0, longest: 0, gems: 0, hearts: 5, shields: 0, rainbow: false, food: 0, hunger: 20, pet: "", petName: "", petXp: 0, petLevelPenalty: 0, petRecoveryCorrect: 0, petPenaltyCheckedDate: "", petLastStudiedDate: "", dailyCorrect: 0, dailyDate: "", lastFedDate: "", lastHungerDate: "", loginRewardDate: "", lastDate: "", history: [], claimed: {} };
-    return state ? { ...defaults, ...state, claimed: state.claimed || {} } : defaults;
-  } catch (_) {
-    return { streak: 0, longest: 0, gems: 0, hearts: 5, shields: 0, rainbow: false, food: 0, hunger: 20, pet: "", petName: "", petXp: 0, petLevelPenalty: 0, petRecoveryCorrect: 0, petPenaltyCheckedDate: "", petLastStudiedDate: "", dailyCorrect: 0, dailyDate: "", lastFedDate: "", lastHungerDate: "", loginRewardDate: "", lastDate: "", history: [], claimed: {} };
+    const storageKey = khoaChuoiHocHienTai();
+    let raw = localStorage.getItem(storageKey);
+    if (!raw && taiKhoanDangNhap
+      && localStorage.getItem("studymap-learning-streak-migrated") !== "true") {
+      raw = localStorage.getItem(keyChuoiHoc);
+      if (raw) localStorage.setItem(storageKey, raw);
+      localStorage.setItem("studymap-learning-streak-migrated", "true");
+    } else if (!raw && !taiKhoanDangNhap) {
+      raw = localStorage.getItem(keyChuoiHoc);
+    }
+    const state = raw ? JSON.parse(raw) : null;
+    const defaults = trangThaiChuoiMacDinh();
+    return state && typeof state === "object"
+      ? { ...defaults, ...state, claimed: state.claimed || {} }
+      : defaults;
+  } catch (error) {
+    console.error("Không đọc được trạng thái học tập đã lưu:", error);
+    return trangThaiChuoiMacDinh();
   }
 }
 
 function saveChuoiHoc(state) {
-  localStorage.setItem(keyChuoiHoc, JSON.stringify(state));
+  const storageKey = khoaChuoiHocHienTai();
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    if (!taiKhoanDangNhap) localStorage.setItem(keyChuoiHoc, JSON.stringify(state));
+  } catch (error) {
+    console.error("Không lưu được trạng thái học tập trên trình duyệt:", error);
+    hienTrangThaiLuu("Không lưu được trạng thái học tập trên thiết bị này.", true);
+  }
+  if (taiKhoanDangNhap && firebaseDb) {
+    const uid = taiKhoanDangNhap.uid;
+    clearTimeout(dongBoChuoiHẹnGio);
+    dongBoChuoiHẹnGio = window.setTimeout(() => {
+      if (taiKhoanDangNhap?.uid !== uid) return;
+      firebaseDb.collection("users").doc(uid).set({
+        gameState: state,
+        capNhatLuc: new Date().toISOString()
+      }, { merge: true }).catch((error) => {
+        console.error("Không đồng bộ được trạng thái học tập lên Firebase:", error);
+        capNhatTrangThaiTaiKhoan(`Không đồng bộ được dữ liệu học tập: ${error.message}`, true);
+      });
+    }, 350);
+  }
 }
 
 function popupChuoi(tieuDe, moTa, nhan) {
@@ -1480,6 +1531,7 @@ function capNhatChuoiHoc() {
     reward ? "PHẦN THƯỞNG MỚI" : "CHƯƠNG TRÌNH ĐÃ THÊM CHUỖI"
   );
   taoPhaoHoa();
+  window.studyMapFeatures?.claimReward("lesson", `streak-${today}`);
   return state;
 }
 
@@ -1496,7 +1548,10 @@ function setPetCompanion(state, mood = "ready", message = "") {
       : "Đăng nhập để nở pet và lưu chuỗi học!");
     return;
   }
-  document.getElementById("pet-companion-face").textContent = { cat:"🐱", dog:"🐶", rabbit:"🐰", dragon:"🐲", robot:"🤖" }[state.pet] || "🐱";
+  document.getElementById("pet-companion-face").textContent = {
+    cat:"🐱", dog:"🐶", rabbit:"🐰", dragon:"🐲", robot:"🤖",
+    owl:"🦉", fox:"🦊", "moon-cat":"🐈‍⬛", "season-pet":"🦄", "top-dragon":"🐉✨"
+  }[state.pet] || "🐱";
   companion.classList.remove("pet-vui", "pet-an", "pet-sai", "pet-no");
   void companion.offsetWidth;
   if (mood !== "ready") companion.classList.add(`pet-${mood}`);
@@ -1565,7 +1620,8 @@ function renderChuoiHoc(state = readChuoiHoc()) {
   document.getElementById("so-ngay-chuoi").textContent = state.streak;
   document.getElementById("so-gem").textContent = state.gems;
   document.getElementById("so-tim").textContent = state.hearts;
-  document.getElementById("so-khien").textContent = state.shields;
+  const shieldCount = document.getElementById("so-khien");
+  if (shieldCount) shieldCount.textContent = state.shields;
   document.getElementById("cua-hang-gem").textContent = state.gems;
   const petDoc = document.getElementById("pet-doc");
   document.getElementById("chuoi-hoc").classList.toggle("dang-chay", state.lastDate === today && state.streak > 0);
@@ -1692,6 +1748,12 @@ function congKimCuong(amount, source) {
   }
   saveChuoiHoc(state);
   renderChuoiHoc(state);
+  if (Number.isFinite(amount) && amount > 0) {
+    for (let index = 0; index < Math.floor(amount); index += 1) {
+      const eventId = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+      window.studyMapFeatures?.claimReward("answer", `answer-${eventId}`);
+    }
+  }
   bayKimCuong(source, amount);
   const newLevel = state.pet
     ? Math.max(1, tienTrinhCapPet(state.petXp).level - Math.min(2, Math.max(0, Number(state.petLevelPenalty) || 0)))
@@ -1756,6 +1818,9 @@ function xuLyTraLoiDungSai(dung, source) {
       document.body.append(heart);
       setTimeout(() => heart.remove(), 900);
     }
+    if (state.hearts === 0 && !dangHoiTim) {
+      window.setTimeout(() => window.studyMapFeatures?.showHeartRecovery(), 250);
+    }
   }
 }
 
@@ -1813,6 +1878,7 @@ function chonPet(pet, name) {
   localStorage.setItem(`studymap-pet-chosen:${typeof taiKhoanDangNhap !== "undefined" ? (taiKhoanDangNhap?.uid || "guest") : "guest"}`, pet);
   saveChuoiHoc(state);
   renderChuoiHoc(state);
+  window.studyMapFeatures?.petChanged(pet);
   document.getElementById("popup-pet").classList.add("an");
   setPetCompanion(state, "vui", `Chào bạn! Mình là ${name}, bắt đầu nào!`);
   taoPhaoHoa();
@@ -1839,17 +1905,36 @@ function moPopupPetNeuCan(user) {
   }
 }
 
-function muaVatPham(type, price) {
-  const state = readChuoiHoc();
-  if (state.gems < price) return;
-  state.gems -= price;
-  if (type === "heart") state.hearts += 1;
-  if (type === "shield") state.shields += 1;
-  if (type === "food") state.food += 5;
-  if (type === "rainbow") state.rainbow = true;
-  saveChuoiHoc(state);
-  renderChuoiHoc(state);
-  popupChuoi("Đã mua thành công!", type === "heart" ? "Bạn nhận thêm 1 tim để tiếp tục hành trình." : type === "shield" ? "Một khiên mới đã sẵn sàng bảo vệ chuỗi học." : "Khung cầu vồng đã được kích hoạt cho chuỗi học!", "CỬA HÀNG");
+async function muaVatPham(type, price) {
+  let state = readChuoiHoc();
+  if (!["heart", "shield", "food"].includes(type)) {
+    popupChuoi("Vật phẩm không khả dụng", "Vật phẩm này không còn được bán trong cửa hàng kim cương.", "CỬA HÀNG");
+    return;
+  }
+  if (!taiKhoanDangNhap && state.gems < price) return;
+  try {
+    if (window.studyMapFeatures?.purchaseLegacy) {
+      await window.studyMapFeatures.purchaseLegacy(type, price);
+      state = readChuoiHoc();
+    } else {
+      if (state.gems < price) return;
+      state.gems -= price;
+    }
+    if (type === "heart") state.hearts += 1;
+    if (type === "shield") state.shields += 1;
+    if (type === "food") state.food += 5;
+    saveChuoiHoc(state);
+    renderChuoiHoc(state);
+    const messages = {
+      heart: "Bạn nhận thêm 1 tim để tiếp tục hành trình.",
+      shield: "Một khiên mới đã sẵn sàng bảo vệ chuỗi học.",
+      food: "Pet của bạn có thêm 5 phần thức ăn."
+    };
+    popupChuoi("Đã mua thành công!", messages[type] || "Vật phẩm đã được cập nhật.", "CỬA HÀNG");
+  } catch (error) {
+    console.error("Không mua được vật phẩm cửa hàng:", error);
+    popupChuoi("Chưa mua được vật phẩm", error.message, "CỬA HÀNG");
+  }
 }
 
 window.congKimCuong = congKimCuong;
@@ -2030,7 +2115,9 @@ async function dangNhapGoogle() {
   }
 
   try {
-    await firebaseAuth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    await firebaseAuth.signInWithPopup(provider);
   } catch (error) {
     console.error("Không đăng nhập được bằng Google:", error);
     capNhatTrangThaiTaiKhoan(`Đăng nhập thất bại: ${error.message}`, true);
@@ -2065,42 +2152,63 @@ async function capNhatHoSoFirebase(user, khoi) {
 }
 
 async function napTienDoFirebase(user) {
+  const theHeTaiKhoan = ++taiKhoanNapTheHe;
   taiKhoanDangNhap = user;
   tenHocSinh = user?.displayName || "Học sinh";
   const loginButton = document.getElementById("nut-dang-nhap-google");
   const logoutButton = document.getElementById("nut-dang-xuat-google");
   const roadmap = document.getElementById("noi-dung-lo-trinh");
-  loginButton.classList.toggle("an", Boolean(user));
+  loginButton.textContent = user ? "Chuyển tài khoản Google" : "🎁 Đăng nhập · nhận 10 💎";
+  loginButton.classList.remove("an");
   logoutButton.classList.toggle("an", !user);
   roadmap.replaceChildren();
 
   if (!user) {
     baiLamCaNhan = [];
+    renderChuoiHoc(readChuoiHoc());
     capNhatTrangThaiTaiKhoan("Đăng nhập Google để lưu tiến độ riêng và đồng bộ giữa các thiết bị.");
     veLoTrinhCaNhan([]);
+    window.studyMapFeatures?.setUser(null);
     return;
   }
 
   capNhatTrangThaiTaiKhoan(`Đang tải lộ trình cho ${user.displayName || user.email || "tài khoản của bạn"}…`);
   try {
     const profile = await firebaseDb.collection("users").doc(user.uid).get();
-    const savedGrade = profile.exists ? profile.data().khoi : "";
+    if (theHeTaiKhoan !== taiKhoanNapTheHe) return;
+    const profileData = profile.exists ? profile.data() : {};
+    const savedGrade = profileData.khoi;
     if (["6", "7", "8", "9"].includes(savedGrade)) {
       document.getElementById("khoi-hoc").value = savedGrade;
     }
+    if (profileData.gameState && typeof profileData.gameState === "object") {
+      localStorage.setItem(khoaChuoiHocHienTai(), JSON.stringify({
+        ...trangThaiChuoiMacDinh(),
+        ...profileData.gameState,
+        claimed: profileData.gameState.claimed || {}
+      }));
+    } else {
+      saveChuoiHoc(readChuoiHoc());
+    }
+    renderChuoiHoc(readChuoiHoc());
     const snapshots = await firebaseDb.collection("users").doc(user.uid)
       .collection("attempts").orderBy("thoiGian", "desc").limit(500).get();
+    if (theHeTaiKhoan !== taiKhoanNapTheHe) return;
     baiLamCaNhan = snapshots.docs.map((snapshot) => snapshot.data());
     ghiLuuTru(khoaBaiLamHienTai(), baiLamCaNhan);
     moPopupPetNeuCan(user);
     capNhatTrangThaiTaiKhoan(`Đã đăng nhập: ${user.displayName || user.email}. Tiến độ đang đồng bộ riêng cho tài khoản này.`);
     veLoTrinhCaNhan(baiLamCaNhan);
+    window.studyMapFeatures?.setUser(user);
   } catch (error) {
+    if (theHeTaiKhoan !== taiKhoanNapTheHe) return;
     console.error("Không tải được lộ trình cá nhân từ Firebase:", error);
     baiLamCaNhan = docLuuTru(khoaBaiLamHienTai(), []);
+    renderChuoiHoc(readChuoiHoc());
     moPopupPetNeuCan(user);
     capNhatTrangThaiTaiKhoan(`Không tải được dữ liệu đám mây: ${error.message}. Kiểm tra Firestore Rules; tiến độ cục bộ vẫn được giữ.`, true);
     veLoTrinhCaNhan(Array.isArray(baiLamCaNhan) ? baiLamCaNhan : []);
+    window.studyMapFeatures?.setUser(user);
   }
 }
 
@@ -2132,6 +2240,47 @@ async function khoiTaoFirebase() {
     capNhatTrangThaiTaiKhoan(`Không khởi tạo được Firebase: ${error.message}`, true);
   }
 }
+
+window.studyMapApp = {
+  getUser: () => taiKhoanDangNhap,
+  getState: () => readChuoiHoc(),
+  saveState: (state) => {
+    saveChuoiHoc(state);
+    renderChuoiHoc(state);
+  },
+  setCompanion: (pet) => {
+    const state = readChuoiHoc();
+    state.pet = pet || "";
+    state.petName = {
+      cat: "Mèo", dog: "Cún", rabbit: "Thỏ", dragon: "Rồng", robot: "Robot",
+      owl: "Cú học giả", fox: "Cáo tinh anh", "moon-cat": "Mèo ánh trăng", "season-pet": "Pet mùa giải", "top-dragon": "Long Vân vinh danh"
+    }[state.pet] || "";
+    saveChuoiHoc(state);
+    renderChuoiHoc(state);
+    setPetCompanion(state, "vui", state.pet ? `Mình là ${state.petName}, cùng học nhé!` : "Hẹn gặp lại bạn đồng hành nhé!");
+  },
+  getFirebase: () => ({ auth: firebaseAuth, db: firebaseDb }),
+  setGrade: (grade) => {
+    if (!["6", "7", "8", "9"].includes(String(grade))) return;
+    document.getElementById("khoi-hoc").value = String(grade);
+    if (taiKhoanDangNhap) void capNhatHoSoFirebase(taiKhoanDangNhap, String(grade));
+  },
+  setHeartCount: (hearts) => {
+    const state = readChuoiHoc();
+    state.hearts = Math.max(0, Math.min(5, Math.floor(Number(hearts) || 0)));
+    saveChuoiHoc(state);
+    renderChuoiHoc(state);
+  },
+  startHeartRecovery: (subject) => {
+    if (!["toan", "khtn", "anh", "tinhoc"].includes(subject)) return false;
+    dangHoiTim = true;
+    document.getElementById("dang-de").value = "15p";
+    chonMon(subject, subject === "khtn" ? "ly" : subject === "anh" ? "doc" : "");
+    return true;
+  },
+  isLearningLocked: () => readChuoiHoc().hearts <= 0 && !dangHoiTim,
+  promptHeartRecovery: () => window.studyMapFeatures?.showHeartRecovery()
+};
 
 function veLoTrinhCaNhan(attempts) {
   const container = document.getElementById("noi-dung-lo-trinh");
@@ -2220,6 +2369,10 @@ function veLoTrinhCaNhan(attempts) {
 }
 
 function batDauLoTrinh(mucTieu, khoi) {
+  if (window.studyMapApp?.isLearningLocked()) {
+    window.studyMapFeatures?.showHeartRecovery();
+    return;
+  }
   document.getElementById("khoi-hoc").value = khoi;
   document.getElementById("dang-de").value = "15p";
   const mon = mucTieu.mon === "Toán" ? "toan"
@@ -2614,6 +2767,10 @@ function taoThongBao(className, tieuDe, noiDung) {
 }
 
 function chonMon(mon, kyNang = "") {
+  if (window.studyMapApp?.isLearningLocked()) {
+    window.studyMapFeatures?.showHeartRecovery();
+    return;
+  }
   tenHocSinh = taiKhoanDangNhap?.displayName || taiKhoanDangNhap?.email || "Học sinh (ẩn danh)";
   khoiDangChon = document.getElementById("khoi-hoc").value;
   dangDeDangChon = document.getElementById("dang-de").value;
@@ -2676,6 +2833,7 @@ function chonMon(mon, kyNang = "") {
   );
 
   if (boCauHoiHienTai.length < soCauMoiDang[dangDeDangChon]) {
+    if (dangHoiTim) dangHoiTim = false;
     window.alert(`Ngân hàng câu hỏi hiện chưa đủ ${soCauMoiDang[dangDeDangChon]} câu khác nhau cho bài này.`);
     return;
   }
@@ -3677,6 +3835,10 @@ function batDauLuyenNoi() {
 }
 
 function doiCau(huong) {
+  if (huong > 0 && window.studyMapApp?.isLearningLocked()) {
+    window.studyMapFeatures?.showHeartRecovery();
+    return;
+  }
   if (huong > 0 && cauHoiHienTai < boCauHoiHienTai.length - 1) {
     cauHoiHienTai += 1;
     hienThiCauHoi();
@@ -3706,6 +3868,10 @@ function taoPhanTich() {
 }
 
 function batDauBoTro(topic) {
+  if (window.studyMapApp?.isLearningLocked()) {
+    window.studyMapFeatures?.showHeartRecovery();
+    return;
+  }
   const bank = nganHangMonDangChon.filter((cauHoi) =>
     monDangChon !== "anh" || cauHoi.skill === kyNangAnh
   );
@@ -3746,6 +3912,19 @@ function nopBai(hetGio) {
     (tong, dapAn, index) => tong + (laTraLoiDung(boCauHoiHienTai[index], dapAn) ? 1 : 0),
     0
   );
+  if (dangHoiTim) {
+    dangHoiTim = false;
+    if (dung >= 5) {
+      const state = readChuoiHoc();
+      state.hearts = Math.min(5, state.hearts + 1);
+      saveChuoiHoc(state);
+      renderChuoiHoc(state);
+      popupChuoi("Bạn đã hồi lại 1 tim!", "Cảm ơn bạn đã kiên trì luyện tập. Bạn có thể tiếp tục ôn bài khi sẵn sàng.", "NỖ LỰC ĐÁNG KHEN");
+      taoPhaoHoa();
+    } else {
+      popupChuoi("Mình thử lại nhé!", "Đúng ít nhất 5 câu trong bài luyện tập để nhận lại 1 tim. Bạn có thể chọn môn khác.", "LUYỆN TẬP NHẸ NHÀNG");
+    }
+  }
   const tongY = boCauHoiHienTai.reduce((tong, cauHoi) =>
     tong + (cauHoi.loaiCauHoi === "tu-luan-nhieu-y" ? cauHoi.parts.length : 0), 0);
   const yDung = boCauHoiHienTai.reduce((tong, cauHoi, index) =>
@@ -3856,6 +4035,7 @@ function nopBai(hetGio) {
 function veTrangChu() {
   if (!daNopBai && dapAnDaChon.some((dapAn) => dapAn !== null)
     && !window.confirm("Bài làm chưa xong. Bạn có muốn về trang chủ không?")) return;
+  dangHoiTim = false;
   clearInterval(boDemThoiGian);
   phienLuyenNoi += 1;
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
@@ -4215,7 +4395,9 @@ document.getElementById("nut-dang-nhap-google").addEventListener("click", dangNh
 document.getElementById("nut-dang-xuat-google").addEventListener("click", dangXuatGoogle);
 document.getElementById("khoi-hoc").addEventListener("change", () => {
   veLoTrinhCaNhan(taiKhoanDangNhap ? baiLamCaNhan : docLuuTru(keyBaiLam, []));
-  if (taiKhoanDangNhap) capNhatHoSoFirebase(taiKhoanDangNhap, document.getElementById("khoi-hoc").value);
+  const grade = document.getElementById("khoi-hoc").value;
+  if (taiKhoanDangNhap) capNhatHoSoFirebase(taiKhoanDangNhap, grade);
+  window.studyMapFeatures?.gradeChanged(grade);
 });
 const phienBanNganHang = napNganHangDaLuu();
 if (phienBanNganHang < 2) {

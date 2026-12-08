@@ -1,0 +1,75 @@
+# StudyMap deployment
+
+StudyMap is a static HTML/CSS/JavaScript application served by Vercel. There is
+no front-end bundler or compile step. Vercel also deploys the Node.js handlers
+under `api/`; `api/study.js` uses Firebase Admin for authenticated rewards,
+leaderboards, public lesson polls, feedback moderation, limited items, and
+farm transactions.
+
+## Firebase setup
+
+The browser Firebase configuration is in `firebase-config.js`. Firebase Web
+configuration (including `apiKey`) is public by design; do not put a Firebase
+service-account private key in that file or in any other browser asset.
+
+1. In Firebase Console, enable **Authentication → Sign-in method → Google**.
+2. Under **Authentication → Settings → Authorized domains**, add the Vercel
+   production hostname and every custom domain used by the app. Add preview
+   hostnames only if Google Sign-In is needed on preview deployments. Keep the
+   project's `*.firebaseapp.com` auth domain configured in `firebase-config.js`.
+3. Create a Firebase service account with access to the project's Firestore
+   database. Store its JSON only as a Vercel environment variable:
+   - `FIREBASE_SERVICE_ACCOUNT`: the complete service-account JSON; or
+   - `FIREBASE_SERVICE_ACCOUNT_BASE64`: the UTF-8 JSON encoded as Base64.
+   Optionally set `FIREBASE_PROJECT_ID` to the same Firebase project ID.
+   Configure these variables for Production and Preview as appropriate, then
+   redeploy. Never commit the service-account JSON or its private key.
+4. Deploy `firestore.rules` to the same Firebase project. The new feature
+   collections are accessed only by the authenticated Vercel API using Admin
+   credentials; browser clients do not receive direct write access to them.
+
+The existing Firebase browser configuration and existing user/attempt
+permissions remain in place. When the Vercel Admin variables are missing, the
+site still serves and keeps local learning data; cross-account rankings,
+shared polls, server-checked store transactions, and farm synchronization
+report that the server is unavailable instead of treating a failed request as
+a successful cloud write.
+
+After a curriculum lesson or practice test is completed, its optional poll
+appears at the end of that activity. Signed-in votes and moderated feedback
+are stored through the API; public poll totals refresh every five seconds
+while the activity is visible. Votes made while signed out or while the API is
+unavailable are explicitly kept on that browser only and are not represented
+as shared cloud votes. On wider screens, the ballot and feedback form sit
+side by side above the poll statistics; narrow screens stack them for easier
+touch use. Feedback is checked in both the browser and API before it is saved,
+and the public list filters older entries that do not pass the current check.
+The leaderboard keeps the top-three podium visible and places remaining ranks
+in a scrollable, collapsible list.
+
+## Weekly leaderboard rewards
+
+The weekly board counts only points earned from server-validated learning
+rewards during the current UTC week (Monday through Sunday). After that week
+ends, each grade's Top 1 can claim one rare seed; ranks 2 and 3 can claim one
+common seed. Top 1 also receives the exclusive Long Van companion when claiming
+the weekly reward, while seasonal issuance is capped at 30 accounts. It cannot
+be purchased or claimed through the regular shop. Holding Top 1 in the same
+grade for three consecutive completed weeks unlocks the profile's animated
+rainbow frame. Claims, pet limits, and frame unlocks are verified and recorded
+by the Firebase Admin API, and seed rewards are credited to the player's farm
+inventory.
+
+## Vercel and local checks
+
+Use the repository root as the Vercel project root. Vercel serves `index.html`
+and the existing asset files directly, and discovers the handlers in `api/`.
+Install dependencies and run the syntax check with:
+
+```sh
+npm install
+npm run check
+```
+
+The optional speech-scoring endpoint also needs `GEMINI_API_KEY` in Vercel
+Project Settings → Environment Variables, as before.
