@@ -56,9 +56,10 @@
   let farmRequestSequence = 0;
   let farmGrowthTimer = null;
   let userGeneration = 0;
-  let leaderboardRank = null;
-  let leaderboardScope = "";
-  let initialized = false;
+let leaderboardRank = null;
+let leaderboardScope = "";
+let feedbackUnsubscribe = null;
+let initialized = false;
 
   function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -2096,7 +2097,9 @@
             displayName: doc.data().displayName || "Học sinh StudyMap",
             createdAt: doc.data().createdAt?.toDate?.().toISOString() || ""
           })).filter((item) => typeof item.text === "string" && isCivilFeedback(item.text));
-          const merged = [...fbItems, ...items].filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text)).slice(0, 20);
+          const stored = readLocal(LOCAL_FEEDBACK_KEY, []);
+          const localItems = Array.isArray(stored) ? stored : [];
+          const merged = [...fbItems, ...localItems].filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text)).slice(0, 20);
           renderFeedbackList(list, merged);
         });
       } catch (error) {

@@ -385,6 +385,25 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="firebase-config.js"></script>
+  <script>
+    (function () {
+      try {
+        if (window.firebase && !window.firebase.apps.length) {
+          window.firebase.initializeApp(window.studyMapFirebaseConfig);
+        }
+        window.studyMapApp = {
+          getFirebase: function () {
+            return {
+              db: window.firebase.firestore(),
+              auth: window.firebase.auth()
+            };
+          }
+        };
+      } catch (error) {
+        console.error("Không khởi tạo Firebase StudyMap:", error);
+      }
+    })();
+  </script>
   <script src="data/catalog.js"></script>
   <script src="data/toan6.js"></script>
   <script src="data/khtn6.js"></script>
