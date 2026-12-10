@@ -1216,11 +1216,6 @@ let initialized = false;
     const db = window.firebase.firestore();
     const week = weekKey();
     const unsubscribeListeners = [];
-    const refresh = () => {
-      if (document.getElementById("sf-board-scope")?.value === scope) {
-        void loadLeaderboard();
-      }
-    };
     const showSnapshot = (snapshot) => {
       if (document.getElementById("sf-board-scope")?.value !== scope) return;
       const currentWeek = weekKey();
@@ -1254,12 +1249,6 @@ let initialized = false;
       .orderBy("points", "desc")
       .limit(30)
       .onSnapshot(showSnapshot, onError));
-    unsubscribeListeners.push(db.collection("studyLeaderboards")
-      .doc(scope)
-      .collection("entries")
-      .orderBy("points", "desc")
-      .limit(30)
-      .onSnapshot(refresh, onError));
     leaderboardUnsubscribe = () => unsubscribeListeners.forEach((unsubscribe) => unsubscribe());
   }
 

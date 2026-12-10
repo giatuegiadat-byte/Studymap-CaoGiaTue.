@@ -978,6 +978,7 @@ async function handler(req, res) {
     if (errorMessage.includes("FIREBASE_SERVICE_ACCOUNT")
       || errorMessage.includes("Service account")
       || errorMessage.includes("private_key")
+      || errorMessage.includes("Không tải được Firebase Admin SDK")
       || errorMessage.includes("Firebase Admin credential")
       || errorMessage.includes("FIREBASE_PROJECT_ID")
       || errorMessage.includes("Firebase Admin đã khởi tạo")) {
