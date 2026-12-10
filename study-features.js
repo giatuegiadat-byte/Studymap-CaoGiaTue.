@@ -2373,7 +2373,10 @@ let initialized = false;
         const result = await api("feedback-list", {}, true);
         if (receivedSnapshot) return;
         const publicItems = Array.isArray(result.feedback) ? result.feedback : [];
-        showItems(publicItems, warning);
+        const status = publicItems.length
+          ? warning
+          : "Máy chủ chưa có góp ý công khai; đang chờ đồng bộ realtime…";
+        showItems(publicItems, status);
       } catch (error) {
         console.error("Không tải được góp ý công khai qua API:", error);
         if (receivedSnapshot) return;
