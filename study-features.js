@@ -1893,8 +1893,8 @@ let initialized = false;
           try {
             await api("poll-vote", { lessonId, choices: selected, satisfaction: rating });
           } catch (error) {
-            if (!isBackendUnavailable(error)) throw error;
-            console.warn("Máy chủ bình chọn chưa sẵn sàng; sẽ dùng dữ liệu trên thiết bị:", error);
+            if (error.status === 409) throw error;
+            console.error("Không gửi được bình chọn lên máy chủ; sẽ lưu trên thiết bị này:", error);
             savedLocally = true;
           }
         }
@@ -1906,7 +1906,7 @@ let initialized = false;
         skipButton.classList.add("an");
         showNotice(savedLocally
           ? user
-            ? "Cảm ơn bạn! Bình chọn đang lưu trên thiết bị này; sẽ đồng bộ lên thống kê chung khi máy chủ kết nối lại."
+            ? "Cảm ơn bạn! Máy chủ chưa nhận được bình chọn; bình chọn đã lưu trên thiết bị này và chưa được tính vào thống kê chung."
             : "Cảm ơn bạn! Bình chọn đã lưu trên thiết bị này. Đăng nhập Google để đóng góp vào thống kê chung."
           : "Cảm ơn bạn đã bình chọn. Thống kê chung đã được cập nhật.", false, voteStatus);
       } catch (error) {

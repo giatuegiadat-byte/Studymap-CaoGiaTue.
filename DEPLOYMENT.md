@@ -66,8 +66,10 @@ inventory.
 
 ## Vercel and local checks
 
-Use the repository root as the Vercel project root. Vercel serves `index.html`
-and the existing asset files directly, and discovers the handlers in `api/`.
+Use the repository root as the Vercel project root and configure Node.js 22.x
+for the project. `firebase-admin` 14 requires Node.js 22 or newer. Vercel
+serves `index.html` and the existing asset files directly, and discovers the
+handlers in `api/`.
 Install dependencies and run the syntax check with:
 
 ```sh
