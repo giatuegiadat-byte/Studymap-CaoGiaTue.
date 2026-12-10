@@ -4,6 +4,7 @@ const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const crypto = require("node:crypto");
 const FARM_CATALOG = require("../farm-catalog");
 
+const FIREBASE_PROJECT_ID = "studymap-caogiatue-160413";
 const GRADES = new Set(["6", "7", "8", "9"]);
 const AVATARS = new Set(["default", "sunrise", "comet", "lotus", "phoenix"]);
 const PETS = new Set(["", "cat", "dog", "rabbit", "dragon", "robot", "owl", "fox", "moon-cat", "season-pet", "top-dragon"]);
@@ -63,8 +64,9 @@ function json(res, status, body) {
 }
 
 function sameOrigin(req) {
-  const origin = req.headers.origin;
-  const host = req.headers.host;
+  const headers = req.headers || {};
+  const origin = headers.origin;
+  const host = headers.host;
   if (typeof origin !== "string" || typeof host !== "string") return false;
   try {
     const parsed = new URL(origin);
@@ -76,24 +78,61 @@ function sameOrigin(req) {
 }
 
 function firebase() {
-  if (getApps().length) return getApps()[0];
-  const encoded = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64;
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  const encoded = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64?.trim();
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT?.trim();
+  if (encoded && raw) {
+    throw new Error("Chỉ cấu hình một trong FIREBASE_SERVICE_ACCOUNT hoặc FIREBASE_SERVICE_ACCOUNT_BASE64.");
+  }
+  if (!encoded && !raw) {
+    throw new Error("Thiếu FIREBASE_SERVICE_ACCOUNT hoặc FIREBASE_SERVICE_ACCOUNT_BASE64 trên Vercel.");
+  }
+
   let credentials;
   try {
     credentials = encoded
       ? JSON.parse(Buffer.from(encoded, "base64").toString("utf8"))
-      : raw ? JSON.parse(raw) : null;
-  } catch {
-    throw new Error("FIREBASE_SERVICE_ACCOUNT hoặc FIREBASE_SERVICE_ACCOUNT_BASE64 không phải JSON hợp lệ.");
+      : JSON.parse(raw);
+  } catch (error) {
+    throw new Error("FIREBASE_SERVICE_ACCOUNT hoặc FIREBASE_SERVICE_ACCOUNT_BASE64 không phải JSON hợp lệ.", { cause: error });
   }
-  if (!credentials || !credentials.project_id || !credentials.private_key || !credentials.client_email) {
-    throw new Error("Thiếu FIREBASE_SERVICE_ACCOUNT hoặc FIREBASE_SERVICE_ACCOUNT_BASE64 trên Vercel.");
+
+  if (!credentials || typeof credentials !== "object" || Array.isArray(credentials)
+    || typeof credentials.project_id !== "string"
+    || typeof credentials.private_key !== "string"
+    || typeof credentials.client_email !== "string") {
+    throw new Error("Service account phải có project_id, private_key và client_email dạng chuỗi.");
   }
-  return initializeApp({
-    credential: cert(credentials),
-    projectId: process.env.FIREBASE_PROJECT_ID || credentials.project_id
-  });
+
+  const configuredProjectId = process.env.FIREBASE_PROJECT_ID?.trim();
+  if (configuredProjectId && configuredProjectId !== FIREBASE_PROJECT_ID) {
+    throw new Error(`FIREBASE_PROJECT_ID phải là ${FIREBASE_PROJECT_ID}.`);
+  }
+  if (credentials.project_id !== FIREBASE_PROJECT_ID) {
+    throw new Error(`Service account phải thuộc Firebase project ${FIREBASE_PROJECT_ID}.`);
+  }
+
+  const privateKey = credentials.private_key.replace(/\\n/g, "\n").trim();
+  if (!privateKey.startsWith("-----BEGIN PRIVATE KEY-----")
+    && !privateKey.startsWith("-----BEGIN RSA PRIVATE KEY-----")) {
+    throw new Error("private_key không đúng định dạng PEM. Kiểm tra giá trị FIREBASE_SERVICE_ACCOUNT trên Vercel.");
+  }
+  credentials = { ...credentials, private_key: privateKey };
+
+  const existingApp = getApps().find((app) => app.name === "[DEFAULT]");
+  if (existingApp) {
+    if (existingApp.options.projectId !== FIREBASE_PROJECT_ID) {
+      throw new Error(`Firebase Admin đã khởi tạo sai project; cần ${FIREBASE_PROJECT_ID}.`);
+    }
+    return existingApp;
+  }
+
+  let credential;
+  try {
+    credential = cert(credentials);
+  } catch (error) {
+    throw new Error("Không tạo được Firebase Admin credential. Kiểm tra private_key PEM trong service account.", { cause: error });
+  }
+  return initializeApp({ credential, projectId: FIREBASE_PROJECT_ID });
 }
 
 async function authenticatedUser(req, app) {
@@ -289,14 +328,18 @@ async function handler(req, res) {
     return json(res, 405, { error: "Phương thức không được hỗ trợ." });
   }
   if (!sameOrigin(req)) return json(res, 403, { error: "Yêu cầu không cùng nguồn với StudyMap." });
-  if (!req.headers["content-type"]?.startsWith("application/json")) {
+  const headers = req.headers || {};
+  if (!headers["content-type"]?.startsWith("application/json")) {
     return json(res, 415, { error: "Yêu cầu phải sử dụng application/json." });
   }
-  if (Number(req.headers["content-length"] || 0) > 24_000) {
+  if (Number(headers["content-length"] || 0) > 24_000) {
     return json(res, 413, { error: "Dữ liệu gửi lên vượt quá giới hạn." });
   }
 
-  const { action } = req.body || {};
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+    return json(res, 400, { error: "Nội dung yêu cầu JSON không hợp lệ." });
+  }
+  const { action } = req.body;
   const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list"]);
   let app;
   try {
@@ -903,8 +946,14 @@ async function handler(req, res) {
     return json(res, 400, { error: "Thao tác StudyMap không hợp lệ." });
   } catch (error) {
     console.error("StudyMap API error:", error);
-    if (error.message.includes("FIREBASE_SERVICE_ACCOUNT")) {
-      return json(res, 503, { error: "Backend Firebase chưa được cấu hình. Hãy xem DEPLOYMENT.md." });
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    if (errorMessage.includes("FIREBASE_SERVICE_ACCOUNT")
+      || errorMessage.includes("Service account")
+      || errorMessage.includes("private_key")
+      || errorMessage.includes("Firebase Admin credential")
+      || errorMessage.includes("FIREBASE_PROJECT_ID")
+      || errorMessage.includes("Firebase Admin đã khởi tạo")) {
+      return json(res, 503, { error: errorMessage });
     }
     return json(res, 500, { error: "Không thể hoàn tất yêu cầu lúc này. Vui lòng thử lại sau." });
   }

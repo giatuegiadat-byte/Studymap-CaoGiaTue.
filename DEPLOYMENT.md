@@ -18,13 +18,15 @@ service-account private key in that file or in any other browser asset.
    production hostname and every custom domain used by the app. Add preview
    hostnames only if Google Sign-In is needed on preview deployments. Keep the
    project's `*.firebaseapp.com` auth domain configured in `firebase-config.js`.
-3. Create a Firebase service account with access to the project's Firestore
-   database. Store its JSON only as a Vercel environment variable:
+3. Create a Firebase service account with access to the Firestore database in
+   project `studymap-caogiatue-160413`. Set these Vercel Production variables:
    - `FIREBASE_SERVICE_ACCOUNT`: the complete service-account JSON; or
    - `FIREBASE_SERVICE_ACCOUNT_BASE64`: the UTF-8 JSON encoded as Base64.
-   Optionally set `FIREBASE_PROJECT_ID` to the same Firebase project ID.
-   Configure these variables for Production and Preview as appropriate, then
-   redeploy. Never commit the service-account JSON or its private key.
+   Configure exactly one of these service-account variables. The API also
+   accepts `FIREBASE_PROJECT_ID`, which is optional but, when set, must equal
+   `studymap-caogiatue-160413`. If the service-account JSON contains escaped
+   `\n` sequences in `private_key`, the API converts them to PEM newlines.
+   Never commit the service-account JSON or its private key.
 4. Deploy `firestore.rules` to the same Firebase project. The browser may read
    public leaderboard and feedback entries and create a feedback document
    while signed in. Profile reads are limited to the owner. Profile, score,
