@@ -98,7 +98,8 @@ async function loadFirebaseAdmin() {
       return firebaseAdmin;
     }).catch((error) => {
       firebaseAdminPromise = undefined;
-      throw new Error("Không tải được Firebase Admin SDK trên máy chủ.", { cause: error });
+      const causeMessage = error instanceof Error ? error.message : String(error);
+      throw new Error(`Không tải được Firebase Admin SDK trên máy chủ: ${causeMessage}`, { cause: error });
     });
   }
   return firebaseAdminPromise;
