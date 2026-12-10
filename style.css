@@ -2888,13 +2888,13 @@ body {
 .sf-avatar-pet-kind-fox { background: linear-gradient(145deg,#ffe4c7,#f29a64); }
 .sf-avatar-pet-kind-moon-cat { background: linear-gradient(145deg,#e9e3ff,#9a8bce); }
 .sf-avatar-pet-kind-top-dragon { background: linear-gradient(145deg,#fff3a8,#f0ad5d 48%,#c5a5ff); }
-.sf-animal { display: grid; grid-template-columns: 43px 1fr; gap: 5px 10px; align-items: center; padding: 12px; border-color: #d8e5cb; border-radius: 15px; background: rgba(255,255,255,.82); }
-.sf-animal-portrait { grid-row: span 2; display: grid; width: 43px; height: 43px; place-items: center; border-radius: 14px; background: #fff4d9; font-size: 1.7rem; }
+.sf-animal { grid-column: 1 / -1; display: grid; grid-template-columns: 58px minmax(0,1fr); gap: 8px 12px; align-items: center; width: 100%; min-width: 0; padding: 16px; border-color: #d8e5cb; border-radius: 17px; background: rgba(255,255,255,.82); }
+.sf-animal-portrait { grid-row: span 2; display: grid; width: 58px; height: 58px; place-items: center; border-radius: 17px; background: #fff4d9; font-size: 2rem; }
 .sf-animal > strong { color: #486244; font-size: .85rem; }
 .sf-animal > small { color: #779071; font-size: .7rem; }
 .sf-animals > .sf-animal-hint { grid-column: 1/-1; margin: -4px 0 0; padding: 0 2px; border: 0; background: transparent; color: #74856a; font-size: .7rem; }
 .sf-animal-actions { grid-column: 1/-1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
-.sf-animal-actions button { min-width: 0; min-height: 38px; padding-inline: 6px; white-space: normal; }
+.sf-animal-actions button { min-width: 0; min-height: 44px; padding-inline: 10px; white-space: normal; font-size: .82rem; }
 .sf-companion-banner { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; margin: 0 17px; padding: 11px 13px; border: 1px solid #e2d9f4; border-radius: 13px; background: rgba(255,255,255,.76); color: #65549b; font-size: .77rem; }
 .sf-companion-banner > span:first-child { font-size: 1.4rem; }
 @keyframes sf-podium-in { from { opacity: 0; transform: translateY(9px); } }
