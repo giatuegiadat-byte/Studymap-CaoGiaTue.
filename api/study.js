@@ -1,8 +1,11 @@
-const { cert, getApps, initializeApp } = require("firebase-admin/app");
-const { getAuth } = require("firebase-admin/auth");
-const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const crypto = require("node:crypto");
 const FARM_CATALOG = require("../farm-catalog");
+
+let firebaseAdmin;
+let firebaseAdminPromise;
+let FieldValue;
+let getAuth;
+let getFirestore;
 
 const FIREBASE_PROJECT_ID = "studymap-caogiatue-160413";
 const GRADES = new Set(["6", "7", "8", "9"]);
@@ -77,7 +80,32 @@ function sameOrigin(req) {
   }
 }
 
-function firebase() {
+async function loadFirebaseAdmin() {
+  if (!firebaseAdminPromise) {
+    firebaseAdminPromise = Promise.all([
+      import("firebase-admin/app"),
+      import("firebase-admin/auth"),
+      import("firebase-admin/firestore")
+    ]).then(([appModule, authModule, firestoreModule]) => {
+      firebaseAdmin = {
+        cert: appModule.cert,
+        getApps: appModule.getApps,
+        initializeApp: appModule.initializeApp
+      };
+      getAuth = authModule.getAuth;
+      getFirestore = firestoreModule.getFirestore;
+      FieldValue = firestoreModule.FieldValue;
+      return firebaseAdmin;
+    }).catch((error) => {
+      firebaseAdminPromise = undefined;
+      throw new Error("Không tải được Firebase Admin SDK trên máy chủ.", { cause: error });
+    });
+  }
+  return firebaseAdminPromise;
+}
+
+async function firebase() {
+  const { cert, getApps, initializeApp } = await loadFirebaseAdmin();
   const encoded = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64?.trim();
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT?.trim();
   if (encoded && raw) {
@@ -343,7 +371,7 @@ async function handler(req, res) {
   const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list"]);
   let app;
   try {
-    app = firebase();
+    app = await firebase();
     const db = getFirestore(app);
     const user = publicActions.has(action) ? null : await authenticatedUser(req, app);
     if (!publicActions.has(action) && !user) return json(res, 401, { error: "Vui lòng đăng nhập lại bằng Google." });
