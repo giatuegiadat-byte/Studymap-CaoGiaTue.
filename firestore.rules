@@ -46,12 +46,12 @@ service cloud.firestore {
       allow read, create: if request.auth != null;
     }
 
-    // Hồ sơ đọc riêng theo chủ tài khoản; các thay đổi điểm/vật phẩm đi qua API.
+    // Hồ sơ và nông trại chỉ được đọc bởi chủ tài khoản; mọi thay đổi đi qua API.
     match /studyProfiles/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
     }
     match /studyFarms/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read: if request.auth != null && request.auth.uid == uid;
     }
 
     // Vật phẩm, lịch sử nhận thưởng và giới hạn điểm chỉ được truy cập qua API.

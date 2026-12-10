@@ -70,6 +70,15 @@ legacy entries.
 The leaderboard keeps the top-three podium visible and places remaining ranks
 in a scrollable, collapsible list.
 
+Farm actions, including egg incubation, collecting pets, and selling farm
+assets, are server-managed. Incubation consumes three eggs of the same type and
+stores all three hatch results and one shared deadline in the farm document, so
+the batch hatches together even while the player is away. Farm pets, standing
+crops, and harvested produce show fixed appraisal prices; the API determines
+the sale value and updates the farm and gem balance in one Firestore
+transaction. Publish the updated Firestore rules so browser clients cannot
+forge farm, incubation, or sale state.
+
 The browser Firebase config currently targets project
 `studymap-caogiatue-160413` (matching its auth domain and the deployed app).
 Do not change only `projectId` to `studymap-caogiatue`: if migrating projects,

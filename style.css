@@ -2830,6 +2830,38 @@ body {
 .sf-plot small { color: #77866e; }
 .sf-crop-progress { max-width: 150px; height: 9px; background: #e0ead8; }
 .sf-crop-progress i { background: linear-gradient(90deg,#61b665,#a6d66c); }
+.sf-incubator { position: relative; z-index: 1; display: grid; gap: 10px; margin: 0 17px; padding: 13px 15px; border: 1px solid rgba(255,255,255,.92); border-radius: 17px; background: linear-gradient(120deg,rgba(255,255,255,.9),rgba(255,248,224,.9)); box-shadow: 0 8px 18px rgba(90,104,57,.08); }
+.sf-incubator-empty { grid-template-columns: minmax(0,1fr); align-items: center; }
+.sf-incubator-heading { display: flex; align-items: center; gap: 10px; }
+.sf-incubator-heading > span { display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; border-radius: 13px; background: #fff3cc; font-size: 1.3rem; }
+.sf-incubator-title, .sf-incubator-details { display: grid; gap: 3px; min-width: 0; }
+.sf-incubator-title strong { color: #526944; font-size: .88rem; }
+.sf-incubator-title small { color: #829074; font-size: .7rem; }
+.sf-incubator > p { margin: 0; color: #74856a; font-size: .75rem; }
+.sf-incubator-card { display: grid; grid-template-columns: 48px minmax(0,1fr) auto; align-items: center; gap: 10px 12px; }
+.sf-incubator-egg { display: grid; width: 46px; height: 46px; grid-row: span 2; place-items: center; border-radius: 50% 50% 46% 46%; background: radial-gradient(circle at 34% 25%,#fff 0 12%,#fff9e6 34%,#f0d995 100%); box-shadow: inset -3px -4px 8px rgba(163,128,50,.12),0 4px 10px rgba(128,105,47,.12); font-size: 1.55rem; animation: sf-egg-warm 2s ease-in-out infinite; }
+.sf-incubator-egg.sf-egg-ready { animation: sf-egg-ready .65s ease-in-out infinite alternate; }
+.sf-incubator-details { grid-column: 2; }
+.sf-incubator-label { overflow: hidden; color: #4b6040; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
+.sf-incubator-countdown { color: #8a7952; font-size: .72rem; font-variant-numeric: tabular-nums; font-weight: 750; }
+.sf-incubator-progress { grid-column: 2; width: 100%; height: 9px; overflow: hidden; border-radius: 99px; background: #eee5c8; }
+.sf-incubator-progress i { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#87c978,#d9bc62,#f0a967); transition: width .4s linear; }
+.sf-incubator-claim { grid-column: 3; grid-row: 1 / span 2; min-width: 135px; }
+.sf-incubator-pets { display: flex; gap: 5px; font-size: 1rem; }
+.sf-farm-market { position: relative; z-index: 1; display: grid; gap: 14px; margin: 0 17px; padding: 14px 15px; border: 1px solid rgba(255,255,255,.92); border-radius: 17px; background: linear-gradient(125deg,rgba(246,255,239,.94),rgba(255,255,255,.92)); box-shadow: 0 8px 18px rgba(90,104,57,.07); }
+.sf-farm-market-heading { display: flex; align-items: center; gap: 10px; }
+.sf-farm-market-heading > span { display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; border-radius: 13px; background: #e8f4dc; font-size: 1.25rem; }
+.sf-market-section { display: grid; gap: 8px; }
+.sf-market-section h4 { margin: 0; color: #536b49; font-size: .82rem; }
+.sf-market-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap: 9px; }
+.sf-market-grid > p { grid-column: 1/-1; margin: 0; padding: 10px; border: 1px dashed #c9dcbf; border-radius: 11px; color: #78866f; font-size: .73rem; }
+.sf-market-card { display: grid; grid-template-columns: 35px minmax(0,1fr); align-items: center; gap: 3px 8px; padding: 10px; border: 1px solid #e0ead8; border-radius: 13px; background: rgba(255,255,255,.8); }
+.sf-market-icon { grid-row: span 2; display: grid; width: 35px; height: 35px; place-items: center; border-radius: 11px; background: #f4f8e9; font-size: 1.35rem; }
+.sf-market-card > strong { overflow: hidden; color: #4c6543; font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
+.sf-market-card > small { color: #7b8b71; font-size: .66rem; line-height: 1.35; }
+.sf-market-card .sf-market-sell { grid-column: 1/-1; margin-top: 5px; }
+@keyframes sf-egg-warm { 50% { transform: translateY(-2px) rotate(3deg); box-shadow: inset -3px -4px 8px rgba(163,128,50,.12),0 7px 15px rgba(128,105,47,.2); } }
+@keyframes sf-egg-ready { to { transform: rotate(7deg) scale(1.05); box-shadow: 0 0 0 5px rgba(239,193,89,.2),0 6px 15px rgba(128,105,47,.2); } }
 .sf-game-action { padding: 7px 10px; border: 1px solid #d5e6ca; border-radius: 10px; background: #fff; color: #4c7846; font: inherit; font-size: .73rem; font-weight: 800; cursor: pointer; transition: transform .15s ease,background .15s ease; }
 .sf-game-action:hover:not(:disabled) { transform: translateY(-1px); background: #f2faeb; }
 .sf-game-action:disabled { opacity: .46; cursor: not-allowed; }
@@ -2838,6 +2870,12 @@ body {
 .sf-farm-toolbar label, .sf-animal-toolbar label { display: grid; flex: 1 1 200px; gap: 5px; color: #597151; font-size: .75rem; font-weight: 800; }
 .sf-farm-toolbar select, .sf-animal-toolbar select { min-height: 42px; padding: 8px 11px; border: 1px solid #d2e0c9; border-radius: 12px; background: rgba(255,255,255,.92); color: #405d3c; font: inherit; }
 .sf-farm-toolbar button, .sf-animal-toolbar button { min-height: 42px; }
+.sf-incubator { margin-inline: 10px; padding: 11px; }
+.sf-farm-market { margin-inline: 10px; padding: 11px; }
+.sf-incubator-card { grid-template-columns: 40px minmax(0,1fr); gap: 8px 10px; }
+.sf-incubator-egg { width: 40px; height: 40px; grid-row: 1 / span 2; font-size: 1.35rem; }
+.sf-incubator-details, .sf-incubator-progress { grid-column: 2; }
+.sf-incubator-claim { grid-column: 1 / -1; grid-row: auto; width: 100%; }
 .sf-barn { position: relative; z-index: 1; display: grid; gap: 14px; margin: 2px 17px 0; padding: 17px 0 0; border-top: 1px dashed rgba(89,132,73,.3); }
 .sf-animals { display: grid; grid-template-columns: repeat(auto-fit,minmax(190px,1fr)); gap: 11px; margin: 0; padding: 0; }
 .sf-animals h4 { display: none; }
@@ -2920,7 +2958,7 @@ body {
   .sf-shop-item:last-child:nth-child(odd) { grid-column: auto; width: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sf-podium-card, .sf-farm-page, .sf-farm-sky::after, .sf-farm-sky-bird { animation: none !important; }
+  .sf-podium-card, .sf-farm-page, .sf-farm-sky::after, .sf-farm-sky-bird, .sf-incubator-egg { animation: none !important; }
   .sf-farm-entry, .sf-plot, .sf-game-action { transition: none !important; }
 }
 

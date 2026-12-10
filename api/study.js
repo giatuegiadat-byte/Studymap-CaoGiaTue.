@@ -36,6 +36,7 @@ const DEFAULT_FARM = {
   animals: [],
   seeds: { carrot: 3 },
   eggs: {},
+  incubatingEgg: null,
   pets: [],
   equippedPets: [],
   produce: {},
@@ -330,6 +331,20 @@ function farmState(value) {
     egg.id,
     Math.max(0, Math.min(20, Math.floor(Number(value.eggs?.[egg.id]) || 0)))
   ]));
+  const incubatingEggConfig = EGGS_BY_ID.get(value.incubatingEgg?.eggId);
+  const incubatingPets = Array.isArray(value.incubatingEgg?.pets)
+    ? value.incubatingEgg.pets.filter((pet) => pet && typeof pet.instanceId === "string" && PETS_BY_ID.has(pet.petId)).slice(0, 3)
+    : value.incubatingEgg?.petId && PETS_BY_ID.has(value.incubatingEgg.petId)
+      ? [{ instanceId: value.incubatingEgg.instanceId, petId: value.incubatingEgg.petId }]
+      : [];
+  const incubatingEgg = value.incubatingEgg && typeof value.incubatingEgg === "object"
+    && incubatingEggConfig
+    && typeof value.incubatingEgg.instanceId === "string"
+    && [1, 3].includes(incubatingPets.length)
+    && Number.isFinite(Number(value.incubatingEgg.startedAt))
+    && Number.isFinite(Number(value.incubatingEgg.hatchAt))
+    && Number(value.incubatingEgg.hatchAt) === Number(value.incubatingEgg.startedAt) + incubatingEggConfig.hatchMs
+    ? { ...value.incubatingEgg, pets: incubatingPets } : null;
   const plots = Array.from({ length: 6 }, (_, index) => {
     const crop = value.plots?.[index];
     if (!crop) return null;
@@ -350,6 +365,7 @@ function farmState(value) {
     animals: Array.isArray(value.animals) ? value.animals.slice(0, FARM_ANIMAL_LIMIT) : [],
     seeds,
     eggs,
+    incubatingEgg,
     pets,
     equippedPets: Array.isArray(value.equippedPets)
       ? [...new Set(value.equippedPets.filter((id) => petIds.has(id)))].slice(0, 3) : [],
@@ -928,6 +944,7 @@ async function handler(req, res) {
         const now = Date.now();
         refreshFarmWeather(state, now);
         let updatedGems = null;
+        let earnedGems = null;
         if (operation === "buy-seed") {
           const seed = SEEDS_BY_ID.get(String(req.body.seedId || ""));
           if (!seed) return { error: "Hạt giống không hợp lệ." };
@@ -954,11 +971,80 @@ async function handler(req, res) {
           state.eggs[egg.id] = Math.min(20, (Number(state.eggs[egg.id]) || 0) + 1);
         } else if (operation === "hatch-egg") {
           const egg = EGGS_BY_ID.get(String(req.body.eggId || ""));
-          if (!egg || (Number(state.eggs[egg.id]) || 0) <= 0) return { error: "Bạn chưa có trứng phù hợp." };
-          const petId = egg.petIds[Math.floor(Math.random() * egg.petIds.length)];
-          if (!PETS_BY_ID.has(petId)) return { error: "Không thể ấp trứng lúc này." };
-          state.eggs[egg.id] -= 1;
-          state.pets.push({ instanceId: crypto.randomUUID(), kind: petId, age: 1, happiness: 100 });
+          if (!egg || (Number(state.eggs[egg.id]) || 0) < 3) return { error: "Cần ít nhất 3 quả trứng cùng loại để bắt đầu ấp." };
+          if (state.incubatingEgg) return { error: "Ổ ấp đang có một quả trứng. Hãy đợi trứng nở trước nhé." };
+          const pets = Array.from({ length: 3 }, () => ({
+            instanceId: crypto.randomUUID(),
+            petId: egg.petIds[Math.floor(Math.random() * egg.petIds.length)]
+          }));
+          if (pets.some((pet) => !PETS_BY_ID.has(pet.petId))) return { error: "Không thể ấp trứng lúc này." };
+          state.eggs[egg.id] -= 3;
+          state.incubatingEgg = {
+            instanceId: crypto.randomUUID(),
+            eggId: egg.id,
+            pets,
+            startedAt: now,
+            hatchAt: now + egg.hatchMs
+          };
+        } else if (operation === "collect-hatched-egg") {
+          const incubating = state.incubatingEgg;
+          if (!incubating) return { error: "Ổ ấp hiện chưa có trứng." };
+          if (now < Number(incubating.hatchAt)) return { error: "Trứng vẫn đang nở, hãy chờ thêm nhé." };
+          if (state.pets.length + incubating.pets.length > 100) return { error: "Bộ sưu tập không còn đủ chỗ nhận 3 pet. Hãy gỡ bớt pet rồi nhận trứng nhé." };
+          if (incubating.pets.some((pet) => !PETS_BY_ID.has(pet.petId))) return { error: "Không tìm thấy pet vừa nở; trứng vẫn được giữ trong ổ ấp." };
+          state.pets.push(...incubating.pets.map((pet) => ({
+            instanceId: `${pet.instanceId}-pet`,
+            kind: pet.petId,
+            age: 1,
+            happiness: 100
+          })));
+          state.incubatingEgg = null;
+        } else if (operation === "sell-farm-pet") {
+          const instanceId = String(req.body.instanceId || "");
+          const pet = state.pets.find((item) => item.instanceId === instanceId);
+          if (!pet) return { error: "Không tìm thấy pet này trong nông trại." };
+          if (state.equippedPets.includes(instanceId)) return { error: "Hãy gỡ pet khỏi đội hình trước khi bán." };
+          const config = PETS_BY_ID.get(pet.kind);
+          if (!config || !Number.isSafeInteger(config.sellGems) || config.sellGems <= 0) return { error: "Pet này chưa có giá bán hợp lệ." };
+          const profileRef = db.collection("studyProfiles").doc(uid);
+          const profileSnapshot = await transaction.get(profileRef);
+          const currentProfile = profileSnapshot.exists ? profileSnapshot.data() : profile;
+          const gems = currentGemBalance(currentProfile.gems);
+          updatedGems = Math.min(1_000_000_000, gems + config.sellGems);
+          earnedGems = updatedGems - gems;
+          state.pets = state.pets.filter((item) => item.instanceId !== instanceId);
+          state.equippedPets = state.equippedPets.filter((id) => id !== instanceId);
+          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
+        } else if (operation === "sell-produce") {
+          const seed = SEEDS_BY_ID.get(String(req.body.seedId || ""));
+          if (!seed || !Number.isSafeInteger(seed.sellGems) || seed.sellGems <= 0) return { error: "Nông sản này chưa có giá bán hợp lệ." };
+          const quantity = Number(state.produce[seed.id]) || 0;
+          if (quantity <= 0) return { error: "Bạn chưa có nông sản này để bán." };
+          const profileRef = db.collection("studyProfiles").doc(uid);
+          const profileSnapshot = await transaction.get(profileRef);
+          const currentProfile = profileSnapshot.exists ? profileSnapshot.data() : profile;
+          const sale = quantity * seed.sellGems;
+          const gems = currentGemBalance(currentProfile.gems);
+          updatedGems = Math.min(1_000_000_000, gems + sale);
+          earnedGems = updatedGems - gems;
+          state.produce[seed.id] = 0;
+          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
+        } else if (operation === "sell-crop") {
+          const slot = Number(req.body.slot);
+          if (!Number.isInteger(slot) || slot < 0 || slot >= state.plots.length || !state.plots[slot]) {
+            return { error: "Không có cây ở ô đất này để bán." };
+          }
+          const crop = state.plots[slot];
+          const seed = SEEDS_BY_ID.get(crop.seedId);
+          if (!seed || !Number.isSafeInteger(seed.sellGems) || seed.sellGems <= 0) return { error: "Cây này chưa có giá bán hợp lệ." };
+          const profileRef = db.collection("studyProfiles").doc(uid);
+          const profileSnapshot = await transaction.get(profileRef);
+          const currentProfile = profileSnapshot.exists ? profileSnapshot.data() : profile;
+          const gems = currentGemBalance(currentProfile.gems);
+          updatedGems = Math.min(1_000_000_000, gems + seed.sellGems);
+          earnedGems = updatedGems - gems;
+          state.plots[slot] = null;
+          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
         } else if (operation === "plant") {
           const slot = Math.floor(Number(req.body.slot));
           const seedId = String(req.body.seedId || (req.body.kind === "rare" ? "dragon-fruit" : "carrot"));
@@ -1039,10 +1125,14 @@ async function handler(req, res) {
           return { error: "Thao tác nông trại không hợp lệ." };
         }
         transaction.set(farmRef, state);
-        return { farm: state, gems: updatedGems };
+        return { farm: state, gems: updatedGems, earnedGems };
       });
       if (result.error) return json(res, 409, { error: result.error });
-      return json(res, 200, { farm: result.farm, ...(result.gems === null ? {} : { gems: result.gems }) });
+      return json(res, 200, {
+        farm: result.farm,
+        ...(result.gems === null ? {} : { gems: result.gems }),
+        ...(result.earnedGems === null ? {} : { earnedGems: result.earnedGems })
+      });
     }
 
     return json(res, 400, { error: "Thao tác StudyMap không hợp lệ." });

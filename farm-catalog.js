@@ -4,14 +4,14 @@
   if (root) root.StudyMapFarmCatalog = catalog;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const RARITIES = {
-    common: { label: "Phổ thông", color: "#7d9b78", eggCost: 10 },
-    uncommon: { label: "Không phổ biến", color: "#55a878", eggCost: 35 },
-    rare: { label: "Hiếm", color: "#4b8fd1", eggCost: 120 },
-    legendary: { label: "Huyền thoại", color: "#dc9a37", eggCost: 400 },
-    mythical: { label: "Thần thoại", color: "#9b68cf", eggCost: 1200 },
-    divine: { label: "Thần thánh", color: "#d85d9b", eggCost: 3500 },
-    prismatic: { label: "Prismatic", color: "#49b8bb" },
-    transcendent: { label: "Transcendent", color: "#d95161" }
+    common: { label: "Phổ thông", color: "#7d9b78", eggCost: 10, hatchMs: 60 * 1000, sellGems: 2 },
+    uncommon: { label: "Không phổ biến", color: "#55a878", eggCost: 35, hatchMs: 5 * 60 * 1000, sellGems: 5 },
+    rare: { label: "Hiếm", color: "#4b8fd1", eggCost: 120, hatchMs: 15 * 60 * 1000, sellGems: 12 },
+    legendary: { label: "Huyền thoại", color: "#dc9a37", eggCost: 400, hatchMs: 30 * 60 * 1000, sellGems: 30 },
+    mythical: { label: "Thần thoại", color: "#9b68cf", eggCost: 1200, hatchMs: 60 * 60 * 1000, sellGems: 75 },
+    divine: { label: "Thần thánh", color: "#d85d9b", eggCost: 3500, hatchMs: 2 * 60 * 60 * 1000, sellGems: 200 },
+    prismatic: { label: "Prismatic", color: "#49b8bb", sellGems: 500 },
+    transcendent: { label: "Transcendent", color: "#d95161", sellGems: 1000 }
   };
 
   const seedRows = [
@@ -63,6 +63,7 @@
   const seeds = seedRows.map(([id, name, icon, rarity, sheckles, harvest, source, description], index) => ({
     id, name, icon, rarity, sheckles, harvest, source, description,
     price: Math.max(1, Math.ceil(sheckles / 1000000)),
+    sellGems: ({ common: 1, uncommon: 2, rare: 4, legendary: 8, mythical: 16, divine: 30, prismatic: 60, transcendent: 100 }[rarity] || 1),
     growMs: ({ common: 45, uncommon: 90, rare: 180, legendary: 300, mythical: 480, divine: 720, prismatic: 900, transcendent: 1200 }[rarity] || 720) * 1000,
     sell: Math.max(1, Math.floor(Math.max(1, Math.ceil(sheckles / 1000000)) * (harvest === "multiple" ? 0.12 : 0.18))),
     effectHue: Math.round(index * 137.508 % 360),
@@ -158,7 +159,8 @@
   };
 
   const pets = Object.entries(petRows).flatMap(([rarity, rows]) => rows.map(([id, name, icon, ability, effect]) => ({
-    id, name, icon, rarity, ability, effect
+    id, name, icon, rarity, ability, effect,
+    sellGems: RARITIES[rarity]?.sellGems || 1
   })));
   const eggs = Object.entries(RARITIES)
     .filter(([rarity, data]) => data.eggCost && pets.some((pet) => pet.rarity === rarity))
@@ -168,6 +170,8 @@
     icon: "🥚",
     rarity,
     price: data.eggCost,
+    hatchMs: data.hatchMs,
+    sellGems: data.sellGems,
     petIds: pets.filter((pet) => pet.rarity === rarity).map((pet) => pet.id)
   }));
   eggs.push({
@@ -177,6 +181,8 @@
     rarity: "transcendent",
     price: null,
     leaderboardOnly: true,
+    hatchMs: 4 * 60 * 60 * 1000,
+    sellGems: 1000,
     petIds: pets.filter((pet) => pet.rarity === "divine").map((pet) => pet.id)
   });
 
