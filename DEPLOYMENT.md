@@ -75,7 +75,15 @@ Install dependencies and run the syntax check with:
 ```sh
 npm install
 npm run check
+npm run check:deploy
 ```
+
+For a manual Vercel deployment, select the project folder that contains
+`index.html`, `farm-catalog.js`, `package.json`, `vercel.json`, and the `api/`
+directory. Do not upload only `index.html` or use a nested folder as the project
+root. `npm run check:deploy` verifies the required files and local scripts
+before deployment. After deployment, `/farm-catalog.js` should return
+JavaScript (HTTP 200), not a Vercel 404 page.
 
 The optional speech-scoring endpoint also needs `GEMINI_API_KEY` in Vercel
 Project Settings → Environment Variables, as before.
