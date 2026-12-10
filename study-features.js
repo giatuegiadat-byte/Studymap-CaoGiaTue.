@@ -12,7 +12,7 @@
     default: "🎓",
     sunrise: "🌅",
     comet: "☄️",
-    lotus: "🪷",
+    lotus: "🌸",
     phoenix: "🔥"
   };
   const PETS = {
@@ -1462,7 +1462,7 @@ let initialized = false;
     const products = [
       ["avatar-sunrise", "🌅", "Avatar Bình minh", 35, "avatar"],
       ["avatar-comet", "☄️", "Avatar Sao chổi", 55, "avatar"],
-      ["avatar-lotus", "🪷", "Avatar Hoa sen", 75, "avatar"],
+      ["avatar-lotus", "🌸", "Avatar Hoa sen", 75, "avatar"],
       ["avatar-phoenix", "🔥", "Avatar Phượng hoàng", 140, "avatar"],
       ["pet-owl", "🦉", "Pet Cú học giả", 600, "pet"],
       ["pet-fox", "🦊", "Pet Cáo tinh anh", 950, "pet"],
@@ -2090,7 +2090,7 @@ let initialized = false;
     if (!incubator) return;
     incubator.replaceChildren();
     const heading = node("div", undefined, "sf-incubator-heading");
-    heading.append(node("span", "🪺"), node("div", undefined, "sf-incubator-title"));
+    heading.append(node("span", "🥚"), node("div", undefined, "sf-incubator-title"));
     heading.querySelector(".sf-incubator-title").append(
       node("strong", "Ổ ấp trong khu vườn"),
       node("small", "Trứng sẽ tiếp tục nở kể cả khi bạn rời khỏi trang.")
