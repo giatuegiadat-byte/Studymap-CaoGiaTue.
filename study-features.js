@@ -184,7 +184,8 @@ let initialized = false;
       "farm-action",
       "weekly-reward-status",
       "claim-weekly-reward",
-      "poll-vote"
+      "poll-vote",
+      "feedback-list"
     ]);
     if (serverManagedActions.has(action)) {
       const headers = { "Content-Type": "application/json" };
@@ -2354,38 +2355,63 @@ let initialized = false;
       return;
     }
 
+    let receivedSnapshot = false;
+    let fallbackTimer;
+    const showItems = (publicItems, warning = "") => {
+      const currentStored = readLocal(LOCAL_FEEDBACK_KEY, []);
+      const currentLocalItems = Array.isArray(currentStored) ? currentStored : [];
+      const merged = [...publicItems, ...currentLocalItems]
+        .filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text))
+        .slice(0, 20);
+      document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
+        renderFeedbackList(feedbackList, merged, warning);
+      });
+    };
+    const loadApiFallback = async (warning) => {
+      if (receivedSnapshot) return;
+      try {
+        const result = await api("feedback-list", {}, true);
+        if (receivedSnapshot) return;
+        const publicItems = Array.isArray(result.feedback) ? result.feedback : [];
+        showItems(publicItems, warning);
+      } catch (error) {
+        console.error("Không tải được góp ý công khai qua API:", error);
+        if (receivedSnapshot) return;
+        const currentStored = readLocal(LOCAL_FEEDBACK_KEY, []);
+        const currentLocalItems = Array.isArray(currentStored) ? currentStored : [];
+        document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
+          renderFeedbackList(feedbackList, currentLocalItems, `Không thể tải góp ý công khai: ${error.message}`);
+        });
+      }
+    };
+
     try {
       const db = window.firebase.firestore();
       feedbackUnsubscribe = db.collection("studyFeedback")
         .orderBy("createdAt", "desc")
         .limit(40)
         .onSnapshot((snapshot) => {
+          receivedSnapshot = true;
+          clearTimeout(fallbackTimer);
           const publicItems = snapshot.docs.map((doc) => ({
             text: doc.data().text,
             displayName: doc.data().displayName || "Học sinh StudyMap",
             createdAt: doc.data().createdAt?.toDate?.().toISOString() || ""
           })).filter((item) => typeof item.text === "string" && isCivilFeedback(item.text));
-          const currentStored = readLocal(LOCAL_FEEDBACK_KEY, []);
-          const currentLocalItems = Array.isArray(currentStored) ? currentStored : [];
-          const merged = [...publicItems, ...currentLocalItems]
-            .filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text))
-            .slice(0, 20);
-          document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
-            renderFeedbackList(feedbackList, merged);
-          });
+          showItems(publicItems);
         }, (error) => {
           console.error("Không thiết lập được lắng nghe góp ý real-time:", error);
+          clearTimeout(fallbackTimer);
           feedbackUnsubscribe?.();
           feedbackUnsubscribe = null;
-          const currentStored = readLocal(LOCAL_FEEDBACK_KEY, []);
-          const currentLocalItems = Array.isArray(currentStored) ? currentStored : [];
-          document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
-            renderFeedbackList(feedbackList, currentLocalItems, `Không thể tải góp ý công khai: ${error.message}`);
-          });
+          void loadApiFallback(`Đang hiển thị dữ liệu máy chủ; realtime chưa kết nối: ${error.message}`);
         });
+      fallbackTimer = setTimeout(() => {
+        void loadApiFallback("Đang hiển thị dữ liệu máy chủ; đang chờ kết nối realtime…");
+      }, 3000);
     } catch (error) {
       console.error("Không đăng ký được lắng nghe góp ý real-time:", error);
-      renderFeedbackList(list, localItems, `Không thể theo dõi góp ý công khai: ${error.message}`);
+      void loadApiFallback(`Đang hiển thị dữ liệu máy chủ; realtime chưa kết nối: ${error.message}`);
     }
   }
 
