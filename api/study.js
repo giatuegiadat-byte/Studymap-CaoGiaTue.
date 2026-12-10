@@ -263,6 +263,38 @@ async function updateLeaderboard(db, uid, profile) {
   ]);
 }
 
+function emptySatisfactionCounts() {
+  return { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+}
+
+async function recoverSatisfactionCounts(db, lessonId) {
+  const votesByUser = new Map();
+  const voterSnapshot = await db.collection("studyPollVoters").get();
+  for (const voter of voterSnapshot.docs) {
+    if (!voter.id.endsWith(`_${lessonId}`)) continue;
+    const data = voter.data();
+    const rating = Number(data.satisfaction);
+    if (Number.isInteger(rating) && rating >= 1 && rating <= 5) {
+      const uid = typeof data.uid === "string" ? data.uid : voter.id.slice(0, -(lessonId.length + 1));
+      votesByUser.set(uid, rating);
+    }
+  }
+
+  const legacyVotes = await db.collection("studyPollVotes").where("lessonId", "==", lessonId).get();
+  for (const vote of legacyVotes.docs) {
+    const data = vote.data();
+    const rating = Number(data.satisfaction);
+    const uid = typeof data.uid === "string" ? data.uid : vote.id.slice(0, -(lessonId.length + 1));
+    if (!votesByUser.has(uid) && Number.isInteger(rating) && rating >= 1 && rating <= 5) {
+      votesByUser.set(uid, rating);
+    }
+  }
+
+  const counts = emptySatisfactionCounts();
+  for (const rating of votesByUser.values()) counts[rating] += 1;
+  return counts;
+}
+
 function defaultProfile(uid, displayName, grade, legacyGems) {
   return {
     displayName: cleanText(displayName, 40) || "Học sinh StudyMap",
@@ -398,11 +430,24 @@ async function handler(req, res) {
 
     if (action === "poll-stats") {
       const lessonId = validDocumentId(req.body.lessonId) ? req.body.lessonId : "general";
-      const snapshot = await db.collection("studyPolls").doc(lessonId).get();
+      const pollRef = db.collection("studyPolls").doc(lessonId);
+      const snapshot = await pollRef.get();
       const data = snapshot.exists ? snapshot.data() : {};
       const votes = Math.max(0, Number(data.votes) || 0);
       const counts = data.counts || {};
-      const satisfactionCounts = data.satisfactionCounts || {};
+      let satisfactionCounts = data.satisfactionCounts;
+      if (!satisfactionCounts && votes > 0) {
+        const recoveredCounts = await recoverSatisfactionCounts(db, lessonId);
+        satisfactionCounts = await db.runTransaction(async (transaction) => {
+          const current = await transaction.get(pollRef);
+          if (!current.exists) return recoveredCounts;
+          const currentData = current.data();
+          if (currentData.satisfactionCounts) return currentData.satisfactionCounts;
+          transaction.set(pollRef, { satisfactionCounts: recoveredCounts }, { merge: true });
+          return recoveredCounts;
+        });
+      }
+      satisfactionCounts = satisfactionCounts || emptySatisfactionCounts();
       return json(res, 200, {
         votes,
         satisfactionTotal: Math.max(0, Number(data.satisfactionTotal) || 0),
