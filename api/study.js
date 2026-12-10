@@ -2,6 +2,7 @@ const { cert, getApps, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const crypto = require("node:crypto");
+const FARM_CATALOG = require("../farm-catalog");
 
 const GRADES = new Set(["6", "7", "8", "9"]);
 const AVATARS = new Set(["default", "sunrise", "comet", "lotus", "phoenix"]);
@@ -28,12 +29,14 @@ const DAILY_REWARD_LIMITS = { answer: { gems: 1, points: 2, max: 30 }, lesson: {
 const DEFAULT_FARM = {
   plots: Array(6).fill(null),
   animals: [],
-  seeds: { common: 0, rare: 0 },
+  seeds: { carrot: 3 },
+  eggs: {},
+  pets: [],
+  equippedPets: [],
   produce: {},
-  coins: 0,
   weather: "sunny",
   weatherAt: 0,
-  version: 2,
+  version: 3,
   starterAnimalGranted: false
 };
 const PROFANITY = new Set([
@@ -43,7 +46,10 @@ const PROFANITY = new Set([
   "fuck", "fucking", "shit", "bitch", "asshole", "bastard"
 ]);
 const BLOCKED_FEEDBACK_PHRASES = ["concho", "dosucvat", "sucvat", "occho", "thangngu", "conngu", "dongu", "ngungoc", "khonnan", "khonkiep", "matday", "ditme", "ditconme", "dmm", "dcm", "dkm"];
-const PLANT_TIMES = { common: 60 * 60 * 1000, rare: 4 * 60 * 60 * 1000 };
+const SEEDS_BY_ID = new Map(FARM_CATALOG.seeds.map((seed) => [seed.id, seed]));
+const PETS_BY_ID = new Map(FARM_CATALOG.pets.map((pet) => [pet.id, pet]));
+const EGGS_BY_ID = new Map(FARM_CATALOG.eggs.map((egg) => [egg.id, egg]));
+const PET_EFFECT_BONUS = { common: 0.01, uncommon: 0.015, rare: 0.02, legendary: 0.03, mythical: 0.04, divine: 0.05 };
 const ANIMAL_TYPES = {
   chicken: { cost: 12, product: "egg", interval: 30 * 60 * 1000, emoji: "🐔" },
   cow: { cost: 35, product: "milk", interval: 2 * 60 * 60 * 1000, emoji: "🐄" },
@@ -207,18 +213,72 @@ function defaultProfile(uid, displayName, grade, legacyGems) {
 
 function farmState(value) {
   if (!value || typeof value !== "object") return structuredClone(DEFAULT_FARM);
+  const legacySeeds = value.seeds && typeof value.seeds === "object" ? value.seeds : {};
+  const seeds = Object.fromEntries(FARM_CATALOG.seeds.map((seed) => [
+    seed.id,
+    Math.max(0, Math.min(99, Math.floor(Number(legacySeeds[seed.id]) || 0)))
+  ]));
+  seeds.carrot = Math.min(99, seeds.carrot + Math.max(0, Math.floor(Number(legacySeeds.common) || 0)));
+  seeds["dragon-fruit"] = Math.min(99, seeds["dragon-fruit"] + Math.max(0, Math.floor(Number(legacySeeds.rare) || 0)));
+  const pets = Array.isArray(value.pets) ? value.pets
+    .filter((pet) => pet && typeof pet.instanceId === "string" && PETS_BY_ID.has(pet.kind))
+    .slice(0, 100) : [];
+  const petIds = new Set(pets.map((pet) => pet.instanceId));
+  const eggs = Object.fromEntries(FARM_CATALOG.eggs.map((egg) => [
+    egg.id,
+    Math.max(0, Math.min(20, Math.floor(Number(value.eggs?.[egg.id]) || 0)))
+  ]));
+  const plots = Array.from({ length: 6 }, (_, index) => {
+    const crop = value.plots?.[index];
+    if (!crop) return null;
+    const seedId = SEEDS_BY_ID.has(crop.seedId) ? crop.seedId
+      : crop.kind === "rare" ? "dragon-fruit" : crop.kind === "common" ? "carrot" : "";
+    return seedId ? { ...crop, seedId } : null;
+  });
+  const produce = Object.fromEntries(FARM_CATALOG.seeds.map((seed) => [
+    seed.id,
+    Math.max(0, Math.min(999, Math.floor(Number(value.produce?.[seed.id]) || 0)))
+  ]));
+  produce.carrot = Math.min(999, produce.carrot + Math.max(0, Math.floor(Number(value.produce?.fruit) || 0)));
+  produce["dragon-fruit"] = Math.min(999, produce["dragon-fruit"] + Math.max(0, Math.floor(Number(value.produce?.["rare-fruit"]) || 0)));
   return {
     ...structuredClone(DEFAULT_FARM),
     ...value,
-    plots: Array.from({ length: 6 }, (_, index) => value.plots?.[index] || null),
+    plots,
     animals: Array.isArray(value.animals) ? value.animals.slice(0, FARM_ANIMAL_LIMIT) : [],
-    seeds: {
-      common: Math.max(0, Math.min(99, Number(value.seeds?.common) || 0)),
-      rare: Math.max(0, Math.min(10, Number(value.seeds?.rare) || 0))
-    },
-    produce: value.produce && typeof value.produce === "object" ? value.produce : {},
-    coins: Math.max(0, Math.floor(Number(value.coins) || 0))
+    seeds,
+    eggs,
+    pets,
+    equippedPets: Array.isArray(value.equippedPets)
+      ? [...new Set(value.equippedPets.filter((id) => petIds.has(id)))].slice(0, 3) : [],
+    produce,
+    version: 3
   };
+}
+
+function equippedPetEffects(state) {
+  const effects = { growth: 0, value: 0, yield: 0 };
+  const petsByInstance = new Map(state.pets.map((pet) => [pet.instanceId, pet]));
+  state.equippedPets.forEach((instanceId) => {
+    const pet = petsByInstance.get(instanceId);
+    const config = pet && PETS_BY_ID.get(pet.kind);
+    if (config && Object.hasOwn(effects, config.effect)) {
+      effects[config.effect] = Math.min(0.3, effects[config.effect] + (PET_EFFECT_BONUS[config.rarity] || 0));
+    }
+  });
+  return effects;
+}
+
+function currentGemBalance(value) {
+  return Math.max(0, Math.min(1_000_000_000, Math.floor(Number(value) || 0)));
+}
+
+function refreshFarmWeather(state, now) {
+  if (state.weatherAt && now - state.weatherAt < 30 * 60 * 1000) return false;
+  const weather = ["sunny", "rain", "breeze", "fog", "dusk"].filter((item) => item !== state.weather);
+  state.weather = weather[Math.floor(Math.random() * weather.length)];
+  state.weatherAt = now;
+  return true;
 }
 
 async function handler(req, res) {
@@ -354,8 +414,8 @@ async function handler(req, res) {
         let seedGranted = false;
         if (kind === "lesson") {
           updatedFarm = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
-          seedGranted = updatedFarm.seeds.common < 99;
-          if (seedGranted) updatedFarm.seeds.common += 1;
+          seedGranted = updatedFarm.seeds.carrot < 99;
+          if (seedGranted) updatedFarm.seeds.carrot += 1;
         }
         transaction.set(profileRef, updated, { merge: true });
         if (updatedFarm) transaction.set(farmRef, updatedFarm, { merge: true });
@@ -511,6 +571,8 @@ async function handler(req, res) {
           petAvailable: !topPetOwned.exists
             && petCapacityAvailable
             && (Number(topPetSeason.data()?.claimed) || 0) < topPetReward.maximum,
+          premiumEggAvailable: rank === 1 && !claimSnapshot.exists,
+          premiumEggAwarded: Boolean(claimedReward.premiumEggAwarded),
           points: ranked.docs[rank - 1]?.data()?.points || 0
         });
       }
@@ -524,10 +586,17 @@ async function handler(req, res) {
         ]);
         if (existingClaim.exists) return { error: "Phần thưởng tuần này đã được nhận rồi." };
         const state = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
-        const seedType = rank === 1 ? "rare" : "common";
-        const seedLimit = seedType === "rare" ? 10 : 99;
+        if (rank === 1 && Number(state.eggs["transcendent-egg"]) >= 20) {
+          return { error: "Kho trứng đã đầy. Hãy ấp một quả trước khi nhận thưởng Top 1 nhé." };
+        }
+        const seedType = rank === 1 ? "dragon-fruit" : "carrot";
+        const seedLimit = seedType === "dragon-fruit" ? 10 : 99;
         if (state.seeds[seedType] >= seedLimit) return { error: "Túi hạt giống tương ứng đã đầy. Hãy gieo bớt rồi nhận quà nhé." };
         state.seeds[seedType] += 1;
+        const premiumEggAwarded = rank === 1;
+        if (premiumEggAwarded) {
+          state.eggs["transcendent-egg"] = Math.min(20, (Number(state.eggs["transcendent-egg"]) || 0) + 1);
+        }
         let updatedProfile = currentProfile.exists ? currentProfile.data() : profile;
         let rainbowUnlocked = false;
         const petCount = (updatedProfile.owned || []).filter((value) => COLLECTIBLE_PETS.has(value)).length;
@@ -573,11 +642,12 @@ async function handler(req, res) {
           rank,
           award: seedType,
           petAwarded: petGranted,
+          premiumEggAwarded,
           week: requestedWeek,
           points: ranked.docs[rank - 1].data().points,
           createdAt: FieldValue.serverTimestamp()
         });
-        return { farm: state, profile: updatedProfile, rainbowUnlocked, petGranted };
+        return { farm: state, profile: updatedProfile, rainbowUnlocked, petGranted, premiumEggAwarded };
       });
       if (awardResult.error) return json(res, 409, { error: awardResult.error });
       if (awardResult.rainbowUnlocked || awardResult.petGranted) await updateLeaderboard(db, uid, awardResult.profile);
@@ -587,6 +657,7 @@ async function handler(req, res) {
         rank,
         award,
         petGranted: awardResult.petGranted,
+        premiumEggAwarded: awardResult.premiumEggAwarded,
         rainbowUnlocked: awardResult.rainbowUnlocked
       });
     }
@@ -639,12 +710,9 @@ async function handler(req, res) {
       const farmSnapshot = await farmRef.get();
       const state = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
       const now = Date.now();
-      if (!state.weatherAt || now - state.weatherAt > 3 * 60 * 60 * 1000) {
-        const weather = ["sunny", "rain", "breeze", "fog", "dusk"];
-        state.weather = weather[Math.floor(Math.random() * weather.length)];
-        state.weatherAt = now;
-      }
-      let changed = !farmSnapshot.exists || state.weatherAt !== (farmSnapshot.data()?.weatherAt || 0);
+      let changed = refreshFarmWeather(state, now)
+        || !farmSnapshot.exists
+        || state.weatherAt !== (farmSnapshot.data()?.weatherAt || 0);
       if (!state.starterAnimalGranted) {
         if (!state.animals.length) {
           state.animals.push({
@@ -661,13 +729,14 @@ async function handler(req, res) {
       }
       state.plots.forEach((crop, index) => {
         if (!crop) return;
-        const seedBag = crop.kind === "rare" ? state.seeds.rare : state.seeds.common;
-        const seedCap = crop.kind === "rare" ? 10 : 99;
+        const seedId = crop.seedId || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
+        const seedBag = Number(state.seeds[seedId]) || 0;
+        const seedCap = 99;
         if (seedBag >= seedCap) return;
         if (now - Number(crop.plantedAt) >= 24 * 60 * 60 * 1000
           && now - Number(crop.lastSeedAt || crop.plantedAt) >= 7 * 24 * 60 * 60 * 1000) {
-          state.seeds[crop.kind === "rare" ? "rare" : "common"] += 1;
-          state.plots[index] = { ...crop, lastSeedAt: now };
+          state.seeds[seedId] = seedBag + 1;
+          state.plots[index] = { ...crop, seedId, lastSeedAt: now };
           changed = true;
         }
       });
@@ -712,15 +781,49 @@ async function handler(req, res) {
         const snapshot = await transaction.get(farmRef);
         const state = farmState(snapshot.exists ? snapshot.data() : null);
         const now = Date.now();
-        if (operation === "plant") {
-          const slot = Math.floor(Number(req.body.slot));
-          const kind = req.body.kind === "rare" ? "rare" : "common";
-          if (!Number.isInteger(Number(req.body.slot)) || slot < 0 || slot >= 6 || state.plots[slot]) {
-            return { error: "Ô đất này chưa sẵn sàng để trồng." };
+        refreshFarmWeather(state, now);
+        let updatedGems = null;
+        if (operation === "buy-seed") {
+          const seed = SEEDS_BY_ID.get(String(req.body.seedId || ""));
+          if (!seed) return { error: "Hạt giống không hợp lệ." };
+          if ((Number(state.seeds[seed.id]) || 0) >= 99) return { error: "Túi hạt giống này đã đầy." };
+          const profileRef = db.collection("studyProfiles").doc(uid);
+          const profileSnapshot = await transaction.get(profileRef);
+          const gems = currentGemBalance(profileSnapshot.data()?.gems);
+          if (gems < seed.price) return { error: `Cần ${seed.price} 💎 để mua hạt ${seed.name}.` };
+          updatedGems = gems - seed.price;
+          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
+          state.seeds[seed.id] = Math.min(99, (Number(state.seeds[seed.id]) || 0) + 1);
+        } else if (operation === "buy-egg") {
+          const egg = EGGS_BY_ID.get(String(req.body.eggId || ""));
+          if (!egg || egg.leaderboardOnly || !Number.isFinite(egg.price)) {
+            return { error: "Trứng Siêu Cấp chỉ dành cho Top 1 bảng xếp hạng tuần." };
           }
-          if (state.seeds[kind] <= 0) return { error: "Bạn chưa có hạt giống phù hợp." };
-          state.seeds[kind] -= 1;
-          state.plots[slot] = { kind, plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
+          if ((Number(state.eggs[egg.id]) || 0) >= 20) return { error: "Kho trứng đã đầy." };
+          const profileRef = db.collection("studyProfiles").doc(uid);
+          const profileSnapshot = await transaction.get(profileRef);
+          const gems = currentGemBalance(profileSnapshot.data()?.gems);
+          if (gems < egg.price) return { error: `Cần ${egg.price} 💎 để mua trứng ${egg.name}.` };
+          updatedGems = gems - egg.price;
+          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
+          state.eggs[egg.id] = Math.min(20, (Number(state.eggs[egg.id]) || 0) + 1);
+        } else if (operation === "hatch-egg") {
+          const egg = EGGS_BY_ID.get(String(req.body.eggId || ""));
+          if (!egg || (Number(state.eggs[egg.id]) || 0) <= 0) return { error: "Bạn chưa có trứng phù hợp." };
+          const petId = egg.petIds[Math.floor(Math.random() * egg.petIds.length)];
+          if (!PETS_BY_ID.has(petId)) return { error: "Không thể ấp trứng lúc này." };
+          state.eggs[egg.id] -= 1;
+          state.pets.push({ instanceId: crypto.randomUUID(), kind: petId, age: 1, happiness: 100 });
+        } else if (operation === "plant") {
+          const slot = Math.floor(Number(req.body.slot));
+          const seedId = String(req.body.seedId || (req.body.kind === "rare" ? "dragon-fruit" : "carrot"));
+          const seed = SEEDS_BY_ID.get(seedId);
+          if (!seed || !Number.isInteger(Number(req.body.slot)) || slot < 0 || slot >= 6 || state.plots[slot]) {
+            return { error: "Ô đất hoặc hạt giống chưa sẵn sàng để trồng." };
+          }
+          if ((Number(state.seeds[seedId]) || 0) <= 0) return { error: "Bạn chưa có hạt giống phù hợp." };
+          state.seeds[seedId] -= 1;
+          state.plots[slot] = { seedId, kind: seed.rarity === "common" ? "common" : "rare", plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
         } else if (operation === "water") {
           const slot = Math.floor(Number(req.body.slot));
           if (!Number.isInteger(Number(req.body.slot)) || slot < 0 || slot >= 6 || !state.plots[slot]) {
@@ -734,20 +837,24 @@ async function handler(req, res) {
           }
           const crop = state.plots[slot];
           if (!crop) return { error: "Ô đất này chưa có cây." };
-          const growTime = PLANT_TIMES[crop.kind] || PLANT_TIMES.common;
+          const seed = SEEDS_BY_ID.get(crop.seedId);
+          const growTime = seed?.growMs || (crop.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000);
           if (now - crop.plantedAt < growTime) return { error: "Cây vẫn đang lớn, mình chờ thêm một chút nhé." };
           if (!crop.wateredAt && state.weather !== "rain") return { error: "Cây cần được tưới trước khi thu hoạch." };
-          const produce = crop.kind === "rare" ? "rare-fruit" : "fruit";
-          state.produce[produce] = Math.min(99, (Number(state.produce[produce]) || 0) + 1);
-          state.coins = Math.min(9999, state.coins + (crop.kind === "rare" ? 12 : 4));
+          const produceId = seed?.id || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
+          state.produce[produceId] = Math.min(999, (Number(state.produce[produceId]) || 0) + 1);
           state.plots[slot] = null;
         } else if (operation === "buy-animal") {
           const kind = String(req.body.kind || "");
           const animal = ANIMAL_TYPES[kind];
           if (!animal) return { error: "Vật nuôi không hợp lệ." };
           if (state.animals.length >= FARM_ANIMAL_LIMIT) return { error: `Chuồng đã đủ ${FARM_ANIMAL_LIMIT} vật nuôi.` };
-          if (state.coins < animal.cost) return { error: `Cần ${animal.cost} xu nông trại để nhận nuôi.` };
-          state.coins -= animal.cost;
+          const profileRef = db.collection("studyProfiles").doc(uid);
+          const profileSnapshot = await transaction.get(profileRef);
+          const gems = currentGemBalance(profileSnapshot.data()?.gems);
+          if (gems < animal.cost) return { error: `Cần ${animal.cost} 💎 để nhận nuôi ${kind}.` };
+          updatedGems = gems - animal.cost;
+          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
           state.animals.push({ id: crypto.randomUUID(), kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now });
         } else if (operation === "collect") {
           const animal = state.animals.find((item) => item.id === req.body.animalId);
@@ -757,7 +864,6 @@ async function handler(req, res) {
             return { error: "Nông sản chưa sẵn sàng, vật nuôi cần thêm thời gian." };
           }
           state.produce[config.product] = Math.min(99, (Number(state.produce[config.product]) || 0) + 1);
-          state.coins = Math.min(9999, state.coins + 3);
           state.animals = state.animals.map((item) => item.id === animal.id ? { ...item, lastCollectedAt: now } : item);
         } else if (operation === "care") {
           const animal = state.animals.find((item) => item.id === req.body.animalId);
@@ -788,10 +894,10 @@ async function handler(req, res) {
           return { error: "Thao tác nông trại không hợp lệ." };
         }
         transaction.set(farmRef, state);
-        return { farm: state };
+        return { farm: state, gems: updatedGems };
       });
       if (result.error) return json(res, 409, { error: result.error });
-      return json(res, 200, { farm: result.farm });
+      return json(res, 200, { farm: result.farm, ...(result.gems === null ? {} : { gems: result.gems }) });
     }
 
     return json(res, 400, { error: "Thao tác StudyMap không hợp lệ." });

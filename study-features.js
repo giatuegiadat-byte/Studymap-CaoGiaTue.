@@ -27,6 +27,7 @@
     rabbit: { name: "Thỏ vườn", icon: "🐇", interval: 45 * 60 * 1000 }
   };
   const CROP_ICONS = { common: "🌱", rare: "🌟" };
+  const FARM_CATALOG = window.StudyMapFarmCatalog || { seeds: [], pets: [], eggs: [] };
   const WEATHER = {
     sunny: ["☀️", "Nắng ấm"],
     rain: ["🌧️", "Mưa nhẹ"],
@@ -34,6 +35,26 @@
     fog: ["🌫️", "Sương sớm"],
     dusk: ["🌆", "Chiều tà"]
   };
+  function refreshFarmWeather(state, now) {
+    if (state.weatherAt && now - state.weatherAt < FARM_WEATHER_INTERVAL_MS) return false;
+    const available = Object.keys(WEATHER).filter((kind) => kind !== state.weather);
+    state.weather = available[Math.floor(Math.random() * available.length)];
+    state.weatherAt = now;
+    return true;
+  }
+
+  function updateEggActions() {
+    const eggId = document.getElementById("sf-egg-kind")?.value;
+    const egg = FARM_CATALOG.eggs.find((item) => item.id === eggId);
+    const buyButton = document.getElementById("sf-buy-egg");
+    const hatchButton = document.getElementById("sf-hatch-egg");
+    if (buyButton) {
+      buyButton.disabled = Boolean(egg?.leaderboardOnly);
+      buyButton.title = egg?.leaderboardOnly ? "Chỉ Top 1 bảng xếp hạng tuần mới nhận được trứng này." : "";
+      buyButton.textContent = egg?.leaderboardOnly ? "Quà Top 1" : "Mua trứng · 💎";
+    }
+    if (hatchButton) hatchButton.disabled = !egg || (Number(farm?.eggs?.[egg.id]) || 0) <= 0;
+  }
   const FEEDBACK_BLOCKLIST = new Set([
     "dit", "địt", "djt", "dm", "đm", "dmm", "đmm", "dcm", "đcm", "dkm", "đkm", "đéo", "deo",
     "vcl", "vkl", "clgt", "cac", "cặc", "lon", "lồn", "buoi", "buồi", "đĩ",
@@ -46,6 +67,7 @@
   const LOCAL_FEEDBACK_KEY = "studymap-feedback-local-v1";
   const LOCAL_POLLS_KEY = "studymap-polls-local-v1";
   const POLL_REFRESH_INTERVAL_MS = 5_000;
+  const FARM_WEATHER_INTERVAL_MS = 30 * 60 * 1000;
   const pollStatsWarnings = new Set();
   let app = null;
   let user = null;
@@ -55,6 +77,7 @@
   let leaderboardRequestSequence = 0;
   let farmRequestSequence = 0;
   let farmGrowthTimer = null;
+  let farmWeatherTimer = null;
   let userGeneration = 0;
 let leaderboardRank = null;
 let leaderboardScope = "";
@@ -159,6 +182,8 @@ let initialized = false;
       "game-purchase",
       "farm-read",
       "farm-action",
+      "weekly-reward-status",
+      "claim-weekly-reward",
       "feedback-submit",
       "poll-vote"
     ]);
@@ -490,26 +515,36 @@ let initialized = false;
     const DEFAULT_FARM = {
       plots: Array(6).fill(null),
       animals: [],
-      seeds: { common: 0, rare: 0 },
-      produce: {},
-      coins: 0,
+      seeds: { carrot: 3 },
+      eggs: {}, pets: [], equippedPets: [], produce: {},
       weather: "sunny",
       weatherAt: Date.now(),
-      version: 2,
+      version: 3,
       starterAnimalGranted: false
     };
     if (!value || typeof value !== "object") return { ...DEFAULT_FARM };
     return {
       ...DEFAULT_FARM,
       ...value,
-      plots: Array.from({ length: 6 }, (_, index) => value.plots?.[index] || null),
+      plots: Array.from({ length: 6 }, (_, index) => {
+        const crop = value.plots?.[index];
+        return crop ? {
+          ...crop,
+          seedId: crop.seedId || (crop.kind === "rare" ? "dragon-fruit" : "carrot")
+        } : null;
+      }),
       animals: Array.isArray(value.animals) ? value.animals.slice(0, 10) : [],
       seeds: {
-        common: Math.max(0, Math.min(99, Number(value.seeds?.common) || 0)),
-        rare: Math.max(0, Math.min(10, Number(value.seeds?.rare) || 0))
+        ...DEFAULT_FARM.seeds,
+        ...(value.seeds && typeof value.seeds === "object" ? value.seeds : {}),
+        carrot: Math.min(99, (Number(value.seeds?.carrot) || 0) + (Number(value.seeds?.common) || 0)),
+        "dragon-fruit": Math.min(99, (Number(value.seeds?.["dragon-fruit"]) || 0) + (Number(value.seeds?.rare) || 0))
       },
+      eggs: value.eggs && typeof value.eggs === "object" ? value.eggs : {},
+      pets: Array.isArray(value.pets) ? value.pets : [],
+      equippedPets: Array.isArray(value.equippedPets) ? value.equippedPets : [],
       produce: value.produce && typeof value.produce === "object" ? value.produce : {},
-      coins: Math.max(0, Math.floor(Number(value.coins) || 0))
+      version: 3
     };
   }
 
@@ -526,14 +561,16 @@ let initialized = false;
     const snap = await farmRef.get();
     let state = farmState(snap.exists ? snap.data() : null);
     const now = Date.now();
+    refreshFarmWeather(state, now);
 
     if (operation === "plant") {
       const slot = Number(extra.slot);
-      const kind = extra.kind === "rare" ? "rare" : "common";
-      if (!Number.isInteger(slot) || slot < 0 || slot >= 6 || state.plots[slot]) throw new Error("Ô đất này chưa sẵn sàng.");
-      if (state.seeds[kind] <= 0) throw new Error("Bạn chưa có hạt giống phù hợp.");
-      state.seeds[kind] -= 1;
-      state.plots[slot] = { kind, plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
+      const seedId = extra.seedId || (extra.kind === "rare" ? "dragon-fruit" : "carrot");
+      const seed = FARM_CATALOG.seeds.find((item) => item.id === seedId);
+      if (!seed || !Number.isInteger(slot) || slot < 0 || slot >= 6 || state.plots[slot]) throw new Error("Ô đất hoặc hạt giống chưa sẵn sàng.");
+      if ((Number(state.seeds[seedId]) || 0) <= 0) throw new Error("Bạn chưa có hạt giống phù hợp.");
+      state.seeds[seedId] -= 1;
+      state.plots[slot] = { seedId, kind: seed.rarity === "common" ? "common" : "rare", plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
     } else if (operation === "water") {
       const slot = Number(extra.slot);
       if (!Number.isInteger(slot) || slot < 0 || slot >= 6) throw new Error("Ô đất này không hợp lệ.");
@@ -544,18 +581,21 @@ let initialized = false;
       const slot = Number(extra.slot);
       if (!Number.isInteger(slot) || slot < 0 || slot >= 6) throw new Error("Ô đất này không hợp lệ.");
       const crop = state.plots[slot];
-      const growTime = crop?.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000;
+      const seed = FARM_CATALOG.seeds.find((item) => item.id === crop?.seedId);
+      const growTime = seed?.growMs || (crop?.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000);
       if (!crop || now - crop.plantedAt < growTime) throw new Error("Cây vẫn đang lớn.");
       if (!crop.wateredAt && state.weather !== "rain") throw new Error("Cây cần được tưới trước khi thu hoạch.");
-      const produce = crop.kind === "rare" ? "rare-fruit" : "fruit";
-      state.produce[produce] = Math.min(99, (state.produce[produce] || 0) + 1);
-      state.coins = Math.min(9999, state.coins + (crop.kind === "rare" ? 12 : 4));
+      const produce = seed?.id || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
+      state.produce[produce] = Math.min(999, (Number(state.produce[produce]) || 0) + 1);
       state.plots[slot] = null;
     } else if (operation === "buy-animal") {
       const costs = { chicken: 12, cow: 35, sheep: 28, bee: 24, rabbit: 20 };
       if (state.animals.length >= 10) throw new Error("Chuồng đã đủ 10 vật nuôi.");
-      if (state.coins < costs[extra.kind]) throw new Error("Chưa đủ xu nông trại.");
-      state.coins -= costs[extra.kind];
+      const localProfileData = profile || localProfile();
+      if ((Number(localProfileData.gems) || 0) < costs[extra.kind]) throw new Error("Chưa đủ kim cương.");
+      localProfileData.gems -= costs[extra.kind];
+      profile = localProfileData;
+      writeLocal(LOCAL_PROFILE_KEY, localProfileData);
       state.animals.push({ id: `${now}-${Math.random()}`, kind: extra.kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now, happiness: 0 });
     } else if (operation === "collect") {
       const animal = state.animals.find((item) => item.id === extra.animalId);
@@ -564,7 +604,6 @@ let initialized = false;
       if (!animal || !config || now - last < config.interval) throw new Error("Nông sản chưa sẵn sàng.");
       const product = { chicken: "egg", cow: "milk", sheep: "wool", bee: "honey", rabbit: "carrot" }[animal.kind];
       state.produce[product] = Math.min(99, (state.produce[product] || 0) + 1);
-      state.coins = Math.min(9999, state.coins + 3);
       animal.lastCollectedAt = now;
     } else if (operation === "care") {
       const animal = state.animals.find((item) => item.id === extra.animalId);
@@ -588,7 +627,6 @@ let initialized = false;
       throw new Error("Thao tác nông trại không hợp lệ.");
     }
 
-    state.weatherAt = now;
     await farmRef.set(state, { merge: true });
     return state;
   }
@@ -673,19 +711,27 @@ let initialized = false;
             <span class="sf-pasture-flower sf-flower-two" aria-hidden="true">🌷</span>
             <span class="sf-weather-layer" aria-hidden="true"></span>
             <div class="sf-roaming-animals" id="sf-roaming-animals"></div>
-            <span class="sf-roaming-companion" id="sf-roaming-companion" aria-label="Pet đồng hành dạo chơi"></span>
+            <span class="sf-roaming-companion" id="sf-roaming-companion" aria-label="Pet đồng hành dạo chơi" hidden>
+              <span class="sf-companion-shadow" aria-hidden="true"></span>
+              <span class="sf-companion-body" aria-hidden="true"><span id="sf-roaming-companion-icon"></span></span>
+              <span class="sf-companion-sparkle" aria-hidden="true">✦</span>
+            </span>
           </div>
           <p class="sf-pasture-empty" id="sf-pasture-empty">Đồng cỏ đang chờ những người bạn đầu tiên của bạn.</p>
         </div>
-        <p class="sf-farm-note">🌱 Hạt thường nhận khi hoàn thành bài học; hạt hiếm dành cho phần thưởng Top 1. Tưới nước là thao tác miễn phí.</p>
+        <p class="sf-farm-note">🌱 Cây hiếm có thời gian lớn lâu hơn. Hạt và trứng được mua bằng kim cương; tưới nước miễn phí.</p>
         <div class="sf-farm-toolbar">
-          <label>Hạt giống<select id="sf-seed-kind"><option value="common">🌱 Hạt thường</option><option value="rare">✨ Hạt xịn / hiếm</option></select></label>
+          <label>Cửa hàng hạt giống<select id="sf-seed-kind"></select></label>
+          <button class="nut-chinh" id="sf-buy-seed" type="button">Mua hạt · 💎</button>
+          <label>Trứng pet<select id="sf-egg-kind"></select></label>
+          <button class="nut-chinh" id="sf-buy-egg" type="button">Mua trứng · 💎</button>
+          <button class="nut-phu" id="sf-hatch-egg" type="button">Ấp trứng</button>
           <button class="nut-phu" id="sf-refresh-farm" type="button">↻ Làm mới</button>
         </div>
         <div class="sf-barn">
         <div class="sf-garden-title"><span>🐓</span><div><strong>Góc vật nuôi</strong><small>Chuồng nhỏ ấm áp · tối đa 10 bạn</small></div></div>
           <div class="sf-animals" id="sf-animals"></div>
-          <div class="sf-animal-toolbar"><label>Chọn bạn mới<select id="sf-animal-kind"><option value="chicken">🐔 Gà · 12 xu</option><option value="cow">🐄 Bò · 35 xu</option><option value="sheep">🐑 Cừu · 28 xu</option><option value="bee">🐝 Ong · 24 xu</option><option value="rabbit">🐇 Thỏ · 20 xu</option></select></label><button class="nut-chinh" id="sf-buy-animal" type="button">Nhận nuôi</button></div>
+          <div class="sf-animal-toolbar"><label>Chọn bạn mới<select id="sf-animal-kind"><option value="chicken">🐔 Gà · 12 💎</option><option value="cow">🐄 Bò · 35 💎</option><option value="sheep">🐑 Cừu · 28 💎</option><option value="bee">🐝 Ong · 24 💎</option><option value="rabbit">🐇 Thỏ · 20 💎</option></select></label><button class="nut-chinh" id="sf-buy-animal" type="button">Nhận nuôi</button></div>
         </div>
         <div class="sf-companion-banner"><span id="sf-companion-icon">🐾</span><span id="sf-farm-companion"></span></div>
       </div>`;
@@ -707,6 +753,17 @@ let initialized = false;
       document.getElementById(id).addEventListener("change", renderProfilePreview);
     });
     document.getElementById("sf-refresh-farm").addEventListener("click", loadFarm);
+    document.getElementById("sf-buy-seed")?.addEventListener("click", () => farmAction("buy-seed", {
+      seedId: document.getElementById("sf-seed-kind").value,
+      quantity: 1
+    }));
+    document.getElementById("sf-buy-egg")?.addEventListener("click", () => farmAction("buy-egg", {
+      eggId: document.getElementById("sf-egg-kind").value
+    }));
+    document.getElementById("sf-hatch-egg")?.addEventListener("click", () => farmAction("hatch-egg", {
+      eggId: document.getElementById("sf-egg-kind").value
+    }));
+    document.getElementById("sf-egg-kind")?.addEventListener("change", updateEggActions);
     document.getElementById("sf-buy-animal").addEventListener("click", () => farmAction("buy-animal", {
       kind: document.getElementById("sf-animal-kind").value
     }));
@@ -723,6 +780,23 @@ let initialized = false;
   function createSelectOptions() {
     const avatar = document.getElementById("sf-avatar-choice");
     const pet = document.getElementById("sf-pet-choice");
+    const seedKind = document.getElementById("sf-seed-kind");
+    const eggKind = document.getElementById("sf-egg-kind");
+    if (seedKind) {
+      seedKind.replaceChildren(...FARM_CATALOG.seeds.map((seed) => {
+        const option = node("option", `${seed.icon} ${seed.name} · ${seed.price} 💎`);
+        option.value = seed.id;
+        return option;
+      }));
+    }
+    if (eggKind) {
+      eggKind.replaceChildren(...FARM_CATALOG.eggs.map((egg) => {
+        const label = egg.leaderboardOnly ? `${egg.icon} ${egg.name} · Chỉ Top 1` : `${egg.icon} ${egg.name} · ${egg.price} 💎`;
+        const option = node("option", label);
+        option.value = egg.id;
+        return option;
+      }));
+    }
     Object.entries(AVATARS).forEach(([key, icon]) => {
       const option = node("option", `${icon} ${key === "default" ? "Mặc định" : key}`);
       option.value = key;
@@ -1033,8 +1107,8 @@ let initialized = false;
       if (kind === "lesson") {
         const state = readLocal(LOCAL_FARM_KEY, defaultFarm());
         state.seeds = { ...defaultFarm().seeds, ...(state.seeds || {}) };
-        const seedGranted = Number(state.seeds.common) < 99;
-        if (seedGranted) state.seeds.common = Math.max(0, Math.floor(Number(state.seeds.common) || 0)) + 1;
+        const seedGranted = Number(state.seeds.carrot) < 99;
+        if (seedGranted) state.seeds.carrot = Math.max(0, Math.floor(Number(state.seeds.carrot) || 0)) + 1;
         writeLocal(LOCAL_FARM_KEY, state);
         farm = state;
         renderFarm();
@@ -1217,7 +1291,7 @@ let initialized = false;
     const content = node("div", undefined, "sf-weekly-reward-copy");
     content.append(
       node("strong", "🎁 Quà đua hạng tuần"),
-      node("span", "Top 1 mỗi khối nhận hạt hiếm và Pet Long Vân 🐉✨ giới hạn 30 suất/mùa; Top 2–3 nhận hạt thường. Giữ Top 1 ba tuần liên tiếp để mở khung cầu vồng.")
+      node("span", "Top 1 mỗi khối nhận Trứng Siêu Cấp độc quyền cùng hạt hiếm và cơ hội nhận Pet Long Vân; Top 2–3 nhận hạt thường. Trứng Siêu Cấp không bán bằng kim cương.")
     );
     panel.append(content);
     if (!user) {
@@ -1229,14 +1303,23 @@ let initialized = false;
     button.disabled = true;
     panel.append(button);
     try {
-      // Thưởng tuần hiện dựa trên vị trí bảng xếp hạng (cập nhật tự động qua phần thưởng bài học)
-      button.textContent = "Xem bảng xếp hạng tuần";
-      button.disabled = false;
-      button.addEventListener("click", () => {
+      const status = await api("weekly-reward-status");
+      if (status.claimed) {
+        button.textContent = status.premiumEggAwarded ? "Đã nhận trứng Top 1" : "Đã nhận quà tuần";
+        button.disabled = true;
+      } else if (status.rank && status.rank <= 3) {
+        button.textContent = status.rank === 1 ? "Nhận quà Top 1 + trứng siêu cấp" : `Nhận quà Top ${status.rank}`;
+        button.disabled = false;
+        button.addEventListener("click", claimWeeklyReward, { once: true });
+      } else {
+        button.textContent = "Xem bảng xếp hạng tuần";
+        button.disabled = false;
+        button.addEventListener("click", () => {
         const scopeSelect = document.getElementById("sf-board-scope");
         if (scopeSelect) scopeSelect.disabled = false;
         loadLeaderboard();
-      }, { once: true });
+        }, { once: true });
+      }
     } catch (error) {
       console.error("Không tải được trạng thái quà tuần:", error);
       button.textContent = "Chưa tải được quà tuần";
@@ -1252,13 +1335,17 @@ let initialized = false;
     button.disabled = true;
     button.textContent = "Đang nhận quà...";
     try {
-      // Thưởng tuần được cộng tự động qua phần thưởng bài học (xem bảng xếp hạng để theo dõi vị trí)
-      await claimReward("lesson", `weekly-${weekKey()}`);
+      const result = await api("claim-weekly-reward");
+      farm = result.farm;
+      await loadFarm();
       renderProfile();
       renderStats();
       renderShop();
       await loadLeaderboard();
-      showNotice("Bạn đã nhận phần thưởng bài học. Xem bảng xếp hạng tuần để theo dõi vị trí thi đua.");
+      showNotice(result.premiumEggAwarded
+        ? "Chúc mừng Top 1! Bạn nhận được Trứng Siêu Cấp độc quyền và hạt hiếm."
+        : "Bạn đã nhận quà xếp hạng tuần.");
+      await loadWeeklyRewardStatus();
     } catch (error) {
       console.error("Không nhận được quà tuần:", error);
       button.disabled = false;
@@ -1399,8 +1486,8 @@ let initialized = false;
   function defaultFarm() {
     return {
       plots: Array(6).fill(null), animals: [],
-      seeds: { common: 0, rare: 0 }, produce: {}, coins: 0,
-      weather: "sunny", weatherAt: Date.now(), version: 2, starterAnimalGranted: false
+      seeds: { carrot: 3 }, eggs: {}, pets: [], equippedPets: [], produce: {},
+      weather: "sunny", weatherAt: Date.now(), version: 3, starterAnimalGranted: false
     };
   }
 
@@ -1425,6 +1512,17 @@ let initialized = false;
     }
   }
 
+  function scheduleFarmWeatherRefresh() {
+    if (farmWeatherTimer !== null) window.clearTimeout(farmWeatherTimer);
+    if (!farm) return;
+    const changeAt = Number(farm.weatherAt) + FARM_WEATHER_INTERVAL_MS;
+    const delay = Math.max(1000, changeAt - Date.now() + 100);
+    farmWeatherTimer = window.setTimeout(() => {
+      farmWeatherTimer = null;
+      if (document.body.classList.contains("sf-farm-screen-active")) void loadFarm();
+    }, delay);
+  }
+
   async function farmAction(operation, extra = {}) {
     const generation = userGeneration;
     try {
@@ -1433,6 +1531,9 @@ let initialized = false;
           const result = await api("farm-action", { operation, ...extra });
           if (generation !== userGeneration) return;
           farm = result.farm;
+          if (Number.isFinite(Number(result.gems))) {
+            profile = { ...(profile || localProfile()), gems: Math.max(0, Number(result.gems)) };
+          }
         } catch (error) {
           if (generation !== userGeneration) return;
           if (!isBackendUnavailable(error) && ![401, 403].includes(error.status)) throw error;
@@ -1444,6 +1545,7 @@ let initialized = false;
       }
       if (generation !== userGeneration) return;
       renderFarm();
+      if (["buy-seed", "buy-egg", "buy-animal"].includes(operation)) renderShop();
       animateFarmAction();
     } catch (error) {
       if (generation !== userGeneration) return;
@@ -1456,7 +1558,7 @@ let initialized = false;
 
   function advanceLocalFarm(state) {
     const now = Date.now();
-    let changed = false;
+    let changed = refreshFarmWeather(state, now);
     if (!state.starterAnimalGranted) {
       if (!state.animals.length) {
         state.animals.push({
@@ -1471,20 +1573,15 @@ let initialized = false;
       state.starterAnimalGranted = true;
       changed = true;
     }
-    if (!state.weatherAt || now - state.weatherAt > 3 * 60 * 60 * 1000) {
-      state.weather = Object.keys(WEATHER)[Math.floor(Math.random() * Object.keys(WEATHER).length)];
-      state.weatherAt = now;
-      changed = true;
-    }
     state.plots.forEach((crop, index) => {
       if (!crop) return;
-      const kind = crop.kind === "rare" ? "rare" : "common";
-      const max = kind === "rare" ? 10 : 99;
-      if (state.seeds[kind] >= max
+      const seedId = crop.seedId || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
+      const seedCount = Number(state.seeds[seedId]) || 0;
+      if (seedCount >= 99
         || now - Number(crop.plantedAt) < 24 * 60 * 60 * 1000
         || now - Number(crop.lastSeedAt || crop.plantedAt) < 7 * 24 * 60 * 60 * 1000) return;
-      state.seeds[kind] += 1;
-      state.plots[index] = { ...crop, lastSeedAt: now };
+      state.seeds[seedId] = seedCount + 1;
+      state.plots[index] = { ...crop, seedId, lastSeedAt: now };
       changed = true;
     });
     if (state.animals.length < 10) {
@@ -1515,14 +1612,50 @@ let initialized = false;
 
   function localFarmAction(operation, extra) {
     const state = farm || defaultFarm();
+    state.seeds = { carrot: 3, ...(state.seeds || {}) };
+    state.eggs = { ...(state.eggs || {}) };
+    state.pets = Array.isArray(state.pets) ? state.pets : [];
+    state.equippedPets = Array.isArray(state.equippedPets) ? state.equippedPets : [];
     const now = Date.now();
-    if (operation === "plant") {
+    refreshFarmWeather(state, now);
+    if (operation === "buy-seed") {
+      const seed = FARM_CATALOG.seeds.find((item) => item.id === extra.seedId);
+      if (!seed) throw new Error("Hạt giống không hợp lệ.");
+      if ((Number(state.seeds[seed.id]) || 0) >= 99) throw new Error("Túi hạt giống này đã đầy.");
+      const localProfileData = profile || localProfile();
+      if ((Number(localProfileData.gems) || 0) < seed.price) throw new Error(`Cần ${seed.price} 💎 để mua hạt ${seed.name}.`);
+      localProfileData.gems -= seed.price;
+      profile = localProfileData;
+      writeLocal(LOCAL_PROFILE_KEY, localProfileData);
+      state.seeds[seed.id] = (Number(state.seeds[seed.id]) || 0) + 1;
+    } else if (operation === "buy-egg") {
+      const egg = FARM_CATALOG.eggs.find((item) => item.id === extra.eggId);
+      if (!egg) throw new Error("Trứng pet không hợp lệ.");
+      if (egg.leaderboardOnly || !Number.isFinite(egg.price)) throw new Error("Trứng Siêu Cấp chỉ dành cho Top 1 bảng xếp hạng tuần.");
+      if ((Number(state.eggs[egg.id]) || 0) >= 20) throw new Error("Kho trứng đã đầy.");
+      const localProfileData = profile || localProfile();
+      if ((Number(localProfileData.gems) || 0) < egg.price) throw new Error(`Cần ${egg.price} 💎 để mua trứng ${egg.name}.`);
+      localProfileData.gems -= egg.price;
+      profile = localProfileData;
+      writeLocal(LOCAL_PROFILE_KEY, localProfileData);
+      state.eggs[egg.id] = (Number(state.eggs[egg.id]) || 0) + 1;
+    } else if (operation === "hatch-egg") {
+      const egg = FARM_CATALOG.eggs.find((item) => item.id === extra.eggId);
+      if (!egg || (Number(state.eggs[egg.id]) || 0) <= 0) throw new Error("Bạn chưa có trứng phù hợp.");
+      const petId = egg.petIds[Math.floor(Math.random() * egg.petIds.length)];
+      const pet = FARM_CATALOG.pets.find((item) => item.id === petId);
+      if (!pet) throw new Error("Không thể ấp trứng lúc này.");
+      state.eggs[egg.id] -= 1;
+      state.pets.push({ instanceId: `${now}-${pet.id}`, kind: pet.id, age: 1, happiness: 100 });
+      showNotice(`Trứng nở: bạn nhận được ${pet.icon} ${pet.name}!`);
+    } else if (operation === "plant") {
       const slot = Number(extra.slot);
-      const kind = extra.kind === "rare" ? "rare" : "common";
-      if (!Number.isInteger(slot) || slot < 0 || slot >= 6 || state.plots[slot]) throw new Error("Ô đất này chưa sẵn sàng.");
-      if (state.seeds[kind] <= 0) throw new Error("Bạn chưa có hạt giống phù hợp.");
-      state.seeds[kind] -= 1;
-      state.plots[slot] = { kind, plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
+      const seedId = extra.seedId || (extra.kind === "rare" ? "dragon-fruit" : "carrot");
+      const seed = FARM_CATALOG.seeds.find((item) => item.id === seedId);
+      if (!seed || !Number.isInteger(slot) || slot < 0 || slot >= 6 || state.plots[slot]) throw new Error("Ô đất hoặc hạt giống chưa sẵn sàng.");
+      if ((Number(state.seeds[seedId]) || 0) <= 0) throw new Error("Bạn chưa có hạt giống phù hợp.");
+      state.seeds[seedId] -= 1;
+      state.plots[slot] = { seedId, kind: seed.rarity === "common" ? "common" : "rare", plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
     } else if (operation === "water") {
       const slot = Number(extra.slot);
       if (!Number.isInteger(slot) || slot < 0 || slot >= 6) throw new Error("Ô đất này không hợp lệ.");
@@ -1533,18 +1666,21 @@ let initialized = false;
       const slot = Number(extra.slot);
       if (!Number.isInteger(slot) || slot < 0 || slot >= 6) throw new Error("Ô đất này không hợp lệ.");
       const crop = state.plots[slot];
-      const growTime = crop?.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000;
+      const seed = FARM_CATALOG.seeds.find((item) => item.id === crop?.seedId);
+      const growTime = seed?.growMs || (crop?.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000);
       if (!crop || now - crop.plantedAt < growTime) throw new Error("Cây vẫn đang lớn.");
       if (!crop.wateredAt && state.weather !== "rain") throw new Error("Cây cần được tưới trước khi thu hoạch.");
-      const produce = crop.kind === "rare" ? "rare-fruit" : "fruit";
-      state.produce[produce] = Math.min(99, (state.produce[produce] || 0) + 1);
-      state.coins = Math.min(9999, state.coins + (crop.kind === "rare" ? 12 : 4));
+      const produce = seed?.id || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
+      state.produce[produce] = Math.min(999, (Number(state.produce[produce]) || 0) + 1);
       state.plots[slot] = null;
     } else if (operation === "buy-animal") {
       const costs = { chicken: 12, cow: 35, sheep: 28, bee: 24, rabbit: 20 };
       if (state.animals.length >= 10) throw new Error("Chuồng đã đủ 10 vật nuôi.");
-      if (state.coins < costs[extra.kind]) throw new Error("Chưa đủ xu nông trại.");
-      state.coins -= costs[extra.kind];
+      const localProfileData = profile || localProfile();
+      if ((Number(localProfileData.gems) || 0) < costs[extra.kind]) throw new Error("Chưa đủ kim cương.");
+      localProfileData.gems -= costs[extra.kind];
+      profile = localProfileData;
+      writeLocal(LOCAL_PROFILE_KEY, localProfileData);
       state.animals.push({ id: `${now}-${Math.random()}`, kind: extra.kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now, happiness: 0 });
     } else if (operation === "collect") {
       const animal = state.animals.find((item) => item.id === extra.animalId);
@@ -1553,7 +1689,6 @@ let initialized = false;
       if (!animal || !config || now - last < config.interval) throw new Error("Nông sản chưa sẵn sàng.");
       const product = { chicken: "egg", cow: "milk", sheep: "wool", bee: "honey", rabbit: "carrot" }[animal.kind];
       state.produce[product] = Math.min(99, (state.produce[product] || 0) + 1);
-      state.coins = Math.min(9999, state.coins + 3);
       animal.lastCollectedAt = now;
     } else if (operation === "care") {
       const animal = state.animals.find((item) => item.id === extra.animalId);
@@ -1578,7 +1713,6 @@ let initialized = false;
         : animal);
       state.animals.push({ id: `${now}-${Math.random()}`, kind: parent.kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now, happiness: 0 });
     }
-    state.weatherAt = now;
     writeLocal(LOCAL_FARM_KEY, state);
     return state;
   }
@@ -1588,14 +1722,25 @@ let initialized = false;
     const weather = WEATHER[farm.weather] || WEATHER.sunny;
     const scene = document.getElementById("sf-farm-scene");
     if (!scene) return;
+    const seedKind = document.getElementById("sf-seed-kind");
+    const selectedSeed = FARM_CATALOG.seeds.find((seed) => seed.id === seedKind.value);
+    if (!selectedSeed || (Number(farm.seeds?.[selectedSeed.id]) || 0) <= 0) {
+      const availableSeed = FARM_CATALOG.seeds.find((seed) => (Number(farm.seeds?.[seed.id]) || 0) > 0);
+      if (availableSeed) seedKind.value = availableSeed.id;
+    }
     scene.dataset.weather = farm.weather || "sunny";
-    document.getElementById("sf-weather").replaceChildren(node("span", weather[0]), node("strong", weather[1]));
+    document.getElementById("sf-weather").replaceChildren(
+      node("span", weather[0]),
+      node("strong", `${weather[1]} · đổi mỗi 30 phút`)
+    );
     const meta = document.getElementById("sf-farm-meta");
     meta.replaceChildren();
+    const seedCount = Object.values(farm.seeds || {}).reduce((sum, count) => sum + Math.max(0, Number(count) || 0), 0);
+    const eggCount = Object.values(farm.eggs || {}).reduce((sum, count) => sum + Math.max(0, Number(count) || 0), 0);
     [
-      ["🪙", `${farm.coins || 0}`, "Xu nông trại"],
-      ["🌱", `${farm.seeds?.common || 0}`, "Hạt thường"],
-      ["✨", `${farm.seeds?.rare || 0}`, "Hạt xịn"],
+      ["💎", `${Number(profile?.gems) || 0}`, "Kim cương"],
+      ["🌱", `${seedCount}`, "Hạt giống"],
+      ["🥚", `${eggCount} · ${(farm.pets || []).length}`, "Trứng · Pet"],
       ["🐓", `${(farm.animals || []).length}/10`, "Vật nuôi"]
     ].forEach(([icon, amount, label]) => {
       const stat = node("div", undefined, "sf-farm-hud-item");
@@ -1603,7 +1748,7 @@ let initialized = false;
       meta.append(stat);
     });
     const produce = Object.entries(farm.produce || {}).filter(([, count]) => Number(count) > 0)
-      .map(([name, count]) => `${name} ×${count}`).join(" · ");
+      .map(([id, count]) => `${FARM_CATALOG.seeds.find((seed) => seed.id === id)?.name || id} ×${count}`).join(" · ");
     const barnTitle = document.querySelector(".sf-barn .sf-garden-title small");
     if (barnTitle) barnTitle.textContent = `Chuồng nhỏ ấm áp · ${(farm.animals || []).length}/10 bạn`;
     const gardenTitle = document.querySelector(".sf-farm-scene > .sf-garden-title small");
@@ -1612,22 +1757,29 @@ let initialized = false;
     plotRoot.replaceChildren();
     (farm.plots || Array(6).fill(null)).forEach((crop, slot) => {
       const cropKind = crop?.kind === "rare" ? "rare" : "common";
-      const plot = node("article", undefined, `sf-plot${crop ? ` sf-plot-growing sf-plot-${cropKind}` : ""}`);
-      plot.append(node("span", crop ? CROP_ICONS[crop.kind] || "🌱" : "🟫", "sf-plot-icon"));
+      const cropSeed = crop && FARM_CATALOG.seeds.find((seed) => seed.id === crop.seedId);
+      const plot = node("article", undefined, `sf-plot${crop ? ` sf-plot-growing sf-plot-${cropKind} sf-seed-${crop.seedId}` : ""}`);
+      if (cropSeed) {
+        plot.dataset.seed = cropSeed.id;
+        plot.style.setProperty("--crop-hue", `${cropSeed.effectHue}deg`);
+        plot.style.setProperty("--crop-duration", cropSeed.effectDuration);
+      }
+      plot.append(node("span", cropSeed?.icon || (crop ? CROP_ICONS[crop.kind] || "🌱" : "🟫"), "sf-plot-icon"));
       plot.append(node("strong", `Ô vườn ${slot + 1}`));
       if (!crop) {
         const plant = node("button", "＋ Gieo hạt", "sf-game-action");
         plant.type = "button";
         plant.addEventListener("click", () => farmAction("plant", {
           slot,
-          kind: document.getElementById("sf-seed-kind").value
+          seedId: document.getElementById("sf-seed-kind").value
         }));
         plot.append(plant);
       } else {
-        const growth = crop.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000;
+        const growth = cropSeed?.growMs || (crop.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000);
         const percent = Math.min(100, Math.floor((Date.now() - crop.plantedAt) / growth * 100));
         plot.dataset.plantedAt = String(crop.plantedAt);
         plot.dataset.growthMs = String(growth);
+        plot.dataset.cropName = cropSeed?.name || "Cây trồng";
         const progress = node("div", undefined, "sf-crop-progress");
         progress.setAttribute("role", "progressbar");
         progress.setAttribute("aria-label", `Ô vườn ${slot + 1}: tiến độ cây trồng`);
@@ -1637,7 +1789,7 @@ let initialized = false;
         const fill = node("i");
         fill.style.width = `${percent}%`;
         progress.append(fill);
-        plot.append(node("small", percent >= 100 ? "Cây đã trưởng thành" : `Đang lớn · ${percent}%`, "sf-crop-label"), progress);
+        plot.append(node("small", `${cropSeed?.name || "Cây trồng"} · ${percent >= 100 ? "Trưởng thành" : `Đang lớn · ${percent}%`}`, "sf-crop-label"), progress);
         if (!crop.wateredAt && farm.weather !== "rain") {
           const water = node("button", "💧 Tưới nước", "sf-game-action");
           water.type = "button";
@@ -1691,6 +1843,8 @@ let initialized = false;
       card.append(care, product, breed);
       animalRoot.append(card);
     });
+    updateEggActions();
+    scheduleFarmWeatherRefresh();
     renderFarmCompanion();
   }
 
@@ -1705,7 +1859,7 @@ let initialized = false;
       const progress = plot.querySelector(".sf-crop-progress");
       const harvest = plot.querySelector('[data-action="harvest"]');
       const fill = progress?.querySelector("i");
-      if (label) label.textContent = percent >= 100 ? "Cây đã trưởng thành" : `Đang lớn · ${percent}%`;
+      if (label) label.textContent = `${plot.dataset.cropName || "Cây trồng"} · ${percent >= 100 ? "Trưởng thành" : `Đang lớn · ${percent}%`}`;
       if (progress) progress.setAttribute("aria-valuenow", String(percent));
       if (fill) fill.style.width = `${percent}%`;
       if (harvest) harvest.disabled = percent < 100;
@@ -1727,7 +1881,9 @@ let initialized = false;
     const icon = document.getElementById("sf-companion-icon");
     const roamingCompanion = document.getElementById("sf-roaming-companion");
     if (roamingCompanion) {
-      roamingCompanion.textContent = PETS[current.pet] || "";
+      const companionIcon = document.getElementById("sf-roaming-companion-icon");
+      if (companionIcon) companionIcon.textContent = PETS[current.pet] || "";
+      roamingCompanion.dataset.kind = current.pet || "";
       roamingCompanion.hidden = !current.pet;
     }
     if (icon) icon.textContent = PETS[current.pet] || "🐾";

@@ -3232,3 +3232,536 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .sf-profile-hero::before, .sf-rainbow-frame, .sf-avatar-pet-rare, .sf-podium-pet-rare, .sf-plot-rare .sf-plot-icon, .sf-roaming-animal, .sf-pasture-cloud, .sf-roaming-companion, .sf-weather-layer, .sf-pasture-land::before, .sf-pasture-land::after, .sf-farm-scene.sf-action-success { animation: none !important; }
 }
+
+.sf-farm-page:not(.an) {
+  background:
+    radial-gradient(ellipse at 12% 0%,rgba(255,255,255,.92),transparent 34rem),
+    radial-gradient(ellipse at 94% 24%,rgba(207,239,196,.58),transparent 32rem),
+    linear-gradient(145deg,#e6f4e4,#f3f5e8 52%,#e0edd9);
+}
+.sf-farm-page-head {
+  border-color: rgba(255,255,255,.88);
+  background:
+    radial-gradient(ellipse at 84% 120%,rgba(171,215,146,.34),transparent 43%),
+    linear-gradient(115deg,#fffef2,#f4f8e9 56%,#e8f2dc);
+  box-shadow: 0 16px 38px rgba(57,91,47,.1),inset 0 1px 0 #fff;
+}
+.sf-farm-page-title h2 { color: #284f32; letter-spacing: -.035em; }
+.sf-farm-head-art {
+  border: 1px solid rgba(255,255,255,.88);
+  background: radial-gradient(circle at 35% 24%,#fffdf0,#e6f3d9 75%);
+  box-shadow: 0 14px 28px rgba(83,122,68,.16),inset 0 2px 3px #fff;
+  animation: sf-farm-flower-float 5s ease-in-out infinite;
+}
+.sf-farm-scene {
+  isolation: isolate;
+  perspective: 1000px;
+  border: 1px solid #c7dfbd;
+  background:
+    radial-gradient(ellipse at 86% 9%,rgba(255,251,203,.72),transparent 18%),
+    radial-gradient(ellipse at 10% 12%,rgba(255,255,255,.7),transparent 24%),
+    linear-gradient(180deg,#b9e2f5 0,#e1f2ed 148px,#b5d895 215px,#8dbd70 100%);
+  box-shadow: 0 24px 55px rgba(45,88,45,.17),0 4px 12px rgba(56,96,50,.08),inset 0 1px 0 rgba(255,255,255,.95);
+}
+.sf-farm-scene::before {
+  top: 150px;
+  right: -14%;
+  left: -12%;
+  height: 190px;
+  border-radius: 48% 52% 0 0;
+  background:
+    radial-gradient(ellipse at 22% 30%,rgba(255,255,255,.26),transparent 31%),
+    linear-gradient(180deg,rgba(168,207,133,.78),rgba(99,159,83,.19));
+  transform: rotate(-2deg);
+}
+.sf-farm-scene[data-weather="rain"] {
+  background:
+    linear-gradient(180deg,#aebfce 0,#d0e0df 150px,#a8c68e 220px,#7fae6b 100%);
+}
+.sf-farm-scene[data-weather="dusk"] {
+  background:
+    radial-gradient(ellipse at 84% 13%,rgba(255,183,120,.72),transparent 22%),
+    linear-gradient(180deg,#e9b9ae 0,#f1d8bc 150px,#c2d39b 220px,#83ad70 100%);
+}
+.sf-farm-sky { min-height: 132px; padding: 20px 22px; }
+.sf-farm-sky::after {
+  top: 25px;
+  right: 15%;
+  width: 88px;
+  height: 88px;
+  background: radial-gradient(circle,#fffef0 0 31%,rgba(255,247,189,.66) 33% 52%,rgba(255,245,173,.22) 63%,transparent 72%);
+  filter: drop-shadow(0 0 17px rgba(255,243,173,.55));
+}
+.sf-weather {
+  border-color: rgba(255,255,255,.9);
+  background: linear-gradient(145deg,rgba(255,255,255,.92),rgba(245,252,255,.7));
+  box-shadow: 0 8px 20px rgba(65,107,117,.12),inset 0 1px 0 #fff;
+  backdrop-filter: blur(8px);
+}
+.sf-farm-sky-bird { filter: drop-shadow(0 2px 3px rgba(54,91,111,.18)); }
+.sf-farm-meta { gap: 10px; }
+.sf-farm-hud-item {
+  border-color: rgba(255,255,255,.92);
+  background: linear-gradient(145deg,rgba(255,255,255,.96),rgba(240,249,230,.86));
+  box-shadow: 0 9px 18px rgba(51,92,49,.1),inset 0 1px 0 #fff;
+  transition: transform .22s ease,box-shadow .22s ease;
+}
+.sf-farm-hud-item:hover { transform: translateY(-3px); box-shadow: 0 13px 22px rgba(51,92,49,.14),inset 0 1px 0 #fff; }
+.sf-garden-title > span {
+  border: 1px solid rgba(255,255,255,.9);
+  background: linear-gradient(145deg,#fff,#eaf5df);
+  box-shadow: 0 6px 13px rgba(69,105,58,.1),inset 0 1px 0 #fff;
+}
+.sf-plots { gap: 14px; }
+.sf-plot {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 170px;
+  border-color: rgba(181,176,139,.55);
+  border-radius: 19px;
+  background:
+    radial-gradient(ellipse at 50% 110%,rgba(132,170,102,.14),transparent 58%),
+    linear-gradient(155deg,#fffef7,#f1f0df 72%,#e8eddb);
+  box-shadow: 0 12px 20px rgba(72,83,50,.1),inset 0 1px 0 #fff;
+  transform-style: preserve-3d;
+  transition: transform .28s cubic-bezier(.2,.8,.2,1),box-shadow .28s ease;
+}
+.sf-plot:hover { transform: translateY(-5px) rotateX(2deg); box-shadow: 0 18px 26px rgba(72,83,50,.15),inset 0 1px 0 #fff; }
+.sf-plot-growing { border-color: #9dc987; }
+.sf-plot-common.sf-plot-growing { background: linear-gradient(155deg,#fbfff2,#e6f3d9 72%,#d9ebcb); }
+.sf-plot-rare.sf-plot-growing { background: linear-gradient(145deg,#fff8dc,#efe4ff 54%,#d9f3ef); }
+.sf-plot-icon {
+  width: 72px;
+  height: 68px;
+  border: 1px solid rgba(255,255,255,.72);
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse at 50% 100%,rgba(111,153,79,.32),transparent 53%),
+    linear-gradient(145deg,#fafff0,#e4f2dc);
+  box-shadow: 0 9px 15px rgba(61,101,49,.13),inset 0 1px 0 rgba(255,255,255,.94);
+  transform: translateZ(14px);
+}
+.sf-plot:not(.sf-plot-growing) .sf-plot-icon {
+  background:
+    radial-gradient(ellipse 37px 15px at 50% 79%,#825b3f 0 46%,#a97950 51% 66%,#d1a16d 70% 79%,transparent 83%),
+    linear-gradient(145deg,#fafff0,#e4f2dc);
+  box-shadow: 0 9px 15px rgba(61,101,49,.13),inset 0 1px 0 rgba(255,255,255,.94);
+}
+.sf-plot-growing .sf-plot-icon { animation: sf-crop-sway 3.8s ease-in-out infinite; }
+.sf-plot-rare .sf-plot-icon {
+  background: radial-gradient(ellipse at 50% 100%,rgba(116,76,166,.2),transparent 55%),linear-gradient(145deg,#fff9d6,#e8dfff 58%,#d9f5ff);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.8),0 10px 20px rgba(137,99,198,.22),inset 0 1px 0 #fff;
+}
+.sf-crop-progress { box-shadow: inset 0 1px 2px rgba(49,83,43,.12); }
+.sf-farm-note {
+  padding: 11px 13px;
+  border: 1px solid rgba(255,255,255,.76);
+  border-radius: 13px;
+  background: rgba(255,255,255,.48);
+  backdrop-filter: blur(7px);
+}
+.sf-pasture {
+  overflow: hidden;
+  border: 1px solid #94ba7e;
+  border-radius: 23px;
+  background: linear-gradient(145deg,#d2e8c1,#a9ce8e);
+  box-shadow: 0 17px 30px rgba(44,88,43,.18),inset 0 1px 0 rgba(255,255,255,.88);
+}
+.sf-pasture-label {
+  padding: 12px 15px;
+  border-bottom-color: rgba(131,171,105,.23);
+  background: linear-gradient(100deg,rgba(255,255,255,.92),rgba(249,255,244,.78));
+}
+.sf-pasture-land {
+  height: 278px;
+  perspective: 800px;
+  transform-style: preserve-3d;
+  background:
+    radial-gradient(ellipse at 50% 103%,rgba(255,255,255,.27),transparent 44%),
+    radial-gradient(ellipse at 7% 94%,#9acb74 0 17%,transparent 18%),
+    radial-gradient(ellipse at 91% 88%,#8bbb6c 0 21%,transparent 22%),
+    linear-gradient(180deg,#a8d7f0 0 27%,#d6ebd9 28% 42%,#b4d990 43% 58%,#80b965 59% 100%);
+}
+.sf-pasture-land::before {
+  right: -8%;
+  bottom: -62px;
+  left: -8%;
+  height: 170px;
+  border-radius: 50% 50% 0 0;
+  background:
+    repeating-linear-gradient(105deg,transparent 0 17px,rgba(52,117,54,.13) 18px 19px,transparent 20px 34px),
+    radial-gradient(ellipse at 50% 8%,rgba(234,250,195,.42),transparent 50%),
+    linear-gradient(180deg,#9bca6e,#5f9e54);
+  box-shadow: inset 0 13px 17px rgba(255,255,255,.15);
+  transform: rotate(-2deg);
+}
+.sf-pasture-land::after {
+  height: 106px;
+  background:
+    radial-gradient(ellipse at 18% 63%,rgba(255,255,255,.94) 0 7%,transparent 7.7%),
+    radial-gradient(ellipse at 23% 60%,rgba(255,255,255,.91) 0 9%,transparent 9.7%),
+    radial-gradient(ellipse at 29% 66%,rgba(255,255,255,.89) 0 6%,transparent 6.7%),
+    radial-gradient(ellipse at 75% 42%,rgba(255,255,255,.8) 0 6%,transparent 6.7%),
+    radial-gradient(ellipse at 80% 39%,rgba(255,255,255,.78) 0 8%,transparent 8.7%),
+    linear-gradient(180deg,rgba(211,238,250,.58),transparent);
+}
+.sf-pasture-fence {
+  top: 52px;
+  height: 48px;
+  border-top: 7px solid #98643d;
+  border-bottom: 7px solid #98643d;
+  background: repeating-linear-gradient(90deg,transparent 0 44px,#93613d 45px 53px,transparent 54px 86px);
+  filter: drop-shadow(0 5px 3px rgba(64,67,43,.22));
+}
+.sf-pasture-fence::after { top: 2px; height: 30px; background: repeating-linear-gradient(90deg,transparent 0 44px,#d2a16b 45px 53px,transparent 54px 86px); }
+.sf-pasture-path {
+  right: 12%;
+  bottom: -62px;
+  left: 12%;
+  height: 120px;
+  border: 4px solid rgba(183,139,92,.5);
+  background:
+    repeating-linear-gradient(8deg,transparent 0 19px,rgba(166,127,81,.13) 20px 21px,transparent 22px 33px),
+    linear-gradient(180deg,#e7d0a6,#cba97a);
+  box-shadow: 0 -9px 0 rgba(252,239,210,.48),0 8px 0 rgba(63,123,62,.3),inset 0 8px 10px rgba(255,248,225,.3);
+  transform: rotate(-4deg) rotateX(12deg);
+}
+.sf-pasture-barn {
+  left: 5%;
+  bottom: 99px;
+  display: block;
+  width: 78px;
+  height: 61px;
+  border: 1px solid rgba(117,73,47,.36);
+  border-radius: 7px 7px 3px 3px;
+  background:
+    linear-gradient(90deg,transparent 0 15%,rgba(255,239,199,.25) 16% 18%,transparent 19% 82%,rgba(94,57,38,.22) 83% 85%,transparent 86%),
+    linear-gradient(90deg,transparent 0 36%,#81533c 37% 63%,transparent 64%),
+    repeating-linear-gradient(90deg,#d68d59 0 12px,#c8794c 13px 15px);
+  box-shadow: 0 10px 13px rgba(51,69,40,.22),inset 0 3px 5px rgba(255,230,190,.4);
+  font-size: 0;
+  transform: perspective(150px) rotateY(-7deg);
+}
+.sf-pasture-barn::before {
+  position: absolute;
+  top: -25px;
+  right: -7px;
+  left: -7px;
+  height: 33px;
+  border: 1px solid rgba(93,56,41,.34);
+  background: linear-gradient(145deg,#a74e3f,#773d37 55%,#5f3938);
+  box-shadow: 0 5px 7px rgba(56,49,39,.2),inset 0 2px 0 rgba(255,220,181,.28);
+  clip-path: polygon(50% 0,100% 72%,94% 100%,6% 100%,0 72%);
+  content: "";
+}
+.sf-pasture-barn::after {
+  position: absolute;
+  right: 8px;
+  bottom: 5px;
+  width: 15px;
+  height: 19px;
+  border: 2px solid rgba(108,69,48,.65);
+  border-radius: 9px 9px 0 0;
+  background: linear-gradient(90deg,#8c5a3c,#c28a57 42%,#8a563b);
+  box-shadow: -38px -17px 0 -4px #d8f1db, -38px -17px 0 -2px #8e6145;
+}
+.sf-pasture-tree {
+  bottom: 89px;
+  width: 76px;
+  height: 112px;
+  font-size: 0;
+  filter: drop-shadow(0 10px 6px rgba(44,74,40,.27));
+  transform-origin: 50% 100%;
+  animation: sf-tree-sway 7s ease-in-out infinite;
+}
+.sf-tree-one::before, .sf-tree-two::before {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  bottom: 25px;
+  left: 3px;
+  border: 1px solid rgba(48,103,49,.22);
+  border-radius: 48% 52% 43% 47%;
+  background:
+    radial-gradient(ellipse at 31% 18%,rgba(244,255,206,.65),transparent 25%),
+    radial-gradient(ellipse at 70% 72%,rgba(42,112,54,.36),transparent 38%),
+    linear-gradient(145deg,#70b95f,#378847 66%,#256d43);
+  box-shadow: -13px 15px 0 -7px #65a852,12px 19px 0 -6px #4c9a50,0 8px 15px rgba(38,89,42,.22);
+  content: "";
+}
+.sf-tree-one::after, .sf-tree-two::after {
+  position: absolute;
+  right: 31px;
+  bottom: 2px;
+  left: 31px;
+  height: 40px;
+  border-radius: 5px 5px 2px 2px;
+  background: linear-gradient(90deg,#7a533a,#b18050 48%,#80553a);
+  box-shadow: 0 7px 8px rgba(54,73,42,.17);
+  content: "";
+}
+.sf-tree-two { right: 15%; bottom: 95px; width: 58px; height: 94px; animation-delay: -2.4s; }
+.sf-tree-two::before {
+  right: 0;
+  bottom: 21px;
+  left: 0;
+  border: 0;
+  border-radius: 0;
+  background:
+    radial-gradient(ellipse at 50% 8%,rgba(239,255,192,.5),transparent 24%),
+    linear-gradient(145deg,#74b85e,#327b48 72%,#205d3b);
+  box-shadow: none;
+  clip-path: polygon(50% 0,68% 28%,60% 28%,84% 54%,72% 54%,100% 84%,84% 84%,94% 100%,6% 100%,16% 84%,0 84%,28% 54%,16% 54%,40% 28%,32% 28%);
+}
+.sf-tree-two::after { right: 23px; left: 23px; height: 30px; }
+.sf-pasture-cloud { background: rgba(255,255,255,.78); filter: blur(.2px) drop-shadow(0 4px 5px rgba(71,112,135,.08)); }
+.sf-pasture-flower { filter: drop-shadow(0 3px 2px rgba(43,79,37,.28)); }
+.sf-roaming-animals { inset: 103px 0 20px; }
+.sf-roaming-animal {
+  left: var(--animal-home,3%);
+  display: grid;
+  width: 68px;
+  height: 66px;
+  border: 1px solid rgba(255,255,255,.86);
+  border-radius: 47% 53% 45% 55%;
+  background:
+    radial-gradient(ellipse at 31% 19%,rgba(255,255,255,.92),transparent 28%),
+    linear-gradient(145deg,#fffef1,#e8f3da 74%,#c9dfb9);
+  box-shadow: 0 12px 17px rgba(40,67,39,.22),inset 0 2px 3px rgba(255,255,255,.96),inset 0 -4px 8px rgba(92,126,69,.13);
+  font-size: 2.65rem;
+  filter: drop-shadow(0 2px 1px rgba(35,58,33,.12));
+  animation: sf-animal-roam-3d var(--animal-speed,18s) cubic-bezier(.43,.02,.57,.98) var(--animal-delay,0s) infinite;
+  backface-visibility: hidden;
+  will-change: transform;
+}
+.sf-roaming-animal::after {
+  z-index: -1;
+  right: 15%;
+  bottom: -4px;
+  left: 15%;
+  height: 9px;
+  background: rgba(43,69,36,.32);
+  filter: blur(3px);
+}
+.sf-roaming-animal[data-kind="chicken"] { background: radial-gradient(ellipse at 31% 19%,#fff9d1,transparent 32%),linear-gradient(145deg,#fff8c6,#f3d969 70%,#dfb840); }
+.sf-roaming-animal[data-kind="cow"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#fff,#e9e5d9 73%,#d1c9b9); }
+.sf-roaming-animal[data-kind="sheep"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#fff,#eee9dd 70%,#d5cdbc); }
+.sf-roaming-animal[data-kind="bee"] { background: radial-gradient(ellipse at 31% 19%,#fff6ca,transparent 32%),linear-gradient(145deg,#fff1ad,#e8c347 70%,#d49c32); }
+.sf-roaming-animal[data-kind="rabbit"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#fff,#f1e5de 70%,#dbc5b9); }
+.sf-roaming-animal:nth-child(even) { bottom: 35px; }
+.sf-roaming-companion {
+  position: absolute;
+  z-index: 4;
+  bottom: 13px;
+  left: 5%;
+  display: block;
+  width: 76px;
+  height: 83px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  perspective: 320px;
+  animation: sf-companion-run 13s cubic-bezier(.42,0,.58,1) infinite;
+  will-change: left,transform;
+}
+.sf-roaming-companion[hidden] { display: none !important; }
+.sf-companion-shadow {
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  left: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(36,67,35,.38);
+  filter: blur(5px);
+  transform: scaleX(.9);
+  animation: sf-companion-shadow 1.15s ease-in-out infinite;
+}
+.sf-companion-body {
+  position: absolute;
+  z-index: 1;
+  right: 7px;
+  bottom: 13px;
+  display: grid;
+  width: 62px;
+  height: 62px;
+  place-items: center;
+  border: 2px solid rgba(255,255,255,.95);
+  border-radius: 43% 48% 45% 50%;
+  background:
+    radial-gradient(ellipse at 29% 18%,rgba(255,255,255,.98) 0 8%,rgba(255,255,255,.52) 17%,transparent 38%),
+    radial-gradient(ellipse at 76% 88%,rgba(69,71,126,.19),transparent 40%),
+    linear-gradient(145deg,#fff7d5,#f5d490 53%,#e9ad70);
+  box-shadow:
+    0 13px 18px rgba(58,56,86,.2),
+    inset 0 3px 4px rgba(255,255,255,.96),
+    inset 0 -7px 10px rgba(156,104,59,.18);
+  font-size: 2.45rem;
+  transform: rotateX(10deg) rotateY(-7deg) translateZ(18px);
+  transform-style: preserve-3d;
+  animation: sf-companion-bounce .72s ease-in-out infinite alternate;
+}
+.sf-companion-body::before {
+  position: absolute;
+  z-index: -1;
+  inset: 5px;
+  border: 1px solid rgba(255,255,255,.54);
+  border-radius: inherit;
+  background: linear-gradient(145deg,rgba(255,255,255,.18),transparent 48%,rgba(116,84,55,.08));
+  content: "";
+}
+.sf-companion-body > span {
+  display: block;
+  filter: drop-shadow(0 4px 2px rgba(58,45,36,.22));
+  transform: translateZ(14px);
+}
+.sf-companion-sparkle {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 2px;
+  color: #fff4a8;
+  font-size: 1rem;
+  text-shadow: 0 0 9px rgba(255,244,168,.95),0 2px 4px rgba(91,75,139,.25);
+  animation: sf-companion-twinkle 1.8s ease-in-out infinite;
+}
+.sf-roaming-companion[data-kind="cat"] .sf-companion-body,
+.sf-roaming-companion[data-kind="moon-cat"] .sf-companion-body {
+  background:
+    radial-gradient(ellipse at 29% 18%,rgba(255,255,255,.98) 0 8%,rgba(255,255,255,.48) 17%,transparent 38%),
+    linear-gradient(145deg,#f3efff,#c7b9f4 57%,#9583d2);
+}
+.sf-roaming-companion[data-kind="dog"] .sf-companion-body,
+.sf-roaming-companion[data-kind="fox"] .sf-companion-body {
+  background:
+    radial-gradient(ellipse at 29% 18%,rgba(255,255,255,.98) 0 8%,rgba(255,255,255,.45) 17%,transparent 38%),
+    linear-gradient(145deg,#ffe7c6,#f3a978 57%,#cb7855);
+}
+.sf-roaming-companion[data-kind="rabbit"] .sf-companion-body,
+.sf-roaming-companion[data-kind="owl"] .sf-companion-body {
+  background:
+    radial-gradient(ellipse at 29% 18%,rgba(255,255,255,.98) 0 8%,rgba(255,255,255,.48) 17%,transparent 38%),
+    linear-gradient(145deg,#fff5e9,#e7d4cb 57%,#bd9b96);
+}
+.sf-roaming-companion[data-kind="dragon"] .sf-companion-body,
+.sf-roaming-companion[data-kind="top-dragon"] .sf-companion-body {
+  background:
+    radial-gradient(ellipse at 29% 18%,rgba(255,255,255,.98) 0 8%,rgba(255,255,255,.45) 17%,transparent 38%),
+    linear-gradient(145deg,#fff5bb,#f5bd67 54%,#d98757);
+}
+.sf-roaming-companion[data-kind="robot"] .sf-companion-body {
+  border-radius: 31%;
+  background:
+    radial-gradient(ellipse at 29% 18%,rgba(255,255,255,.98) 0 8%,rgba(255,255,255,.45) 17%,transparent 38%),
+    linear-gradient(145deg,#e7fbff,#a6d8e6 57%,#6ca3bb);
+}
+.sf-animals { grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); gap: 13px; }
+.sf-animal {
+  position: relative;
+  overflow: hidden;
+  grid-template-columns: 58px 1fr;
+  gap: 6px 12px;
+  padding: 15px;
+  border: 1px solid rgba(255,255,255,.94);
+  border-radius: 19px;
+  background:
+    radial-gradient(ellipse at 12% 0%,rgba(220,242,199,.52),transparent 52%),
+    linear-gradient(145deg,#fff,#f4f7eb);
+  box-shadow: 0 10px 20px rgba(51,83,46,.1),inset 0 1px 0 #fff;
+  transition: transform .24s ease,box-shadow .24s ease;
+}
+.sf-animal:hover { transform: translateY(-4px) rotateX(2deg); box-shadow: 0 16px 25px rgba(51,83,46,.15),inset 0 1px 0 #fff; }
+.sf-animal-portrait {
+  width: 58px;
+  height: 58px;
+  border: 1px solid rgba(255,255,255,.9);
+  border-radius: 19px;
+  background: radial-gradient(circle at 30% 23%,#fff,transparent 38%),linear-gradient(145deg,#fff5d5,#e8ce8e);
+  box-shadow: 0 8px 14px rgba(87,71,41,.14),inset 0 2px 3px #fff;
+  font-size: 2.15rem;
+  animation: sf-pet-idle 3.2s ease-in-out infinite;
+}
+.sf-animal[data-kind="cow"] .sf-animal-portrait { background: radial-gradient(circle at 30% 23%,#fff,transparent 38%),linear-gradient(145deg,#fff,#dcd9cf); }
+.sf-animal[data-kind="sheep"] .sf-animal-portrait { background: radial-gradient(circle at 30% 23%,#fff,transparent 38%),linear-gradient(145deg,#fff,#e6dfd0); }
+.sf-animal[data-kind="bee"] .sf-animal-portrait { background: radial-gradient(circle at 30% 23%,#fff7dd,transparent 38%),linear-gradient(145deg,#fff2b3,#e7c04e); }
+.sf-animal[data-kind="rabbit"] .sf-animal-portrait { background: radial-gradient(circle at 30% 23%,#fff,transparent 38%),linear-gradient(145deg,#fff,#eddcd4); }
+.sf-animal > strong { color: #36573b; font-size: .9rem; }
+.sf-animal > small { color: #6d8b63; font-weight: 750; }
+.sf-animal button { min-height: 37px; border-radius: 11px; }
+.sf-animal button:hover:not(:disabled) { box-shadow: 0 6px 13px rgba(66,110,56,.12); }
+.sf-barn { border-top: 1px solid rgba(89,132,73,.24); }
+.sf-companion-banner {
+  border-color: rgba(255,255,255,.9);
+  background: linear-gradient(110deg,rgba(255,255,255,.88),rgba(248,244,255,.72));
+  box-shadow: 0 8px 17px rgba(82,64,126,.08),inset 0 1px 0 #fff;
+}
+@keyframes sf-farm-flower-float {
+  0%,100% { transform: rotate(7deg) translateY(0); }
+  50% { transform: rotate(2deg) translateY(-5px); }
+}
+@keyframes sf-crop-sway {
+  0%,100% { transform: translate3d(0,0,14px) rotate(-1deg); }
+  50% { transform: translate3d(0,-3px,14px) rotate(1deg); }
+}
+@keyframes sf-animal-roam-3d {
+  0%,4% { transform: translate3d(0,0,8px) rotate(-2deg) scaleX(1); }
+  18% { transform: translate3d(calc(var(--animal-travel,60%) * .34),-5px,8px) rotate(1deg) scaleX(1); }
+  42% { transform: translate3d(var(--animal-travel,60%),0,8px) rotate(-1deg) scaleX(1); }
+  46%,50% { transform: translate3d(var(--animal-travel,60%),0,8px) rotate(1deg) scaleX(-1); }
+  70% { transform: translate3d(calc(var(--animal-travel,60%) * .48),-4px,8px) rotate(-1deg) scaleX(-1); }
+  96%,100% { transform: translate3d(0,0,8px) rotate(1deg) scaleX(-1); }
+}
+@keyframes sf-pet-idle {
+  0%,100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-4px) rotate(2deg); }
+}
+@keyframes sf-tree-sway {
+  0%,100% { transform: rotate(-1deg); }
+  50% { transform: rotate(1.2deg); }
+}
+@keyframes sf-companion-run {
+  0%,3% { left: 5%; transform: scaleX(1); }
+  44% { left: calc(95% - 76px); transform: scaleX(1); }
+  47%,50% { left: calc(95% - 76px); transform: scaleX(-1); }
+  94%,97%,100% { left: 5%; transform: scaleX(-1); }
+}
+@keyframes sf-companion-bounce {
+  from { transform: rotateX(8deg) rotateY(-7deg) translate3d(0,0,18px); }
+  to { transform: rotateX(13deg) rotateY(5deg) translate3d(0,-8px,23px); }
+}
+@keyframes sf-companion-shadow {
+  from { opacity: .42; transform: scaleX(.95); }
+  to { opacity: .25; transform: scaleX(.68); }
+}
+@keyframes sf-companion-twinkle {
+  0%,100% { opacity: .4; transform: scale(.75) rotate(0); }
+  50% { opacity: 1; transform: scale(1.15) rotate(35deg); }
+}
+@media (max-width: 640px) {
+  .sf-pasture-land { height: 218px; }
+  .sf-pasture-barn { left: 3%; bottom: 79px; width: 61px; height: 49px; }
+  .sf-pasture-barn::before { top: -20px; height: 28px; }
+  .sf-pasture-barn::after { right: 5px; width: 12px; height: 15px; box-shadow: -29px -13px 0 -4px #d8f1db,-29px -13px 0 -2px #8e6145; }
+  .sf-pasture-tree { bottom: 75px; width: 61px; height: 94px; }
+  .sf-tree-two { bottom: 79px; width: 47px; height: 80px; }
+  .sf-roaming-animals { inset-block-start: 88px; }
+  .sf-roaming-animal { width: 56px; height: 54px; font-size: 2.1rem; }
+  .sf-roaming-companion { width: 63px; height: 70px; }
+  .sf-companion-body { right: 6px; bottom: 12px; width: 51px; height: 51px; font-size: 2rem; }
+  .sf-companion-sparkle { top: 2px; right: 3px; font-size: .82rem; }
+  .sf-plot { min-height: 154px; }
+}
+.sf-plot-growing[data-seed] {
+  border-color: hsl(var(--crop-hue, 92deg) 38% 74%);
+  box-shadow: 0 0 0 1px hsl(var(--crop-hue, 92deg) 50% 88% / .65),0 8px 19px hsl(var(--crop-hue, 92deg) 34% 50% / .17);
+}
+.sf-plot-growing[data-seed] .sf-plot-icon {
+  animation: sf-crop-sway var(--crop-duration,3.8s) ease-in-out infinite;
+  filter: hue-rotate(var(--crop-hue,0deg)) drop-shadow(0 5px 5px hsl(var(--crop-hue,92deg) 48% 48% / .32));
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-farm-head-art, .sf-plot-growing .sf-plot-icon, .sf-animal-portrait, .sf-roaming-animal, .sf-roaming-companion, .sf-companion-body, .sf-companion-shadow, .sf-companion-sparkle, .sf-pasture-cloud, .sf-pasture-tree, .sf-farm-sky::after { animation: none !important; }
+  .sf-plot, .sf-farm-hud-item, .sf-animal { transition: none !important; }
+}
