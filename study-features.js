@@ -167,17 +167,30 @@ let initialized = false;
       if (!isPublic) {
         headers.Authorization = `Bearer ${await currentUser.getIdToken()}`;
       }
-      const response = await fetch("/api/study", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ action, ...data })
-      });
+      let response;
+      try {
+        response = await fetch("/api/study", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ action, ...data })
+        });
+      } catch (cause) {
+        const error = new Error("Không kết nối được API StudyMap. Hãy kiểm tra kết nối hoặc cấu hình triển khai Vercel.");
+        error.status = 503;
+        error.cause = cause;
+        throw error;
+      }
       const responseText = await response.text();
       let result;
       try {
         result = JSON.parse(responseText);
       } catch {
-        throw new Error("Máy chủ StudyMap trả về dữ liệu không hợp lệ.");
+        const status = response.status >= 400 ? response.status : 503;
+        const error = new Error(
+          `API StudyMap không trả về JSON (HTTP ${response.status}). Hãy kiểm tra API /api/study và cấu hình triển khai Vercel.`
+        );
+        error.status = status;
+        throw error;
       }
       if (!response.ok) {
         const error = new Error(result.error || "Không thể hoàn tất yêu cầu lúc này.");
