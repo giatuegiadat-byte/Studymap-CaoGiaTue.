@@ -12,7 +12,7 @@ service cloud.firestore {
       }
     }
 
-    // Bảng xếp hạng công khai (đọc mọi người)
+    // Điểm bảng xếp hạng chỉ được ghi bởi Firebase Admin API.
     match /studyWeeklyLeaderboards/{weekId}/entries/{uid} {
       allow read: if true;
     }
@@ -20,9 +20,19 @@ service cloud.firestore {
       allow read: if true;
     }
 
-    // Góp ý công khai: đọc mọi người; máy chủ kiểm duyệt và tạo
+    // Góp ý công khai: người đăng nhập chỉ được tạo góp ý của chính mình.
     match /studyFeedback/{feedbackId} {
       allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'text', 'displayName', 'createdAt'])
+        && request.resource.data.keys().hasAll(['uid', 'text', 'displayName', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 600
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 40
+        && request.resource.data.createdAt == request.time;
     }
 
     // Bình chọn công khai: đọc mọi người, tạo khi đã đăng nhập
@@ -33,7 +43,7 @@ service cloud.firestore {
       allow read, create: if request.auth != null;
     }
 
-    // Hồ sơ, điểm và phần thưởng chỉ được ghi bởi máy chủ.
+    // Hồ sơ đọc riêng theo chủ tài khoản; các thay đổi điểm/vật phẩm đi qua API.
     match /studyProfiles/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
     }

@@ -83,6 +83,7 @@ let leaderboardRank = null;
 let leaderboardScope = "";
 let leaderboardUnsubscribe = null;
 let feedbackUnsubscribe = null;
+let profileUnsubscribe = null;
 let initialized = false;
 
   function node(tag, text, className) {
@@ -183,7 +184,6 @@ let initialized = false;
       "farm-action",
       "weekly-reward-status",
       "claim-weekly-reward",
-      "feedback-submit",
       "poll-vote"
     ]);
     if (serverManagedActions.has(action)) {
@@ -278,7 +278,6 @@ let initialized = false;
       const snap = await profileRef.get();
       const prof = snap.exists ? snap.data() : defaultProfile(uid, currentUser.displayName, data.grade, data.legacyGems);
       if (!snap.exists) await profileRef.set(prof);
-      await updateLeaderboardFirestore(db, uid, prof);
       return { profile: { ...prof, createdAt: undefined, updatedAt: undefined } };
     }
 
@@ -298,7 +297,6 @@ let initialized = false;
       }
       const updated = { ...current, displayName, grade, avatar, pet, updatedAt: serverTimestamp() };
       await profileRef.set(updated, { merge: true });
-      await updateLeaderboardFirestore(db, uid, updated);
       return { profile: { ...updated, createdAt: undefined, updatedAt: undefined } };
     }
 
@@ -354,7 +352,6 @@ let initialized = false;
         transaction.set(weeklyAllRef, weeklyRow(weeklyAllSnap));
         return { duplicate: false, capped: false, profile: updated, farm: updatedFarm, seedGranted };
       });
-      if (!result.capped && !result.duplicate) await updateLeaderboardFirestore(db, uid, result.profile);
       return {
         claimed: !result.capped && !result.duplicate,
         capped: Boolean(result.capped),
@@ -397,7 +394,6 @@ let initialized = false;
         return { profile: updated };
       });
       if (result.error) throw new Error(result.error);
-      await updateLeaderboardFirestore(db, uid, result.profile);
       return { profile: { gems: result.profile.gems, owned: result.profile.owned } };
     }
 
@@ -470,25 +466,6 @@ let initialized = false;
     }
 
     throw new Error("Hành động không hỗ trợ.");
-  }
-
-  function updateLeaderboardFirestore(db, uid, profile) {
-    const row = {
-      displayName: profile.displayName,
-      grade: profile.grade,
-      avatar: profile.avatar,
-      pet: profile.pet,
-      frame: profile.frame === "rainbow" ? "rainbow" : "",
-      points: Math.max(0, Number(profile.points) || 0),
-      updatedAt: serverTimestamp()
-    };
-    const week = weekKey();
-    return Promise.all([
-      db.collection("studyLeaderboards").doc(profile.grade).collection("entries").doc(uid).set(row, { merge: true }),
-      db.collection("studyLeaderboards").doc("all").collection("entries").doc(uid).set(row, { merge: true }),
-      db.collection("studyWeeklyLeaderboards").doc(`${week}_${profile.grade}`).collection("entries").doc(uid).set(row, { merge: true }),
-      db.collection("studyWeeklyLeaderboards").doc(`${week}_all`).collection("entries").doc(uid).set(row, { merge: true })
-    ]);
   }
 
   function defaultProfile(uid, displayName, grade, legacyGems) {
@@ -1051,6 +1028,10 @@ let initialized = false;
     const generation = ++userGeneration;
     leaderboardRequestSequence += 1;
     farmRequestSequence += 1;
+    if (profileUnsubscribe) {
+      profileUnsubscribe();
+      profileUnsubscribe = null;
+    }
     user = nextUser || null;
     auth = currentAuth();
     profile = null;
@@ -1062,6 +1043,7 @@ let initialized = false;
       await loadFarm();
       return;
     }
+    setupProfileRealtime(user.uid);
     showNotice("Đang tải hồ sơ và phần thưởng đồng bộ…");
     try {
       const result = await api("profile-get", {
@@ -1091,6 +1073,33 @@ let initialized = false;
       showNotice(`Không kết nối được hồ sơ đám mây: ${error.message} Dữ liệu cục bộ vẫn dùng được.`, true);
     }
     await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus(), loadFarm()]);
+  }
+
+  function setupProfileRealtime(uid) {
+    if (!uid || !window.firebase?.firestore) return;
+    try {
+      const db = window.firebase.firestore();
+      profileUnsubscribe = db.collection("studyProfiles").doc(uid).onSnapshot((snapshot) => {
+        if (!user || user.uid !== uid || !snapshot.exists) return;
+        profile = snapshot.data();
+        const state = app?.getState?.();
+        if (state && Number.isFinite(Number(profile.gems))) {
+          state.gems = Math.max(0, Number(profile.gems));
+          app.saveState(state);
+        }
+        app?.setCompanion?.(profile.pet);
+        renderProfile();
+        renderStats();
+        renderShop();
+        renderFarmCompanion();
+      }, (error) => {
+        console.error("Không thiết lập được lắng nghe hồ sơ real-time:", error);
+        showNotice(`Không thể cập nhật hồ sơ trực tiếp: ${error.message}`, true);
+      });
+    } catch (error) {
+      console.error("Không đăng ký được lắng nghe hồ sơ real-time:", error);
+      showNotice(`Không thể theo dõi hồ sơ trực tiếp: ${error.message}`, true);
+    }
   }
 
   async function claimReward(kind, eventId) {
@@ -1206,18 +1215,28 @@ let initialized = false;
     const scope = scopeSelect.value;
     const db = window.firebase.firestore();
     const week = weekKey();
-    leaderboardUnsubscribe = db.collection("studyWeeklyLeaderboards")
+    const unsubscribeListeners = [];
+    const refresh = () => {
+      if (document.getElementById("sf-board-scope")?.value === scope) {
+        void loadLeaderboard();
+      }
+    };
+    const onError = (error) => {
+      console.warn("Không thiết lập được lắng nghe bảng xếp hạng real-time:", error);
+    };
+    unsubscribeListeners.push(db.collection("studyWeeklyLeaderboards")
       .doc(`${week}_${scope}`)
       .collection("entries")
       .orderBy("points", "desc")
       .limit(30)
-      .onSnapshot(() => {
-        if (document.getElementById("sf-board-scope")?.value === scope) {
-          void loadLeaderboard();
-        }
-      }, (error) => {
-        console.warn("Không thiết lập được lắng nghe bảng xếp hạng real-time:", error);
-      });
+      .onSnapshot(refresh, onError));
+    unsubscribeListeners.push(db.collection("studyLeaderboards")
+      .doc(scope)
+      .collection("entries")
+      .orderBy("points", "desc")
+      .limit(30)
+      .onSnapshot(refresh, onError));
+    leaderboardUnsubscribe = () => unsubscribeListeners.forEach((unsubscribe) => unsubscribe());
   }
 
   async function loadLeaderboard() {
@@ -2249,7 +2268,19 @@ let initialized = false;
     }
     try {
       if (user) {
-        await api("feedback-submit", { text });
+        const fb = getFirebase();
+        const currentUser = fb?.auth?.currentUser;
+        if (!fb?.db || !currentUser || currentUser.uid !== user.uid) {
+          throw new Error("Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại rồi gửi góp ý.");
+        }
+        const timestamp = serverTimestamp();
+        if (!timestamp) throw new Error("Firebase chưa sẵn sàng để ghi góp ý.");
+        await fb.db.collection("studyFeedback").add({
+          uid: user.uid,
+          text,
+          displayName: cleanText(profile?.displayName || currentUser.displayName, 40) || "Học sinh StudyMap",
+          createdAt: timestamp
+        });
       } else {
         saveLocalFeedback(text);
       }
@@ -2258,19 +2289,6 @@ let initialized = false;
       await loadFeedback(list);
     } catch (error) {
       console.error("Không gửi được góp ý:", error);
-      if (isBackendUnavailable(error)) {
-        try {
-          saveLocalFeedback(text);
-        } catch (storageError) {
-          console.error("Không lưu được góp ý trên thiết bị:", storageError);
-          showNotice(storageError.message, true, status);
-          return;
-        }
-        textarea.value = "";
-        showNotice("Máy chủ chưa kết nối; góp ý hợp lệ đã được lưu cục bộ trên thiết bị này.", false, status);
-        await loadFeedback(list);
-        return;
-      }
       if (error.status === 422) {
         showNotice("Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé", false, status);
         return;
@@ -2291,11 +2309,11 @@ let initialized = false;
     }
   }
 
-  function renderFeedbackList(list, items) {
+  function renderFeedbackList(list, items, warning = "") {
     items = items.filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text)).slice(0, 20);
     list.replaceChildren();
     if (!items.length) {
-      list.append(node("li", "Chưa có góp ý. Ý kiến văn minh của bạn luôn được trân trọng."));
+      list.append(node("li", warning || "Chưa có góp ý. Ý kiến văn minh của bạn luôn được trân trọng."));
       return;
     }
     items.forEach((item) => {
@@ -2303,38 +2321,49 @@ let initialized = false;
       comment.append(node("strong", item.displayName || "Học sinh StudyMap"), node("span", item.text));
       list.append(comment);
     });
+    if (warning) list.append(node("li", warning, "sf-empty"));
   }
 
   async function loadFeedback(list) {
     const stored = readLocal(LOCAL_FEEDBACK_KEY, []);
-    let items = Array.isArray(stored) ? stored : [];
-    try {
-      const result = await api("feedback-list", {}, true);
-      items = [...(Array.isArray(result.feedback) ? result.feedback : []), ...items];
-    } catch (error) {
-      console.warn("Không tải được góp ý công khai:", error.message);
+    const localItems = Array.isArray(stored) ? stored : [];
+    renderFeedbackList(list, localItems, "Đang kết nối góp ý công khai…");
+    if (feedbackUnsubscribe) return;
+    if (!window.firebase?.firestore) {
+      renderFeedbackList(list, localItems, "Firebase chưa sẵn sàng; chỉ hiển thị góp ý trên thiết bị này.");
+      return;
     }
-    renderFeedbackList(list, items);
-    // Thiết lập lắng nghe real-time góp ý từ Firestore (cập nhật liên tục khi có ý kiến mới)
-    if (window.firebase?.firestore && !feedbackUnsubscribe) {
-      try {
-        const db = window.firebase.firestore();
-        feedbackUnsubscribe = db.collection("studyFeedback").orderBy("createdAt", "desc").limit(40).onSnapshot((snap) => {
-          const fbItems = snap.docs.map((doc) => ({
+
+    try {
+      const db = window.firebase.firestore();
+      feedbackUnsubscribe = db.collection("studyFeedback")
+        .orderBy("createdAt", "desc")
+        .limit(40)
+        .onSnapshot((snapshot) => {
+          const publicItems = snapshot.docs.map((doc) => ({
             text: doc.data().text,
             displayName: doc.data().displayName || "Học sinh StudyMap",
             createdAt: doc.data().createdAt?.toDate?.().toISOString() || ""
           })).filter((item) => typeof item.text === "string" && isCivilFeedback(item.text));
-          const stored = readLocal(LOCAL_FEEDBACK_KEY, []);
-          const localItems = Array.isArray(stored) ? stored : [];
-          const merged = [...fbItems, ...localItems].filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text)).slice(0, 20);
+          const currentStored = readLocal(LOCAL_FEEDBACK_KEY, []);
+          const currentLocalItems = Array.isArray(currentStored) ? currentStored : [];
+          const merged = [...publicItems, ...currentLocalItems]
+            .filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text))
+            .slice(0, 20);
           document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
             renderFeedbackList(feedbackList, merged);
           });
+        }, (error) => {
+          console.error("Không thiết lập được lắng nghe góp ý real-time:", error);
+          const currentStored = readLocal(LOCAL_FEEDBACK_KEY, []);
+          const currentLocalItems = Array.isArray(currentStored) ? currentStored : [];
+          document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
+            renderFeedbackList(feedbackList, currentLocalItems, `Không thể tải góp ý công khai: ${error.message}`);
+          });
         });
-      } catch (error) {
-        console.warn("Không thiết lập được lắng nghe góp ý real-time:", error);
-      }
+    } catch (error) {
+      console.error("Không đăng ký được lắng nghe góp ý real-time:", error);
+      renderFeedbackList(list, localItems, `Không thể theo dõi góp ý công khai: ${error.message}`);
     }
   }
 
@@ -2433,6 +2462,10 @@ let initialized = false;
       if (firebaseUser) {
         void setUser(firebaseUser);
       } else {
+        if (profileUnsubscribe) {
+          profileUnsubscribe();
+          profileUnsubscribe = null;
+        }
         user = null;
         profile = null;
         profile = localProfile();

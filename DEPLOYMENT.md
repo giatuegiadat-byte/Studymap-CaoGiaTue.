@@ -3,8 +3,9 @@
 StudyMap is a static HTML/CSS/JavaScript application served by Vercel. There is
 no front-end bundler or compile step. Vercel also deploys the Node.js handlers
 under `api/`; `api/study.js` uses Firebase Admin for authenticated rewards,
-leaderboards, public lesson polls, feedback moderation, limited items, and
-farm transactions.
+leaderboard writes, public lesson polls, limited items, and farm transactions.
+The browser writes moderated feedback directly to Firestore and listens for
+public feedback, leaderboard, and signed-in profile changes in real time.
 
 ## Firebase setup
 
@@ -25,10 +26,10 @@ service-account private key in that file or in any other browser asset.
    Configure these variables for Production and Preview as appropriate, then
    redeploy. Never commit the service-account JSON or its private key.
 4. Deploy `firestore.rules` to the same Firebase project. The browser may read
-   public leaderboard and feedback entries, but profile/score, reward,
-   leaderboard, and feedback writes go through the authenticated Vercel API
-   using Admin credentials. Browser clients do not receive direct write access
-   to those records.
+   public leaderboard and feedback entries and create a feedback document
+   while signed in. Profile reads are limited to the owner. Profile, score,
+   reward, and leaderboard writes remain server-managed so clients cannot
+   forge points, gems, or rewards.
    Publish the rules after every change with `firebase deploy --only firestore:rules`.
    The leaderboard and feedback use Firestore `onSnapshot` listeners, so the
    deployed rules must allow public reads of `studyWeeklyLeaderboards` entries
@@ -43,25 +44,32 @@ a successful cloud write.
 
 Public leaderboard reads and feedback-list reads use the Firebase Web SDK
 directly so they can subscribe to Firestore changes without depending on the
-Vercel API. The Vercel API is still required for authenticated score/reward
-writes and moderated feedback submissions. If `/api/study` returns a Vercel
+Vercel API. The Vercel API remains required for authenticated score/reward and
+leaderboard writes. If `/api/study` returns a Vercel
 `FUNCTION_INVOCATION_FAILED` page, check the Vercel Function Logs, verify the
 project uses Node.js 22, and confirm the Firebase Admin environment variables
 above are set for the Production environment before redeploying.
 
 After a curriculum lesson or practice test is completed, its optional poll
 appears at the end of that activity. Signed-in learning rewards, votes, and
-moderated feedback are recorded through the API; leaderboard and feedback
-lists update from Firestore changes without requiring a manual refresh. Public
-poll totals refresh every five seconds while the activity is visible. Votes
+learning feedback are recorded in Firestore; leaderboard and feedback lists
+update from Firestore changes without requiring a manual refresh. Public poll
+totals refresh every five seconds while the activity is visible. Votes
 made while signed out or while the API is unavailable are explicitly kept on
 that browser only and are not represented as shared cloud votes. On wider
 screens, the ballot and feedback form sit
 side by side above the poll statistics; narrow screens stack them for easier
-touch use. Feedback is checked in both the browser and API before it is saved,
-and the public list filters older entries that do not pass the current check.
+touch use. Feedback is checked in the browser and its Firestore document shape
+and size are checked by Security Rules; the public list filters inappropriate
+legacy entries.
 The leaderboard keeps the top-three podium visible and places remaining ranks
 in a scrollable, collapsible list.
+
+The browser Firebase config currently targets project
+`studymap-caogiatue-160413` (matching its auth domain and the deployed app).
+Do not change only `projectId` to `studymap-caogiatue`: if migrating projects,
+update the full Firebase Web config, Google authorized domains, Firestore
+database/rules, and Vercel Admin service-account environment variables together.
 
 ## Weekly leaderboard rewards
 
