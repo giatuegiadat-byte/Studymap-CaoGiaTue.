@@ -2849,6 +2849,7 @@ body {
 .sf-incubator-claim { grid-column: 3; grid-row: 1 / span 2; min-width: 135px; }
 .sf-incubator-pets { display: flex; gap: 5px; font-size: 1rem; }
 .sf-farm-market { position: relative; z-index: 1; display: grid; gap: 14px; margin: 0 17px; padding: 14px 15px; border: 1px solid rgba(255,255,255,.92); border-radius: 17px; background: linear-gradient(125deg,rgba(246,255,239,.94),rgba(255,255,255,.92)); box-shadow: 0 8px 18px rgba(90,104,57,.07); }
+.sf-farm-market[hidden] { display: none !important; }
 .sf-farm-market-heading { display: flex; align-items: center; gap: 10px; }
 .sf-farm-market-heading > span { display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; border-radius: 13px; background: #e8f4dc; font-size: 1.25rem; }
 .sf-market-section { display: grid; gap: 8px; }
@@ -2891,7 +2892,9 @@ body {
 .sf-animal-portrait { grid-row: span 2; display: grid; width: 43px; height: 43px; place-items: center; border-radius: 14px; background: #fff4d9; font-size: 1.7rem; }
 .sf-animal > strong { color: #486244; font-size: .85rem; }
 .sf-animal > small { color: #779071; font-size: .7rem; }
-.sf-animal button { grid-column: span 2; }
+.sf-animals > .sf-animal-hint { grid-column: 1/-1; margin: -4px 0 0; padding: 0 2px; border: 0; background: transparent; color: #74856a; font-size: .7rem; }
+.sf-animal-actions { grid-column: 1/-1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+.sf-animal-actions button { min-width: 0; min-height: 38px; padding-inline: 6px; white-space: normal; }
 .sf-companion-banner { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; margin: 0 17px; padding: 11px 13px; border: 1px solid #e2d9f4; border-radius: 13px; background: rgba(255,255,255,.76); color: #65549b; font-size: .77rem; }
 .sf-companion-banner > span:first-child { font-size: 1.4rem; }
 @keyframes sf-podium-in { from { opacity: 0; transform: translateY(9px); } }
@@ -3123,7 +3126,9 @@ body {
 }
 .sf-pasture-label { position: relative; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 10px 13px; border-bottom: 1px solid #d5e5c7; background: rgba(255,255,255,.74); color: #4a6942; font-size: .78rem; font-weight: 850; }
 .sf-pasture-label > span:first-child { font-size: 1.15rem; }
-.sf-pasture-label small { margin-left: auto; color: #7e9274; font-size: .69rem; }
+.sf-pasture-label small { color: #7e9274; font-size: .69rem; white-space: nowrap; }
+.sf-market-toggle { min-height: 34px; margin-left: auto; padding: 6px 10px; border: 1px solid #bdd8a8; border-radius: 10px; background: #f8fff2; color: #4c7846; font: inherit; font-size: .69rem; font-weight: 850; cursor: pointer; }
+.sf-market-toggle:hover { background: #ebf8df; }
 .sf-pasture-land {
   position: relative;
   height: 232px;
@@ -3255,6 +3260,10 @@ body {
 .sf-farm-scene.sf-action-success { animation: sf-farm-action-glow .65s ease; }
 @keyframes sf-companion-wander { 0% { right: 7%; transform: translateY(0); } 50% { transform: translateY(-7px); } 100% { right: 72%; transform: translateY(1px); } }
 @media (max-width: 640px) {
+  .sf-pasture-label { flex-wrap: wrap; }
+  .sf-pasture-label > span:nth-child(2) { flex: 1; }
+  .sf-market-toggle { order: 4; width: 100%; margin-left: 0; }
+  .sf-pasture-label small { margin-left: auto; }
   .sf-profile-hero { min-height: 156px; gap: 12px; padding: 17px 12px; }
   .sf-avatar-frame { padding: 5px; border-radius: 23px; }
   .sf-avatar { width: 65px; height: 65px; border-radius: 18px; font-size: 2.05rem; }
@@ -3606,6 +3615,14 @@ body {
 .sf-roaming-animal[data-kind="sheep"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#fff,#eee9dd 70%,#d5cdbc); }
 .sf-roaming-animal[data-kind="bee"] { background: radial-gradient(ellipse at 31% 19%,#fff6ca,transparent 32%),linear-gradient(145deg,#fff1ad,#e8c347 70%,#d49c32); }
 .sf-roaming-animal[data-kind="rabbit"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#fff,#f1e5de 70%,#dbc5b9); }
+.sf-roaming-farm-pet[data-kind="farm-pet-common"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#fff9df,#ddc99a 70%,#bca26b); }
+.sf-roaming-farm-pet[data-kind="farm-pet-uncommon"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#efffe6,#a8d58d 70%,#6eaa62); }
+.sf-roaming-farm-pet[data-kind="farm-pet-rare"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#edf7ff,#9dc8ef 70%,#6d91d0); }
+.sf-roaming-farm-pet[data-kind="farm-pet-legendary"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#fff5d8,#f1bb63 70%,#d87b43); }
+.sf-roaming-farm-pet[data-kind="farm-pet-mythical"],
+.sf-roaming-farm-pet[data-kind="farm-pet-divine"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#fff0ff,#d6a5ea 70%,#9861c1); }
+.sf-roaming-farm-pet[data-kind="farm-pet-prismatic"],
+.sf-roaming-farm-pet[data-kind="farm-pet-transcendent"] { background: radial-gradient(ellipse at 31% 19%,#fff,transparent 32%),linear-gradient(145deg,#f9f0ff,#d1b4ff 35%,#9ee3e5 70%,#f1bd76); }
 .sf-roaming-animal:nth-child(even) { bottom: 35px; }
 .sf-roaming-companion {
   position: absolute;
@@ -3763,12 +3780,12 @@ body {
   50% { transform: translate3d(0,-3px,14px) rotate(1deg); }
 }
 @keyframes sf-animal-roam-3d {
-  0%,4% { transform: translate3d(0,0,8px) rotate(-2deg) scaleX(1); }
-  18% { transform: translate3d(calc(var(--animal-travel,60%) * .34),-5px,8px) rotate(1deg) scaleX(1); }
-  42% { transform: translate3d(var(--animal-travel,60%),0,8px) rotate(-1deg) scaleX(1); }
-  46%,50% { transform: translate3d(var(--animal-travel,60%),0,8px) rotate(1deg) scaleX(-1); }
-  70% { transform: translate3d(calc(var(--animal-travel,60%) * .48),-4px,8px) rotate(-1deg) scaleX(-1); }
-  96%,100% { transform: translate3d(0,0,8px) rotate(1deg) scaleX(-1); }
+  0%,4% { left: var(--animal-home,3%); transform: translateY(0) rotate(-2deg) scaleX(1); }
+  18% { left: var(--animal-midpoint,32%); transform: translateY(-5px) rotate(1deg) scaleX(1); }
+  42% { left: var(--animal-destination,63%); transform: translateY(0) rotate(-1deg) scaleX(1); }
+  46%,50% { left: var(--animal-destination,63%); transform: translateY(0) rotate(1deg) scaleX(-1); }
+  70% { left: var(--animal-return-point,48%); transform: translateY(-4px) rotate(-1deg) scaleX(-1); }
+  96%,100% { left: var(--animal-home,3%); transform: translateY(0) rotate(1deg) scaleX(-1); }
 }
 @keyframes sf-pet-idle {
   0%,100% { transform: translateY(0) rotate(-2deg); }

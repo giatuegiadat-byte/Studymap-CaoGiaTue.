@@ -20,11 +20,11 @@
     owl: "🦉", fox: "🦊", "moon-cat": "🐈‍⬛", "season-pet": "🦄", "top-dragon": "🐉✨"
   };
   const ANIMALS = {
-    chicken: { name: "Gà đẻ trứng", icon: "🐔", interval: 30 * 60 * 1000 },
-    cow: { name: "Bò sữa", icon: "🐄", interval: 2 * 60 * 60 * 1000 },
-    sheep: { name: "Cừu lấy lông", icon: "🐑", interval: 90 * 60 * 1000 },
-    bee: { name: "Ong lấy mật", icon: "🐝", interval: 75 * 60 * 1000 },
-    rabbit: { name: "Thỏ vườn", icon: "🐇", interval: 45 * 60 * 1000 }
+    chicken: { name: "Gà đẻ trứng", icon: "🐔", product: "egg", sellGems: 2, interval: 30 * 60 * 1000 },
+    cow: { name: "Bò sữa", icon: "🐄", product: "milk", sellGems: 4, interval: 2 * 60 * 60 * 1000 },
+    sheep: { name: "Cừu lấy lông", icon: "🐑", product: "wool", sellGems: 3, interval: 90 * 60 * 1000 },
+    bee: { name: "Ong lấy mật", icon: "🐝", product: "honey", sellGems: 5, interval: 75 * 60 * 1000 },
+    rabbit: { name: "Thỏ vườn", icon: "🐇", product: "carrot", sellGems: 1, interval: 45 * 60 * 1000 }
   };
   const CROP_ICONS = { common: "🌱", rare: "🌟" };
   const FARM_CATALOG = window.StudyMapFarmCatalog || { seeds: [], pets: [], eggs: [] };
@@ -88,7 +88,9 @@
   let leaderboardRequestSequence = 0;
   let farmRequestSequence = 0;
   let farmGrowthTimer = null;
+  let farmRefreshTimer = null;
   let farmWeatherTimer = null;
+  let farmMarketOpen = false;
   let userGeneration = 0;
 let leaderboardRank = null;
 let leaderboardScope = "";
@@ -582,16 +584,6 @@ let initialized = false;
       }
       animal.happiness = Math.min(5, (Number(animal.happiness) || 0) + 1);
       animal.lastCareAt = now;
-    } else if (operation === "breed") {
-      const parent = state.animals.find((item) => item.id === extra.animalId);
-      const partner = parent && state.animals.find((item) => item.id !== parent.id && item.kind === parent.kind);
-      if (!parent || !partner || state.animals.length >= 10) throw new Error("Cần hai vật nuôi cùng loài và còn chỗ trong chuồng (tối đa 10 con).");
-      const cycle = 7 * 24 * 60 * 60 * 1000;
-      if ([parent, partner].some((animal) => Number(animal.happiness) < 3 || now - Number(animal.bornAt) < 3 * 24 * 60 * 60 * 1000 || now - Number(animal.lastBreedAt || animal.bornAt) < cycle)) {
-        throw new Error("Hãy chăm sóc vật nuôi đủ 3 lần và chờ hết chu kỳ 7 ngày nhé.");
-      }
-      state.animals = state.animals.map((animal) => animal.kind === parent.kind ? { ...animal, lastBreedAt: now, happiness: 0 } : animal);
-      state.animals.push({ id: `${now}-${Math.random()}`, kind: parent.kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now, happiness: 0 });
     } else {
       throw new Error("Thao tác nông trại không hợp lệ.");
     }
@@ -672,9 +664,8 @@ let initialized = false;
         <div class="sf-garden-title"><span>🌿</span><div><strong>Vườn cây</strong><small>6 ô đất · cây cần thời gian lớn lên</small></div></div>
         <div class="sf-plots" id="sf-plots"></div>
         <section class="sf-incubator" id="sf-incubator" aria-label="Ổ ấp trứng trong vườn"></section>
-        <section class="sf-farm-market" id="sf-farm-market" aria-label="Thẩm định và bán pet, nông sản"></section>
         <div class="sf-pasture">
-          <div class="sf-pasture-label"><span>🐄</span><span>Đồng cỏ của đàn vật nuôi</span><small id="sf-pasture-count">0/10</small></div>
+          <div class="sf-pasture-label"><span>🐄</span><span>Đồng cỏ của đàn vật nuôi</span><button class="sf-market-toggle" id="sf-toggle-farm-market" type="button" aria-expanded="false" aria-controls="sf-farm-market">💰 Bán pet & nông sản</button><small id="sf-pasture-count">0/10</small></div>
           <div class="sf-pasture-land" aria-label="Vật nuôi dạo chơi trên đồng cỏ">
             <span class="sf-pasture-fence" aria-hidden="true"></span>
             <span class="sf-pasture-path" aria-hidden="true"></span>
@@ -695,6 +686,7 @@ let initialized = false;
           </div>
           <p class="sf-pasture-empty" id="sf-pasture-empty">Đồng cỏ đang chờ những người bạn đầu tiên của bạn.</p>
         </div>
+        <section class="sf-farm-market" id="sf-farm-market" aria-label="Thẩm định và bán pet, nông sản" hidden></section>
         <p class="sf-farm-note">🌱 Cây hiếm có thời gian lớn lâu hơn. Hạt và trứng được mua bằng kim cương; tưới nước miễn phí.</p>
         <div class="sf-farm-toolbar">
           <label>Cửa hàng hạt giống<select id="sf-seed-kind"></select></label>
@@ -739,6 +731,10 @@ let initialized = false;
     });
     document.getElementById("sf-open-farm").addEventListener("click", openFarmPage);
     document.getElementById("sf-back-farm").addEventListener("click", closeFarmPage);
+    document.getElementById("sf-toggle-farm-market").addEventListener("click", () => {
+      farmMarketOpen = !farmMarketOpen;
+      renderFarmMarket();
+    });
     ["sf-display-name", "sf-grade", "sf-avatar-choice", "sf-pet-choice"].forEach((id) => {
       document.getElementById(id).addEventListener("input", renderProfilePreview);
       document.getElementById(id).addEventListener("change", renderProfilePreview);
@@ -811,6 +807,9 @@ let initialized = false;
     page.classList.remove("an");
     page.setAttribute("aria-label", "Khu vườn của mình");
     if (farmGrowthTimer === null) farmGrowthTimer = window.setInterval(updateCropProgress, 1_000);
+    if (farmRefreshTimer === null) farmRefreshTimer = window.setInterval(() => {
+      if (document.body.classList.contains("sf-farm-screen-active")) void loadFarm();
+    }, 60_000);
     updateCropProgress();
     loadFarm();
   }
@@ -823,6 +822,10 @@ let initialized = false;
     if (farmGrowthTimer !== null) {
       window.clearInterval(farmGrowthTimer);
       farmGrowthTimer = null;
+    }
+    if (farmRefreshTimer !== null) {
+      window.clearInterval(farmRefreshTimer);
+      farmRefreshTimer = null;
     }
     document.getElementById("sf-open-farm")?.focus({ preventScroll: true });
   }
@@ -1813,7 +1816,10 @@ let initialized = false;
       state.pets = state.pets.filter((item) => item.instanceId !== pet.instanceId);
       state.equippedPets = (state.equippedPets || []).filter((id) => id !== pet.instanceId);
     } else if (operation === "sell-produce") {
-      const seed = FARM_CATALOG.seeds.find((item) => item.id === extra.seedId);
+      const seed = FARM_CATALOG.seeds.find((item) => item.id === extra.seedId)
+        || Object.values(ANIMALS)
+          .filter((item) => item.product === extra.seedId)
+          .map((item) => ({ ...item, id: item.product }))[0];
       const quantity = Number(state.produce?.[seed?.id]) || 0;
       if (!seed || !Number.isSafeInteger(seed.sellGems) || seed.sellGems <= 0) throw new Error("Nông sản này chưa có giá bán hợp lệ.");
       if (quantity <= 0) throw new Error("Bạn chưa có nông sản này để bán.");
@@ -1857,20 +1863,6 @@ let initialized = false;
       }
       animal.happiness = Math.min(5, (Number(animal.happiness) || 0) + 1);
       animal.lastCareAt = now;
-    } else if (operation === "breed") {
-      const parent = state.animals.find((item) => item.id === extra.animalId);
-      const partner = parent && state.animals.find((item) => item.id !== parent.id && item.kind === parent.kind);
-      if (!parent || !partner || state.animals.length >= 10) throw new Error("Cần hai vật nuôi cùng loài và còn chỗ trong chuồng (tối đa 10 con).");
-      const cycle = 7 * 24 * 60 * 60 * 1000;
-      if ([parent, partner].some((animal) => Number(animal.happiness) < 3
-        || now - Number(animal.bornAt) < 3 * 24 * 60 * 60 * 1000
-        || now - Number(animal.lastBreedAt || animal.bornAt) < cycle)) {
-        throw new Error("Hãy chăm sóc vật nuôi đủ 3 lần và chờ hết chu kỳ 7 ngày nhé.");
-      }
-      state.animals = state.animals.map((animal) => animal.kind === parent.kind
-        ? { ...animal, lastBreedAt: now, happiness: 0 }
-        : animal);
-      state.animals.push({ id: `${now}-${Math.random()}`, kind: parent.kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now, happiness: 0 });
     }
     writeLocal(LOCAL_FARM_KEY, state);
     return state;
@@ -1961,22 +1953,16 @@ let initialized = false;
         harvest.disabled = percent < 100;
         harvest.addEventListener("click", () => farmAction("harvest", { slot }));
         plot.append(harvest);
-        const sellPrice = cropSeed?.sellGems || 1;
-        const sell = node("button", `Thẩm định / bán cây · +${sellPrice} 💎`, "sf-game-action sf-market-sell");
-        sell.type = "button";
-        sell.title = "Giá bán cố định theo độ hiếm của cây.";
-        sell.addEventListener("click", () => {
-          if (!window.confirm(`Thẩm định ${cropSeed?.name || "cây trồng"}: ${sellPrice} 💎. Bán cây này khỏi ô vườn?`)) return;
-          void farmAction("sell-crop", { slot });
-        });
-        plot.append(sell);
       }
       plotRoot.append(plot);
     });
     renderEggIncubator();
     renderFarmMarket();
     const animalRoot = document.getElementById("sf-animals");
-    animalRoot.replaceChildren(node("h4", `🐓 Chuồng trại · ${(farm.animals || []).length}/10`));
+    animalRoot.replaceChildren(
+      node("h4", `🐓 Chuồng trại · ${(farm.animals || []).length}/10`),
+      node("p", "Vật nuôi tự sinh sôi khi đủ thân thiết và trưởng thành; bạn chỉ cần chăm sóc, thu hoạch khi sẵn sàng.", "sf-animal-hint")
+    );
     const pasture = document.getElementById("sf-roaming-animals");
     const pastureEmpty = document.getElementById("sf-pasture-empty");
     const pastureCount = document.getElementById("sf-pasture-count");
@@ -1990,29 +1976,60 @@ let initialized = false;
         roamingAnimal.setAttribute("aria-label", `${config.name} đang đi lại trên đồng cỏ`);
         roamingAnimal.style.setProperty("--animal-delay", `${index * -2.7}s`);
         roamingAnimal.style.setProperty("--animal-speed", `${16 + index * 2.5}s`);
+        const home = (index * 13) % 70;
+        roamingAnimal.style.setProperty("--animal-home", `${home}%`);
+        const destination = Math.min(86, home + Math.max(12, 86 - home));
+        roamingAnimal.style.setProperty("--animal-destination", `${destination}%`);
+        roamingAnimal.style.setProperty("--animal-midpoint", `${home + (destination - home) * 0.34}%`);
+        roamingAnimal.style.setProperty("--animal-return-point", `${home + (destination - home) * 0.48}%`);
         pasture.append(roamingAnimal);
       });
+      (farm.pets || []).slice(0, 20).forEach((instance, index) => {
+        const config = FARM_CATALOG.pets.find((pet) => pet.id === instance.kind);
+        if (!config) return;
+        const roamingPet = node("span", config.icon, "sf-roaming-animal sf-roaming-farm-pet");
+        roamingPet.dataset.kind = `farm-pet-${config.rarity}`;
+        roamingPet.title = `${config.name} · Pet trong vườn`;
+        roamingPet.setAttribute("aria-label", `${config.name} đang dạo chơi trong vườn`);
+        roamingPet.style.setProperty("--animal-delay", `${(index + (farm.animals || []).length) * -2.7}s`);
+        roamingPet.style.setProperty("--animal-speed", `${17 + index * 1.8}s`);
+        const home = ((index + (farm.animals || []).length) * 13) % 70;
+        roamingPet.style.setProperty("--animal-home", `${home}%`);
+        const destination = Math.min(86, home + Math.max(12, 86 - home));
+        roamingPet.style.setProperty("--animal-destination", `${destination}%`);
+        roamingPet.style.setProperty("--animal-midpoint", `${home + (destination - home) * 0.34}%`);
+        roamingPet.style.setProperty("--animal-return-point", `${home + (destination - home) * 0.48}%`);
+        pasture.append(roamingPet);
+      });
     }
-    if (pastureCount) pastureCount.textContent = `${(farm.animals || []).length}/10`;
-    if (pastureEmpty) pastureEmpty.hidden = Boolean(farm.animals?.length);
-    if (!farm.animals?.length) animalRoot.append(node("p", "Nông trại chưa có vật nuôi. Thu hoạch cây để tích xu và nhận nuôi nhé."));
+    if (pastureCount) pastureCount.textContent = `${(farm.animals || []).length}/10 vật nuôi · ${(farm.pets || []).length} pet`;
+    if (pastureEmpty) pastureEmpty.hidden = Boolean(farm.animals?.length || farm.pets?.length);
+    if (!farm.animals?.length) animalRoot.append(node("p", "Chưa có vật nuôi. Chọn bạn mới bên dưới để bắt đầu chăm sóc."));
     (farm.animals || []).forEach((animal) => {
       const config = ANIMALS[animal.kind];
       if (!config) return;
       const card = node("article", undefined, "sf-animal");
-      card.append(node("span", config.icon, "sf-animal-portrait"), node("strong", config.name), node("small", `💚 ${Number(animal.happiness) || 0}/5`));
-      const care = node("button", "🤲 Chăm sóc", "sf-game-action");
+      const lastCollectedAt = Number(animal.lastCollectedAt || animal.bornAt);
+      const lastCareAt = Number(animal.lastCareAt || 0);
+      card.dataset.collectReadyAt = String(lastCollectedAt + config.interval);
+      card.dataset.careReadyAt = String(lastCareAt + 12 * 60 * 60 * 1000);
+      card.dataset.kind = animal.kind;
+      card.append(node("span", config.icon, "sf-animal-portrait"), node("strong", config.name), node("small", `💚 ${Number(animal.happiness) || 0}/5 thân thiết`));
+      const actions = node("div", undefined, "sf-animal-actions");
+      const care = node("button", "🍎 Cho ăn", "sf-game-action");
       care.type = "button";
+      care.dataset.action = "care";
+      care.title = "Cho ăn để tăng thân thiết. Mỗi thú có thể được chăm sóc sau 12 giờ.";
       care.addEventListener("click", () => farmAction("care", { animalId: animal.id }));
       const product = node("button", "🧺 Thu hoạch", "sf-game-action");
       product.type = "button";
+      product.dataset.action = "collect";
       product.addEventListener("click", () => farmAction("collect", { animalId: animal.id }));
-      const breed = node("button", "🐣 Sinh sôi", "sf-game-action");
-      breed.type = "button";
-      breed.addEventListener("click", () => farmAction("breed", { animalId: animal.id }));
-      card.append(care, product, breed);
+      actions.append(care, product);
+      card.append(actions);
       animalRoot.append(card);
     });
+    updateFarmAnimalActions();
     updateEggActions();
     scheduleFarmWeatherRefresh();
     renderFarmCompanion();
@@ -2035,6 +2052,27 @@ let initialized = false;
       if (harvest) harvest.disabled = percent < 100;
     });
     updateEggIncubationProgress();
+    updateFarmAnimalActions();
+  }
+
+  function updateFarmAnimalActions() {
+    document.querySelectorAll(".sf-animal").forEach((card) => {
+      const care = card.querySelector('[data-action="care"]');
+      const collect = card.querySelector('[data-action="collect"]');
+      const careReadyAt = Number(card.dataset.careReadyAt);
+      const collectReadyAt = Number(card.dataset.collectReadyAt);
+      const careRemaining = careReadyAt - Date.now();
+      const collectRemaining = collectReadyAt - Date.now();
+      if (care) {
+        care.disabled = careRemaining > 0;
+        care.textContent = careRemaining > 0 ? `🍎 Cho ăn sau ${formatRemainingTime(careRemaining)}` : "🍎 Cho ăn";
+      }
+      if (collect) {
+        collect.disabled = collectRemaining > 0;
+        collect.textContent = collectRemaining > 0 ? `🧺 Còn ${formatRemainingTime(collectRemaining)}` : "🧺 Thu hoạch";
+        collect.title = collectRemaining > 0 ? "Nông sản của thú chưa sẵn sàng." : "Thu hoạch nông sản đã sẵn sàng.";
+      }
+    });
   }
 
   function formatRemainingTime(milliseconds) {
@@ -2140,12 +2178,22 @@ let initialized = false;
   function renderFarmMarket() {
     const market = document.getElementById("sf-farm-market");
     if (!market) return;
+    market.hidden = !farmMarketOpen;
+    const toggle = document.getElementById("sf-toggle-farm-market");
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", String(farmMarketOpen));
+      toggle.textContent = farmMarketOpen ? "Đóng quầy bán" : "💰 Bán pet & nông sản";
+    }
+    if (!farmMarketOpen) {
+      market.replaceChildren();
+      return;
+    }
     market.replaceChildren();
     const heading = node("div", undefined, "sf-farm-market-heading");
     heading.append(node("span", "💰"), node("div", undefined, "sf-incubator-title"));
     heading.querySelector(".sf-incubator-title").append(
-      node("strong", "Thẩm định & bán"),
-      node("small", "Giá cố định theo độ hiếm; nông sản bán theo toàn bộ số đang có.")
+      node("strong", "Quầy thẩm định & bán"),
+      node("small", "Xem giá trước khi xác nhận. Bán cây đang trồng, pet trong vườn hoặc nông sản đã thu hoạch.")
     );
     market.append(heading);
 
@@ -2176,23 +2224,71 @@ let initialized = false;
     petsSection.append(petGrid);
     market.append(petsSection);
 
+    const cropSection = node("div", undefined, "sf-market-section");
+    cropSection.append(node("h4", "🌱 Cây đang trồng"));
+    const cropGrid = node("div", undefined, "sf-market-grid");
+    (farm?.plots || []).forEach((crop, slot) => {
+      if (!crop) return;
+      const seed = FARM_CATALOG.seeds.find((item) => item.id === crop.seedId);
+      if (!seed) return;
+      const price = seed.sellGems || 1;
+      const card = node("article", undefined, "sf-market-card");
+      card.append(
+        node("span", seed.icon, "sf-market-icon"),
+        node("strong", `${seed.name} · Ô ${slot + 1}`),
+        node("small", `Giá thẩm định cố định: ${price} 💎`)
+      );
+      const sell = node("button", `Bán cây · +${price} 💎`, "sf-game-action sf-market-sell");
+      sell.type = "button";
+      sell.addEventListener("click", () => {
+        if (!window.confirm(`Thẩm định ${seed.name}: ${price} 💎. Bán cây ở ô ${slot + 1}?`)) return;
+        void farmAction("sell-crop", { slot });
+      });
+      card.append(sell);
+      cropGrid.append(card);
+    });
+    if (!cropGrid.childElementCount) cropGrid.append(node("p", "Chưa có cây đang trồng để bán."));
+    cropSection.append(cropGrid);
+    market.append(cropSection);
+
     const produceSection = node("div", undefined, "sf-market-section");
     produceSection.append(node("h4", "🌾 Nông sản đã thu hoạch"));
     const produceGrid = node("div", undefined, "sf-market-grid");
-    FARM_CATALOG.seeds.forEach((seed) => {
+    const produceCatalog = new Map(FARM_CATALOG.seeds.map((seed) => [seed.id, {
+      id: seed.id, name: seed.name, icon: seed.icon, sellGems: seed.sellGems
+    }]));
+    const animalProductNames = {
+      egg: ["Trứng gà", "🥚"],
+      milk: ["Sữa", "🥛"],
+      wool: ["Len", "🧶"],
+      honey: ["Mật ong", "🍯"]
+    };
+    Object.values(ANIMALS).forEach((animal) => {
+      if (!produceCatalog.has(animal.product) && animalProductNames[animal.product]) {
+        produceCatalog.set(animal.product, {
+          id: animal.product,
+          name: animalProductNames[animal.product][0],
+          icon: animalProductNames[animal.product][1],
+          sellGems: animal.sellGems
+        });
+      }
+    });
+    produceCatalog.forEach((seed) => {
       const quantity = Number(farm?.produce?.[seed.id]) || 0;
       if (quantity <= 0) return;
       const total = quantity * seed.sellGems;
       const card = node("article", undefined, "sf-market-card");
+      const produceName = animalProductNames[seed.id]?.[0] || seed.name;
+      const produceIcon = animalProductNames[seed.id]?.[1] || seed.icon;
       card.append(
-        node("span", seed.icon, "sf-market-icon"),
-        node("strong", `${seed.name} × ${quantity}`),
+        node("span", produceIcon, "sf-market-icon"),
+        node("strong", `${produceName} × ${quantity}`),
         node("small", `${seed.sellGems} 💎/quả · Tổng thẩm định ${total} 💎`)
       );
       const sell = node("button", `Bán tất cả · +${total} 💎`, "sf-game-action sf-market-sell");
       sell.type = "button";
       sell.addEventListener("click", () => {
-        if (!window.confirm(`Thẩm định ${quantity} ${seed.name}: ${total} 💎. Bán toàn bộ số nông sản này?`)) return;
+        if (!window.confirm(`Thẩm định ${quantity} ${produceName}: ${total} 💎. Bán toàn bộ số nông sản này?`)) return;
         void farmAction("sell-produce", { seedId: seed.id });
       });
       card.append(sell);

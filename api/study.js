@@ -56,6 +56,7 @@ const SEEDS_BY_ID = new Map(FARM_CATALOG.seeds.map((seed) => [seed.id, seed]));
 const PETS_BY_ID = new Map(FARM_CATALOG.pets.map((pet) => [pet.id, pet]));
 const EGGS_BY_ID = new Map(FARM_CATALOG.eggs.map((egg) => [egg.id, egg]));
 const PET_EFFECT_BONUS = { common: 0.01, uncommon: 0.015, rare: 0.02, legendary: 0.03, mythical: 0.04, divine: 0.05 };
+const FARM_PRODUCE_PRICES = { egg: 2, milk: 4, wool: 3, honey: 5 };
 const ANIMAL_TYPES = {
   chicken: { cost: 12, product: "egg", interval: 30 * 60 * 1000, emoji: "🐔" },
   cow: { cost: 35, product: "milk", interval: 2 * 60 * 60 * 1000, emoji: "🐄" },
@@ -352,9 +353,10 @@ function farmState(value) {
       : crop.kind === "rare" ? "dragon-fruit" : crop.kind === "common" ? "carrot" : "";
     return seedId ? { ...crop, seedId } : null;
   });
-  const produce = Object.fromEntries(FARM_CATALOG.seeds.map((seed) => [
-    seed.id,
-    Math.max(0, Math.min(999, Math.floor(Number(value.produce?.[seed.id]) || 0)))
+  const produceIds = [...FARM_CATALOG.seeds.map((seed) => seed.id), ...Object.keys(FARM_PRODUCE_PRICES)];
+  const produce = Object.fromEntries(produceIds.map((id) => [
+    id,
+    Math.max(0, Math.min(999, Math.floor(Number(value.produce?.[id]) || 0)))
   ]));
   produce.carrot = Math.min(999, produce.carrot + Math.max(0, Math.floor(Number(value.produce?.fruit) || 0)));
   produce["dragon-fruit"] = Math.min(999, produce["dragon-fruit"] + Math.max(0, Math.floor(Number(value.produce?.["rare-fruit"]) || 0)));
@@ -868,70 +870,69 @@ async function handler(req, res) {
 
     if (action === "farm-read") {
       const farmRef = db.collection("studyFarms").doc(uid);
-      const farmSnapshot = await farmRef.get();
-      const state = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
-      const now = Date.now();
-      let changed = refreshFarmWeather(state, now)
-        || !farmSnapshot.exists
-        || state.weatherAt !== (farmSnapshot.data()?.weatherAt || 0);
-      if (!state.starterAnimalGranted) {
-        if (!state.animals.length) {
-          state.animals.push({
-            id: crypto.randomUUID(),
-            kind: "chicken",
-            bornAt: now,
-            lastCollectedAt: 0,
-            lastBreedAt: now,
-            happiness: 1
-          });
-        }
-        state.starterAnimalGranted = true;
-        changed = true;
-      }
-      state.plots.forEach((crop, index) => {
-        if (!crop) return;
-        const seedId = crop.seedId || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
-        const seedBag = Number(state.seeds[seedId]) || 0;
-        const seedCap = 99;
-        if (seedBag >= seedCap) return;
-        if (now - Number(crop.plantedAt) >= 24 * 60 * 60 * 1000
-          && now - Number(crop.lastSeedAt || crop.plantedAt) >= 7 * 24 * 60 * 60 * 1000) {
-          state.seeds[seedId] = seedBag + 1;
-          state.plots[index] = { ...crop, seedId, lastSeedAt: now };
+      const state = await db.runTransaction(async (transaction) => {
+        const farmSnapshot = await transaction.get(farmRef);
+        const saved = farmSnapshot.exists ? farmSnapshot.data() : null;
+        const current = farmState(saved);
+        const now = Date.now();
+        let changed = refreshFarmWeather(current, now) || !farmSnapshot.exists;
+        if (!current.starterAnimalGranted) {
+          if (!current.animals.length) {
+            current.animals.push({
+              id: crypto.randomUUID(),
+              kind: "chicken",
+              bornAt: now,
+              lastCollectedAt: 0,
+              lastBreedAt: now,
+              happiness: 1
+            });
+          }
+          current.starterAnimalGranted = true;
           changed = true;
         }
+        current.plots.forEach((crop, index) => {
+          if (!crop) return;
+          const seedId = crop.seedId || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
+          if ((Number(current.seeds[seedId]) || 0) >= 99
+            || now - Number(crop.plantedAt) < 24 * 60 * 60 * 1000
+            || now - Number(crop.lastSeedAt || crop.plantedAt) < 7 * 24 * 60 * 60 * 1000) return;
+          current.seeds[seedId] += 1;
+          current.plots[index] = { ...crop, seedId, lastSeedAt: now };
+          changed = true;
+        });
+        if (current.animals.length < FARM_ANIMAL_LIMIT) {
+          const counts = current.animals.reduce((result, animal) => {
+            result[animal.kind] = (result[animal.kind] || 0) + 1;
+            return result;
+          }, {});
+          const parent = current.animals.find((animal) =>
+            counts[animal.kind] > 1
+            && now - Number(animal.bornAt) >= 3 * 24 * 60 * 60 * 1000
+            && now - Number(animal.lastBreedAt || animal.bornAt) >= 7 * 24 * 60 * 60 * 1000
+            && Number(animal.happiness) >= 3
+            && current.animals.some((partner) => partner.id !== animal.id
+              && partner.kind === animal.kind
+              && Number(partner.happiness) >= 3
+              && now - Number(partner.bornAt) >= 3 * 24 * 60 * 60 * 1000
+              && now - Number(partner.lastBreedAt || partner.bornAt) >= 7 * 24 * 60 * 60 * 1000));
+          if (parent) {
+            current.animals = current.animals.map((animal) => animal.kind === parent.kind
+              ? { ...animal, lastBreedAt: now, happiness: 0 }
+              : animal);
+            current.animals.push({
+              id: crypto.randomUUID(),
+              kind: parent.kind,
+              bornAt: now,
+              lastCollectedAt: 0,
+              lastBreedAt: now,
+              happiness: 0
+            });
+            changed = true;
+          }
+        }
+        if (changed) transaction.set(farmRef, current);
+        return current;
       });
-      if (state.animals.length < FARM_ANIMAL_LIMIT) {
-        const counts = state.animals.reduce((result, animal) => {
-          result[animal.kind] = (result[animal.kind] || 0) + 1;
-          return result;
-        }, {});
-        const parent = state.animals.find((animal) =>
-          counts[animal.kind] > 1
-          && now - Number(animal.bornAt) >= 3 * 24 * 60 * 60 * 1000
-          && now - Number(animal.lastBreedAt || animal.bornAt) >= 7 * 24 * 60 * 60 * 1000
-          && Number(animal.happiness) >= 3
-          && state.animals.some((partner) => partner.id !== animal.id
-            && partner.kind === animal.kind
-            && Number(partner.happiness) >= 3
-            && now - Number(partner.bornAt) >= 3 * 24 * 60 * 60 * 1000
-            && now - Number(partner.lastBreedAt || partner.bornAt) >= 7 * 24 * 60 * 60 * 1000));
-        if (parent) {
-          state.animals = state.animals.map((animal) => animal.kind === parent.kind
-            ? { ...animal, lastBreedAt: now, happiness: 0 }
-            : animal);
-          state.animals.push({
-            id: crypto.randomUUID(),
-            kind: parent.kind,
-            bornAt: now,
-            lastCollectedAt: 0,
-            lastBreedAt: now,
-            happiness: 0
-          });
-          changed = true;
-        }
-      }
-      if (changed) await farmRef.set(state, { merge: true });
       return json(res, 200, { farm: state });
     }
 
@@ -1016,18 +1017,20 @@ async function handler(req, res) {
           state.equippedPets = state.equippedPets.filter((id) => id !== instanceId);
           transaction.set(profileRef, { gems: updatedGems }, { merge: true });
         } else if (operation === "sell-produce") {
-          const seed = SEEDS_BY_ID.get(String(req.body.seedId || ""));
-          if (!seed || !Number.isSafeInteger(seed.sellGems) || seed.sellGems <= 0) return { error: "Nông sản này chưa có giá bán hợp lệ." };
-          const quantity = Number(state.produce[seed.id]) || 0;
+          const produceId = String(req.body.seedId || "");
+          const seed = SEEDS_BY_ID.get(produceId);
+          const sellGems = seed?.sellGems || FARM_PRODUCE_PRICES[produceId];
+          if (!Number.isSafeInteger(sellGems) || sellGems <= 0) return { error: "Nông sản này chưa có giá bán hợp lệ." };
+          const quantity = Number(state.produce[produceId]) || 0;
           if (quantity <= 0) return { error: "Bạn chưa có nông sản này để bán." };
           const profileRef = db.collection("studyProfiles").doc(uid);
           const profileSnapshot = await transaction.get(profileRef);
           const currentProfile = profileSnapshot.exists ? profileSnapshot.data() : profile;
-          const sale = quantity * seed.sellGems;
+          const sale = quantity * sellGems;
           const gems = currentGemBalance(currentProfile.gems);
           updatedGems = Math.min(1_000_000_000, gems + sale);
           earnedGems = updatedGems - gems;
-          state.produce[seed.id] = 0;
+          state.produce[produceId] = 0;
           transaction.set(profileRef, { gems: updatedGems }, { merge: true });
         } else if (operation === "sell-crop") {
           const slot = Number(req.body.slot);
@@ -1105,22 +1108,6 @@ async function handler(req, res) {
           state.animals = state.animals.map((item) => item.id === animal.id
             ? { ...item, happiness: Math.min(5, (Number(item.happiness) || 0) + 1), lastCareAt: now }
             : item);
-        } else if (operation === "breed") {
-          const parent = state.animals.find((item) => item.id === req.body.animalId);
-          const partner = parent && state.animals.find((item) => item.id !== parent.id && item.kind === parent.kind);
-          if (!parent || !partner || state.animals.length >= FARM_ANIMAL_LIMIT) {
-            return { error: `Cần hai vật nuôi cùng loài và còn chỗ trong chuồng (tối đa ${FARM_ANIMAL_LIMIT} con).` };
-          }
-          const cycle = 7 * 24 * 60 * 60 * 1000;
-          if ([parent, partner].some((animal) => now - Number(animal.bornAt) < 3 * 24 * 60 * 60 * 1000
-            || now - Number(animal.lastBreedAt || animal.bornAt) < cycle
-            || Number(animal.happiness) < 3)) {
-            return { error: "Hãy chăm sóc vật nuôi đủ 3 lần và chờ hết chu kỳ 7 ngày nhé." };
-          }
-          state.animals = state.animals.map((item) => item.kind === parent.kind
-            ? { ...item, lastBreedAt: now, happiness: 0 }
-            : item);
-          state.animals.push({ id: crypto.randomUUID(), kind: parent.kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now, happiness: 0 });
         } else {
           return { error: "Thao tác nông trại không hợp lệ." };
         }

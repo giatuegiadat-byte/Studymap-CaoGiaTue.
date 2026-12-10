@@ -76,8 +76,14 @@ stores all three hatch results and one shared deadline in the farm document, so
 the batch hatches together even while the player is away. Farm pets, standing
 crops, and harvested produce show fixed appraisal prices; the API determines
 the sale value and updates the farm and gem balance in one Firestore
-transaction. Publish the updated Firestore rules so browser clients cannot
-forge farm, incubation, or sale state.
+transaction. The sale counter is closed until the player opens it; it lists
+pets, growing crops, and harvested produce. Newly hatched pets roam the pasture
+alongside the farm animals. Farm animals reproduce automatically after a
+matching pair reaches the age, care, and breeding-cycle requirements; players
+only need to feed animals and collect products. The server checks and records
+automatic breeding in a Firestore transaction, and the farm page refreshes
+periodically while open. Publish the updated Firestore rules so browser clients
+cannot forge farm, incubation, breeding, or sale state.
 
 The browser Firebase config currently targets project
 `studymap-caogiatue-160413` (matching its auth domain and the deployed app).
