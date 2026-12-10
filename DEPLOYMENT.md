@@ -29,6 +29,10 @@ service-account private key in that file or in any other browser asset.
    leaderboard, and feedback writes go through the authenticated Vercel API
    using Admin credentials. Browser clients do not receive direct write access
    to those records.
+   Publish the rules after every change with `firebase deploy --only firestore:rules`.
+   The leaderboard and feedback use Firestore `onSnapshot` listeners, so the
+   deployed rules must allow public reads of `studyWeeklyLeaderboards` entries
+   and `studyFeedback` documents for live updates to reach signed-out visitors.
 
 The existing Firebase browser configuration and existing user/attempt
 permissions remain in place. When the Vercel Admin variables are missing, the
@@ -36,6 +40,14 @@ site still serves and keeps local learning data; cross-account rankings,
 shared polls, server-checked store transactions, and farm synchronization
 report that the server is unavailable instead of treating a failed request as
 a successful cloud write.
+
+Public leaderboard reads and feedback-list reads use the Firebase Web SDK
+directly so they can subscribe to Firestore changes without depending on the
+Vercel API. The Vercel API is still required for authenticated score/reward
+writes and moderated feedback submissions. If `/api/study` returns a Vercel
+`FUNCTION_INVOCATION_FAILED` page, check the Vercel Function Logs, verify the
+project uses Node.js 22, and confirm the Firebase Admin environment variables
+above are set for the Production environment before redeploying.
 
 After a curriculum lesson or practice test is completed, its optional poll
 appears at the end of that activity. Signed-in learning rewards, votes, and

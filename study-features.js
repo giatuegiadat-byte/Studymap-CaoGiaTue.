@@ -173,7 +173,6 @@ let initialized = false;
     const uid = currentUser?.uid;
 
     const serverManagedActions = new Set([
-      "leaderboard",
       "profile-get",
       "profile-update",
       "reward",
@@ -230,21 +229,18 @@ let initialized = false;
       if (scope !== "all" && !["6", "7", "8", "9"].includes(String(scope))) throw new Error("Khối học không hợp lệ.");
       const currentWeek = weekKey();
       const snap = await db.collection("studyWeeklyLeaderboards").doc(`${currentWeek}_${scope}`).collection("entries").orderBy("points", "desc").limit(30).get();
-      const entries = [];
-      for (const doc of snap.docs) {
-        const pDoc = await db.collection("studyProfiles").doc(doc.id).get();
-        const pData = pDoc.exists ? pDoc.data() : {};
-        const v = doc.data();
-        entries.push({
+      const entries = snap.docs.map((doc) => {
+        const value = doc.data();
+        return {
           uid: doc.id,
-          displayName: pData.displayName || v.displayName || "Học sinh StudyMap",
-          grade: pData.grade || v.grade || "",
-          avatar: pData.avatar || v.avatar || "default",
-          pet: pData.pet || v.pet || "",
-          frame: pData.frame === "rainbow" ? "rainbow" : "",
-          points: Math.max(0, Number(v.points) || 0)
-        });
-      }
+          displayName: value.displayName || "Học sinh StudyMap",
+          grade: value.grade || "",
+          avatar: value.avatar || "default",
+          pet: value.pet || "",
+          frame: value.frame === "rainbow" ? "rainbow" : "",
+          points: Math.max(0, Number(value.points) || 0)
+        };
+      });
       const weekEnd = new Date(`${currentWeek}T00:00:00.000Z`);
       weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
       return { entries, week: currentWeek, weekEndsAt: weekEnd.toISOString() };
@@ -2332,7 +2328,9 @@ let initialized = false;
           const stored = readLocal(LOCAL_FEEDBACK_KEY, []);
           const localItems = Array.isArray(stored) ? stored : [];
           const merged = [...fbItems, ...localItems].filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text)).slice(0, 20);
-          renderFeedbackList(list, merged);
+          document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
+            renderFeedbackList(feedbackList, merged);
+          });
         });
       } catch (error) {
         console.warn("Không thiết lập được lắng nghe góp ý real-time:", error);
