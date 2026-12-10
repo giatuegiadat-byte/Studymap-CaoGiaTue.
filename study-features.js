@@ -151,8 +151,6 @@ let initialized = false;
 
     const serverManagedActions = new Set([
       "leaderboard",
-      "poll-stats",
-      "feedback-list",
       "profile-get",
       "profile-update",
       "reward",
