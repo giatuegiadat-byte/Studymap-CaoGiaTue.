@@ -11,6 +11,7 @@ const requiredFiles = [
   "package.json",
   "vercel.json",
   "api/study.js",
+  "api/firebase-config.js",
   "api/score-pronunciation.js"
 ];
 const missingFiles = requiredFiles.filter((file) => !fs.existsSync(path.join(root, file)));

@@ -9,7 +9,7 @@
     "firebase-admin": "^14.5.1"
   },
   "scripts": {
-    "check": "node --check script.js && node --check study-features.js && node --check api/study.js && node --check api/score-pronunciation.js",
+    "check": "node --check script.js && node --check study-features.js && node --check api/study.js && node --check api/firebase-config.js && node --check api/score-pronunciation.js",
     "check:deploy": "node scripts/check-deploy.js"
   }
 }
