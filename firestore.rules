@@ -35,9 +35,12 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
     }
 
-    // Bình chọn công khai: đọc mọi người, tạo khi đã đăng nhập
+    // Chỉ đọc số liệu bình chọn; ghi phiếu và bộ đếm phân mảnh qua Admin API.
     match /studyPolls/{lessonId} {
       allow read: if true;
+      match /shards/{shardId} {
+        allow read: if true;
+      }
     }
     match /studyPollVotes/{voteId} {
       allow read, create: if request.auth != null;

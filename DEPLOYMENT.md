@@ -36,6 +36,8 @@ service-account private key in that file or in any other browser asset.
    The leaderboard and feedback use Firestore `onSnapshot` listeners, so the
    deployed rules must allow public reads of `studyWeeklyLeaderboards` entries
    and `studyFeedback` documents for live updates to reach signed-out visitors.
+   Poll totals also use public read-only listeners on
+   `studyPolls/{lessonId}/shards/{shardId}`; the rules above include this path.
 
 The existing Firebase browser configuration and existing user/attempt
 permissions remain in place. When the Vercel Admin variables are missing, the
@@ -54,9 +56,10 @@ above are set for the Production environment before redeploying.
 
 After a curriculum lesson or practice test is completed, its optional poll
 appears at the end of that activity. Signed-in learning rewards, votes, and
-learning feedback are recorded in Firestore; leaderboard and feedback lists
-update from Firestore changes without requiring a manual refresh. Public poll
-totals refresh every five seconds while the activity is visible. Votes
+learning feedback are recorded in Firestore; leaderboard, feedback lists, and
+poll totals update from Firestore changes without periodic API polling. Each
+poll vote is protected by a per-user transaction and written to one of 32
+counter shards, avoiding a single shared-counter write bottleneck. Votes
 made while signed out or while the API is unavailable are explicitly kept on
 that browser only and are not represented as shared cloud votes. On wider
 screens, the ballot and feedback form sit
@@ -100,7 +103,8 @@ npm run check
 npm run check:deploy
 ```
 
-For a manual Vercel deployment, select the project folder that contains
+The project currently uses Firebase Admin 13.x and Node.js 22.x. For a manual
+Vercel deployment, select the project folder that contains
 `index.html`, `farm-catalog.js`, `package.json`, `vercel.json`, and the `api/`
 directory. Do not upload only `index.html` or use a nested folder as the project
 root. `npm run check:deploy` verifies the required files and local scripts

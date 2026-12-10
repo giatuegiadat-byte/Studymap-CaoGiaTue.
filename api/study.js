@@ -8,6 +8,7 @@ let getAuth;
 let getFirestore;
 
 const FIREBASE_PROJECT_ID = "studymap-caogiatue-160413";
+const POLL_SHARD_COUNT = 32;
 const GRADES = new Set(["6", "7", "8", "9"]);
 const AVATARS = new Set(["default", "sunrise", "comet", "lotus", "phoenix"]);
 const PETS = new Set(["", "cat", "dog", "rabbit", "dragon", "robot", "owl", "fox", "moon-cat", "season-pet", "top-dragon"]);
@@ -273,6 +274,7 @@ async function recoverSatisfactionCounts(db, lessonId) {
   for (const voter of voterSnapshot.docs) {
     if (!voter.id.endsWith(`_${lessonId}`)) continue;
     const data = voter.data();
+    if (data.shardId) continue;
     const rating = Number(data.satisfaction);
     if (Number.isInteger(rating) && rating >= 1 && rating <= 5) {
       const uid = typeof data.uid === "string" ? data.uid : voter.id.slice(0, -(lessonId.length + 1));
@@ -416,13 +418,10 @@ async function handler(req, res) {
       const currentWeek = weekKey();
       const entries = await db.collection("studyWeeklyLeaderboards").doc(`${currentWeek}_${scope}`)
         .collection("entries").orderBy("points", "desc").limit(30).get();
-      const profiles = entries.empty ? [] : await db.getAll(...entries.docs.map((entry) =>
-        db.collection("studyProfiles").doc(entry.id)
-      ));
       const weekEnd = new Date(`${currentWeek}T00:00:00.000Z`);
       weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
       return json(res, 200, {
-        entries: entries.docs.map((entry, index) => publicLeaderboardRow(entry, profiles[index])),
+        entries: entries.docs.map((entry) => publicLeaderboardRow(entry)),
         week: currentWeek,
         weekEndsAt: weekEnd.toISOString()
       });
@@ -431,10 +430,19 @@ async function handler(req, res) {
     if (action === "poll-stats") {
       const lessonId = validDocumentId(req.body.lessonId) ? req.body.lessonId : "general";
       const pollRef = db.collection("studyPolls").doc(lessonId);
-      const snapshot = await pollRef.get();
+      const [snapshot, shardSnapshot] = await Promise.all([
+        pollRef.get(),
+        pollRef.collection("shards").get()
+      ]);
       const data = snapshot.exists ? snapshot.data() : {};
-      const votes = Math.max(0, Number(data.votes) || 0);
-      const counts = data.counts || {};
+      const shardData = shardSnapshot.docs.map((shard) => shard.data());
+      const sumField = (field) => shardData.reduce((total, shard) => total + Math.max(0, Number(shard[field]) || 0), 0);
+      const votes = Math.max(0, Number(data.votes) || 0) + sumField("votes");
+      const counts = { ...(data.counts || {}) };
+      for (const key of POLL_OPTIONS) {
+        counts[key] = Math.max(0, Number(counts[key]) || 0)
+          + shardData.reduce((total, shard) => total + Math.max(0, Number(shard.counts?.[key]) || 0), 0);
+      }
       let satisfactionCounts = data.satisfactionCounts;
       if (!satisfactionCounts && votes > 0) {
         const recoveredCounts = await recoverSatisfactionCounts(db, lessonId);
@@ -447,11 +455,16 @@ async function handler(req, res) {
           return recoveredCounts;
         });
       }
-      satisfactionCounts = satisfactionCounts || emptySatisfactionCounts();
+      satisfactionCounts = { ...(satisfactionCounts || emptySatisfactionCounts()) };
+      for (const rating of [1, 2, 3, 4, 5]) {
+        satisfactionCounts[rating] = Math.max(0, Number(satisfactionCounts[rating]) || 0)
+          + shardData.reduce((total, shard) => total + Math.max(0, Number(shard.satisfactionCounts?.[rating]) || 0), 0);
+      }
+      const satisfactionTotal = Math.max(0, Number(data.satisfactionTotal) || 0) + sumField("satisfactionTotal");
       return json(res, 200, {
         votes,
-        satisfactionTotal: Math.max(0, Number(data.satisfactionTotal) || 0),
-        satisfaction: votes ? Math.round((Number(data.satisfactionTotal) || 0) / votes) : 0,
+        satisfactionTotal,
+        satisfaction: votes ? Math.round(satisfactionTotal / votes) : 0,
         satisfactionCounts: Object.fromEntries([1, 2, 3, 4, 5].map((rating) => [
           rating,
           Math.max(0, Number(satisfactionCounts[rating]) || 0)
@@ -793,32 +806,34 @@ async function handler(req, res) {
       }
       const pollRef = db.collection("studyPolls").doc(lessonId);
       const voterRef = db.collection("studyPollVoters").doc(`${uid}_${lessonId}`);
+      const legacyVoteRef = db.collection("studyPollVotes").doc(`${uid}_${lessonId}`);
+      const shardRef = pollRef.collection("shards").doc(String(crypto.randomInt(POLL_SHARD_COUNT)));
       const result = await db.runTransaction(async (transaction) => {
-        const [voter, poll] = await Promise.all([transaction.get(voterRef), transaction.get(pollRef)]);
-        if (voter.exists) return { duplicate: true };
-        const data = poll.exists ? poll.data() : { counts: {}, votes: 0, satisfactionTotal: 0 };
+        const [voter, legacyVote, shard] = await Promise.all([
+          transaction.get(voterRef),
+          transaction.get(legacyVoteRef),
+          transaction.get(shardRef)
+        ]);
+        if (voter.exists || legacyVote.exists) return { duplicate: true };
+        const data = shard.exists ? shard.data() : { counts: {}, votes: 0, satisfactionTotal: 0, satisfactionCounts: {} };
         const counts = { ...(data.counts || {}) };
         choices.forEach((choice) => { counts[choice] = (Number(counts[choice]) || 0) + 1; });
         const satisfactionCounts = { ...(data.satisfactionCounts || {}) };
         satisfactionCounts[satisfaction] = (Number(satisfactionCounts[satisfaction]) || 0) + 1;
-        transaction.set(pollRef, {
+        transaction.set(shardRef, {
           counts,
           votes: (Number(data.votes) || 0) + 1,
           satisfactionTotal: (Number(data.satisfactionTotal) || 0) + satisfaction,
           satisfactionCounts,
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
-        transaction.create(voterRef, { uid, choices, satisfaction, createdAt: FieldValue.serverTimestamp() });
+        transaction.create(voterRef, {
+          uid, lessonId, choices, satisfaction, shardId: shardRef.id, createdAt: FieldValue.serverTimestamp()
+        });
         return { duplicate: false };
       });
       if (result.duplicate) return json(res, 409, { error: "Bạn đã bình chọn cho bài học này rồi." });
-      const poll = (await pollRef.get()).data();
-      return json(res, 200, {
-        votes: poll.votes,
-        options: poll.counts,
-        satisfaction: Math.round(poll.satisfactionTotal / poll.votes),
-        satisfactionCounts: poll.satisfactionCounts || {}
-      });
+      return json(res, 200, { ok: true });
     }
 
     if (action === "feedback-submit") {

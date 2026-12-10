@@ -66,9 +66,9 @@
   const LOCAL_PROFILE_KEY = "studymap-profile-local-v1";
   const LOCAL_FEEDBACK_KEY = "studymap-feedback-local-v1";
   const LOCAL_POLLS_KEY = "studymap-polls-local-v1";
-  const POLL_REFRESH_INTERVAL_MS = 5_000;
   const FARM_WEATHER_INTERVAL_MS = 30 * 60 * 1000;
   const pollStatsWarnings = new Set();
+  const pollStatsSubscriptions = new Map();
   let app = null;
   let user = null;
   let auth = null;
@@ -82,6 +82,8 @@
 let leaderboardRank = null;
 let leaderboardScope = "";
 let leaderboardUnsubscribe = null;
+let leaderboardListenerKey = "";
+let leaderboardSnapshotCache = null;
 let feedbackUnsubscribe = null;
 let profileUnsubscribe = null;
 let initialized = false;
@@ -185,6 +187,7 @@ let initialized = false;
       "weekly-reward-status",
       "claim-weekly-reward",
       "poll-vote",
+      "poll-stats",
       "feedback-list"
     ]);
     if (serverManagedActions.has(action)) {
@@ -245,24 +248,6 @@ let initialized = false;
       const weekEnd = new Date(`${currentWeek}T00:00:00.000Z`);
       weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
       return { entries, week: currentWeek, weekEndsAt: weekEnd.toISOString() };
-    }
-
-    if (action === "poll-stats") {
-      const lessonId = validDocumentId(data.lessonId) ? data.lessonId : "general";
-      const snap = await db.collection("studyPolls").doc(lessonId).get();
-      const d = snap.exists ? snap.data() : {};
-      const votes = Math.max(0, Number(d.votes) || 0);
-      const counts = d.counts || {};
-      return {
-        votes,
-        satisfactionTotal: Math.max(0, Number(d.satisfactionTotal) || 0),
-        satisfaction: votes ? Math.round((Number(d.satisfactionTotal) || 0) / votes) : 0,
-        satisfactionCounts: Object.fromEntries([1, 2, 3, 4, 5].map((rating) => [
-          rating,
-          Math.max(0, Number(d.satisfactionCounts?.[rating]) || 0)
-        ])),
-        options: Object.fromEntries([...Object.keys(OPTION_LABELS)].map((key) => [key, Math.max(0, Number(counts[key]) || 0)]))
-      };
     }
 
     if (action === "feedback-list") {
@@ -448,28 +433,6 @@ let initialized = false;
         createdAt: serverTimestamp()
       });
       return { ok: true };
-    }
-
-    if (action === "poll-vote") {
-      const lessonId = validDocumentId(data.lessonId) ? data.lessonId : "general";
-      const voteRef = db.collection("studyPollVotes").doc(`${uid}_${lessonId}`);
-      const pollRef = db.collection("studyPolls").doc(lessonId);
-      const result = await db.runTransaction(async (transaction) => {
-        const [vote, poll] = await Promise.all([transaction.get(voteRef), transaction.get(pollRef)]);
-        if (vote.exists) return { error: "Bạn đã bình chọn cho bài học này rồi." };
-        const d = poll.exists ? poll.data() : {};
-        const counts = { ...(d.counts || {}) };
-        data.choices.forEach((key) => { counts[key] = Math.max(0, Number(counts[key]) || 0) + 1; });
-        const votes = Math.max(0, Number(d.votes) || 0) + 1;
-        const satisfactionTotal = Math.max(0, Number(d.satisfactionTotal) || 0) + Number(data.satisfaction || 0);
-        const satisfactionCounts = { ...(d.satisfactionCounts || {}) };
-        satisfactionCounts[data.satisfaction] = (Number(satisfactionCounts[data.satisfaction]) || 0) + 1;
-        transaction.create(voteRef, { uid, lessonId, choices: data.choices, satisfaction: data.satisfaction, createdAt: serverTimestamp() });
-        transaction.set(pollRef, { votes, satisfactionTotal, satisfactionCounts, counts, updatedAt: serverTimestamp() }, { merge: true });
-        return { votes, satisfactionTotal, satisfactionCounts, counts };
-      });
-      if (result.error) throw new Error(result.error);
-      return result;
     }
 
     throw new Error("Hành động không hỗ trợ.");
@@ -1213,16 +1176,17 @@ let initialized = false;
   }
 
   function setupLeaderboardRealtime() {
-    if (leaderboardUnsubscribe) {
-      leaderboardUnsubscribe();
-      leaderboardUnsubscribe = null;
-    }
     const scopeSelect = document.getElementById("sf-board-scope");
-    if (!scopeSelect || !window.firebase?.firestore) return;
+    if (!scopeSelect || !window.firebase?.firestore) return false;
     const scope = scopeSelect.value;
-    const db = window.firebase.firestore();
     const week = weekKey();
-    const unsubscribeListeners = [];
+    const listenerKey = `${week}_${scope}`;
+    if (leaderboardUnsubscribe && leaderboardListenerKey === listenerKey) return true;
+    leaderboardUnsubscribe?.();
+    leaderboardUnsubscribe = null;
+    leaderboardListenerKey = listenerKey;
+    leaderboardSnapshotCache = null;
+    const db = window.firebase.firestore();
     const showSnapshot = (snapshot) => {
       if (document.getElementById("sf-board-scope")?.value !== scope) return;
       const currentWeek = weekKey();
@@ -1238,6 +1202,7 @@ let initialized = false;
           points: Math.max(0, Number(value.points) || 0)
         };
       });
+      leaderboardSnapshotCache = { key: listenerKey, result: { entries, week: currentWeek } };
       leaderboardRequestSequence += 1;
       renderLeaderboard({ entries, week: currentWeek }, scope);
     };
@@ -1245,18 +1210,20 @@ let initialized = false;
       console.warn("Không thiết lập được lắng nghe bảng xếp hạng real-time:", error);
       leaderboardUnsubscribe?.();
       leaderboardUnsubscribe = null;
+      leaderboardListenerKey = "";
       if (document.getElementById("sf-board-scope")?.value === scope) {
         const list = document.getElementById("sf-board");
         if (list) list.replaceChildren(node("li", `Không thể cập nhật bảng xếp hạng trực tiếp: ${error.message}`, "sf-empty"));
+        void loadLeaderboardFromApi(scope);
       }
     };
-    unsubscribeListeners.push(db.collection("studyWeeklyLeaderboards")
+    leaderboardUnsubscribe = db.collection("studyWeeklyLeaderboards")
       .doc(`${week}_${scope}`)
       .collection("entries")
       .orderBy("points", "desc")
       .limit(30)
-      .onSnapshot(showSnapshot, onError));
-    leaderboardUnsubscribe = () => unsubscribeListeners.forEach((unsubscribe) => unsubscribe());
+      .onSnapshot(showSnapshot, onError);
+    return true;
   }
 
   function renderLeaderboard(result, scope) {
@@ -1304,7 +1271,21 @@ let initialized = false;
     const list = document.getElementById("sf-board");
     if (!list) return;
     const scope = document.getElementById("sf-board-scope").value;
+    const listenerReady = setupLeaderboardRealtime();
+    const listenerKey = `${weekKey()}_${scope}`;
+    if (listenerReady) {
+      if (leaderboardSnapshotCache?.key === listenerKey) {
+        renderLeaderboard(leaderboardSnapshotCache.result, scope);
+      }
+      return;
+    }
+    return loadLeaderboardFromApi(scope);
+  }
+
+  async function loadLeaderboardFromApi(scope) {
+    const list = document.getElementById("sf-board");
     const podium = document.getElementById("sf-podium");
+    if (!list || !podium) return;
     const sequence = ++leaderboardRequestSequence;
     try {
       const result = await api("leaderboard", { scope }, true);
@@ -2104,7 +2085,7 @@ let initialized = false;
           }
         }
         if (savedLocally) saveLocalPollVote(lessonId, selected, rating);
-        await renderPollStats(stats, lessonId);
+        void renderPollStats(stats, lessonId, pollStatsSubscriptions.get(lessonId)?.stats || null);
         choices.classList.add("an");
         satisfactionLabel.classList.add("an");
         voteButton.classList.add("an");
@@ -2121,7 +2102,7 @@ let initialized = false;
           voteButton.classList.add("an");
           skipButton.classList.add("an");
           showNotice("Bạn đã bình chọn cho bài học này rồi. Thống kê đã được cập nhật.", false, voteStatus);
-          await renderPollStats(stats, lessonId);
+          void renderPollStats(stats, lessonId, pollStatsSubscriptions.get(lessonId)?.stats || null);
           return;
         }
         console.error("Không ghi được bình chọn:", error);
@@ -2139,7 +2120,7 @@ let initialized = false;
     });
     if (revealWhenReady) openDialog();
     else deferDialog();
-    await renderPollStats(stats, lessonId);
+    setupPollStatsRealtime(stats, lessonId);
     await loadFeedback(feedbackList);
   }
 
@@ -2176,21 +2157,28 @@ let initialized = false;
       || error.message.includes("Không kết nối được");
   }
 
-  async function renderPollStats(container, lessonId) {
-    if (!container?.isConnected || container.dataset.loading === "true") return;
-    container.dataset.loading = "true";
+  async function renderPollStats(container, lessonId, liveStats = null) {
+    if (!container?.isConnected) return;
+    const renderSequence = Number(container.dataset.renderSequence || 0) + 1;
+    container.dataset.renderSequence = String(renderSequence);
     let stats = { votes: 0, satisfaction: 0, options: {} };
-    let remoteAvailable = true;
-    try {
-      stats = await api("poll-stats", { lessonId }, true);
-      pollStatsWarnings.delete(lessonId);
-    } catch (error) {
-      remoteAvailable = false;
-      if (!pollStatsWarnings.has(lessonId)) {
-        console.warn("Không tải được thống kê bình chọn công khai:", error.message);
-        pollStatsWarnings.add(lessonId);
+    let remoteAvailable = Boolean(liveStats);
+    if (liveStats) {
+      stats = liveStats;
+    } else {
+      try {
+        stats = await api("poll-stats", { lessonId }, true);
+        remoteAvailable = true;
+        pollStatsWarnings.delete(lessonId);
+      } catch (error) {
+        remoteAvailable = false;
+        if (!pollStatsWarnings.has(lessonId)) {
+          console.warn("Không tải được thống kê bình chọn công khai:", error.message);
+          pollStatsWarnings.add(lessonId);
+        }
       }
     }
+    if (!container.isConnected || Number(container.dataset.renderSequence) !== renderSequence) return;
     const local = readLocal(LOCAL_POLLS_KEY, {})[lessonId] || { votes: 0, options: {}, satisfaction: 0, satisfactionCounts: {} };
     if (local.votes) {
       const remoteVotes = Number(stats.votes) || 0;
@@ -2211,30 +2199,28 @@ let initialized = false;
         ]))
       };
     }
-    try {
-      if (!container.isConnected) return;
-      const statsLabel = local.votes
+    const statsLabel = local.votes
         ? remoteAvailable ? "Thống kê chung + lượt trên thiết bị này" : "Thống kê trên thiết bị này"
         : remoteAvailable ? "Thống kê chung" : "Chưa kết nối được thống kê chung";
-      container.replaceChildren(node("strong", `${statsLabel} · ${stats.votes || 0} lượt bình chọn`));
-      const satisfactionCounts = stats.satisfactionCounts || {};
-      const ratedVotes = [1, 2, 3, 4, 5].reduce((total, rating) => total + (Number(satisfactionCounts[rating]) || 0), 0);
-      const satisfactionHeading = node("div", undefined, "sf-satisfaction-summary");
-      satisfactionHeading.append(
-        node("strong", "Mức độ hài lòng"),
-        node("span", stats.votes
+    container.replaceChildren(node("strong", `${statsLabel} · ${stats.votes || 0} lượt bình chọn`));
+    const satisfactionCounts = stats.satisfactionCounts || {};
+    const ratedVotes = [1, 2, 3, 4, 5].reduce((total, rating) => total + (Number(satisfactionCounts[rating]) || 0), 0);
+    const satisfactionHeading = node("div", undefined, "sf-satisfaction-summary");
+    satisfactionHeading.append(
+      node("strong", "Mức độ hài lòng"),
+      node("span", stats.votes
           ? `Trung bình ${Number(stats.satisfaction) || 0}/5 · ${ratedVotes} lượt có phân loại`
           : "Chưa có lượt đánh giá")
-      );
-      container.append(satisfactionHeading);
-      const ratingLabels = {
+    );
+    container.append(satisfactionHeading);
+    const ratingLabels = {
         1: "Chưa hài lòng",
         2: "Tạm ổn",
         3: "Bình thường",
         4: "Hài lòng",
         5: "Rất hài lòng"
-      };
-      [5, 4, 3, 2, 1].forEach((rating) => {
+    };
+    [5, 4, 3, 2, 1].forEach((rating) => {
         const count = Number(satisfactionCounts[rating]) || 0;
         const percent = ratedVotes ? Math.round(count / ratedVotes * 100) : 0;
         const row = node("div", undefined, `sf-poll-row sf-rating-row sf-rating-${rating}`);
@@ -2252,11 +2238,11 @@ let initialized = false;
         bar.append(fill);
         row.append(heading, bar);
         container.append(row);
-      });
-      if (ratedVotes < (Number(stats.votes) || 0)) {
-        container.append(node("small", `${Number(stats.votes) - ratedVotes} lượt cũ chưa có dữ liệu phân loại mức hài lòng.`));
-      }
-      Object.entries(OPTION_LABELS).forEach(([key, label]) => {
+    });
+    if (ratedVotes < (Number(stats.votes) || 0)) {
+      container.append(node("small", `${Number(stats.votes) - ratedVotes} lượt cũ chưa có dữ liệu phân loại mức hài lòng.`));
+    }
+    Object.entries(OPTION_LABELS).forEach(([key, label]) => {
         const count = Number(stats.options?.[key]) || 0;
         const percent = stats.votes ? Math.round(count / stats.votes * 100) : 0;
         const row = node("div", undefined, "sf-poll-row");
@@ -2273,24 +2259,132 @@ let initialized = false;
         bar.append(fill);
         row.append(heading, bar);
         container.append(row);
-      });
-      container.append(node("small", stats.votes
+    });
+    container.append(node("small", stats.votes
         ? `${local.votes && remoteAvailable ? "Lượt trên thiết bị này chưa được tính vào thống kê chung. · " : ""}Có thể chọn nhiều phương án nên tổng tỷ lệ phần yêu thích không nhất thiết bằng 100%.`
         : remoteAvailable
           ? "Chưa có lượt bình chọn. Các tỷ lệ hiện là 0% và sẽ được tính lại sau mỗi lượt mới."
-          : "Chưa tải được số liệu. Thống kê sẽ tự thử kết nối lại khi máy chủ sẵn sàng."));
-    } finally {
-      delete container.dataset.loading;
+        : "Chưa tải được số liệu. Thống kê sẽ tự thử kết nối lại khi máy chủ sẵn sàng."));
+  }
+
+  function combinePollStats(base = {}, shards = []) {
+    const sum = (field) => shards.reduce((total, shard) => total + (Number(shard[field]) || 0), 0);
+    const options = Object.fromEntries(Object.keys(OPTION_LABELS).map((key) => [
+      key,
+      (Number(base.counts?.[key]) || 0) + shards.reduce((total, shard) => total + (Number(shard.counts?.[key]) || 0), 0)
+    ]));
+    const satisfactionCounts = Object.fromEntries([1, 2, 3, 4, 5].map((rating) => [
+      rating,
+      (Number(base.satisfactionCounts?.[rating]) || 0)
+        + shards.reduce((total, shard) => total + (Number(shard.satisfactionCounts?.[rating]) || 0), 0)
+    ]));
+    const votes = Math.max(0, Number(base.votes) || 0) + sum("votes");
+    const satisfactionTotal = Math.max(0, Number(base.satisfactionTotal) || 0) + sum("satisfactionTotal");
+    return {
+      votes,
+      satisfactionTotal,
+      satisfaction: votes ? Math.round(satisfactionTotal / votes) : 0,
+      satisfactionCounts,
+      options
+    };
+  }
+
+  function setupPollStatsRealtime(container, lessonId) {
+    if (!container?.isConnected || !lessonId) return;
+    let subscription = pollStatsSubscriptions.get(lessonId);
+    if (subscription) {
+      if (!subscription.failed) {
+        subscription.containers.add(container);
+        if (subscription.stats) void renderPollStats(container, lessonId, subscription.stats);
+        return;
+      }
+      subscription.unsubscribers.forEach((unsubscribe) => unsubscribe());
+      pollStatsSubscriptions.delete(lessonId);
     }
+
+    const db = window.firebase?.firestore?.();
+    if (!db) {
+      void renderPollStats(container, lessonId);
+      return;
+    }
+    subscription = {
+      containers: new Set([container]),
+      base: {},
+      shards: [],
+      baseLoaded: false,
+      shardsLoaded: false,
+      migrationStarted: false,
+      stats: null,
+      failed: false,
+      unsubscribers: []
+    };
+    pollStatsSubscriptions.set(lessonId, subscription);
+    const publish = () => {
+      if (!subscription.baseLoaded || !subscription.shardsLoaded) return;
+      subscription.stats = combinePollStats(subscription.base, subscription.shards);
+      for (const target of subscription.containers) {
+        if (target.isConnected) void renderPollStats(target, lessonId, subscription.stats);
+        else subscription.containers.delete(target);
+      }
+      if (subscription.base.votes > 0 && !subscription.base.satisfactionCounts && !subscription.migrationStarted) {
+        subscription.migrationStarted = true;
+        api("poll-stats", { lessonId }, true).catch((error) => {
+          console.warn("Không thể khôi phục phân loại bình chọn cũ:", error.message);
+        });
+      }
+    };
+    const onError = (error) => {
+      console.warn("Không thiết lập được thống kê bình chọn real-time:", error.message);
+      subscription.failed = true;
+      subscription.unsubscribers.forEach((unsubscribe) => unsubscribe());
+      subscription.unsubscribers = [];
+      for (const target of subscription.containers) {
+        if (target.isConnected) void renderPollStats(target, lessonId);
+      }
+    };
+    const pollRef = db.collection("studyPolls").doc(lessonId);
+    subscription.unsubscribers.push(
+      pollRef.onSnapshot((snapshot) => {
+        subscription.base = snapshot.exists ? snapshot.data() : {};
+        subscription.baseLoaded = true;
+        publish();
+      }, onError),
+      pollRef.collection("shards").onSnapshot((snapshot) => {
+        subscription.shards = snapshot.docs.map((shard) => shard.data());
+        subscription.shardsLoaded = true;
+        publish();
+      }, onError)
+    );
   }
 
   function refreshVisiblePolls() {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible") {
+      for (const [lessonId, subscription] of pollStatsSubscriptions) {
+        subscription.unsubscribers.forEach((unsubscribe) => unsubscribe());
+        pollStatsSubscriptions.delete(lessonId);
+      }
+      return;
+    }
+    const activeLessonIds = new Set();
     document.querySelectorAll(".sf-poll[data-lesson-id]").forEach((panel) => {
       if (panel.closest(".an")) return;
       const stats = panel.querySelector(".sf-poll-results");
-      if (stats) void renderPollStats(stats, panel.dataset.lessonId);
+      if (stats) {
+        activeLessonIds.add(panel.dataset.lessonId);
+        const subscription = pollStatsSubscriptions.get(panel.dataset.lessonId);
+        if (subscription && !subscription.failed) subscription.containers.add(stats);
+        else setupPollStatsRealtime(stats, panel.dataset.lessonId);
+      }
     });
+    for (const [lessonId, subscription] of pollStatsSubscriptions) {
+      for (const target of subscription.containers) {
+        if (!target.isConnected) subscription.containers.delete(target);
+      }
+      if (!activeLessonIds.has(lessonId) || !subscription.containers.size) {
+        subscription.unsubscribers.forEach((unsubscribe) => unsubscribe());
+        pollStatsSubscriptions.delete(lessonId);
+      }
+    }
   }
 
   function normalizeWords(text) {
@@ -2558,7 +2652,7 @@ let initialized = false;
     createHub();
     createHeartModal();
     watchLessonCompletion();
-    window.setInterval(refreshVisiblePolls, POLL_REFRESH_INTERVAL_MS);
+    window.setInterval(refreshVisiblePolls, 30_000);
     document.addEventListener("visibilitychange", refreshVisiblePolls);
     document.addEventListener("change", (event) => {
       if (event.target.id === "sf-grade" && !user) app?.setGrade?.(event.target.value);
