@@ -81,6 +81,8 @@
   let userGeneration = 0;
 let leaderboardRank = null;
 let leaderboardScope = "";
+let leaderboardPage = 0;
+const LEADERBOARD_PAGE_SIZE = 8;
 let leaderboardUnsubscribe = null;
 let leaderboardListenerKey = "";
 let leaderboardSnapshotCache = null;
@@ -617,8 +619,13 @@ let initialized = false;
         <div class="sf-weekly-reward" id="sf-weekly-reward"></div>
         <div class="sf-podium" id="sf-podium"></div>
         <details class="sf-board-more" id="sf-board-more">
-          <summary><span id="sf-board-more-label">Xem thêm thứ hạng</span><span id="sf-board-more-count"></span></summary>
+          <summary><span id="sf-board-more-label">Xem các vị trí 4–30</span><span id="sf-board-more-count"></span></summary>
           <ol class="sf-board" id="sf-board"></ol>
+          <nav class="sf-board-pages" id="sf-board-pages" aria-label="Điều hướng thứ hạng">
+            <button type="button" class="nut-phu" id="sf-board-prev" aria-label="Xem thứ hạng trước">← Trước</button>
+            <span id="sf-board-page-label" aria-live="polite"></span>
+            <button type="button" class="nut-phu" id="sf-board-next" aria-label="Xem thứ hạng tiếp theo">Tiếp →</button>
+          </nav>
         </details>
         <footer class="sf-board-footer"><span>✨ Học đều đặn, tích điểm từng ngày</span><button class="nut-phu" id="sf-refresh-board" type="button">↻ Cập nhật</button></footer>
       </section>
@@ -682,8 +689,23 @@ let initialized = false;
     createSelectOptions();
     document.getElementById("sf-save-profile").addEventListener("click", saveProfile);
     document.getElementById("sf-board-scope").addEventListener("change", () => {
+      leaderboardPage = 0;
       setupLeaderboardRealtime();
       void loadLeaderboard();
+    });
+    document.getElementById("sf-board-prev").addEventListener("click", () => {
+      leaderboardPage = Math.max(0, leaderboardPage - 1);
+      if (leaderboardSnapshotCache) {
+        renderLeaderboard(leaderboardSnapshotCache.result, document.getElementById("sf-board-scope").value);
+      }
+    });
+    document.getElementById("sf-board-next").addEventListener("click", () => {
+      const entries = leaderboardSnapshotCache?.result.entries || [];
+      const maxPage = Math.max(0, Math.ceil(Math.max(0, entries.length - 3) / LEADERBOARD_PAGE_SIZE) - 1);
+      leaderboardPage = Math.min(maxPage, leaderboardPage + 1);
+      if (leaderboardSnapshotCache) {
+        renderLeaderboard(leaderboardSnapshotCache.result, document.getElementById("sf-board-scope").value);
+      }
     });
     document.getElementById("sf-refresh-board").addEventListener("click", () => {
       setupLeaderboardRealtime();
@@ -1235,11 +1257,11 @@ let initialized = false;
     const moreLabel = document.getElementById("sf-board-more-label");
     const moreCount = document.getElementById("sf-board-more-count");
     const morePositions = Math.max(0, result.entries.length - 3);
-    if (moreLabel) moreLabel.textContent = morePositions ? "Xem các vị trí tiếp theo" : "Chưa có thêm thứ hạng";
-    if (moreCount) moreCount.textContent = morePositions ? `${morePositions} người học` : "";
+    if (moreLabel) moreLabel.textContent = morePositions ? "Các vị trí tiếp theo trong Top 30" : "Chưa có thêm thứ hạng";
+    if (moreCount) moreCount.textContent = morePositions ? `${morePositions} bạn` : "";
     const caption = document.getElementById("sf-board-caption");
     if (caption && result.week) {
-      caption.textContent = `Điểm tuần · bắt đầu ${new Date(`${result.week}T00:00:00`).toLocaleDateString("vi-VN")}`;
+      caption.textContent = `Top 30 · điểm tuần bắt đầu ${new Date(`${result.week}T00:00:00`).toLocaleDateString("vi-VN")}`;
     }
     const topEntries = result.entries.slice(0, 3).map((entry, index) => ({ entry, rank: index + 1 }));
     const podiumOrder = [topEntries[1], topEntries[0], topEntries[2]].filter(Boolean);
@@ -1255,14 +1277,34 @@ let initialized = false;
       card.append(medal, avatar, identity, node("strong", `${entry.points} điểm`, "sf-podium-points"));
       podium.append(card);
     });
-    result.entries.slice(3).forEach((entry, index) => {
+    const remainingEntries = result.entries.slice(3);
+    const pageCount = Math.max(1, Math.ceil(remainingEntries.length / LEADERBOARD_PAGE_SIZE));
+    leaderboardPage = Math.min(leaderboardPage, pageCount - 1);
+    const pageStart = leaderboardPage * LEADERBOARD_PAGE_SIZE;
+    const visibleEntries = remainingEntries.slice(pageStart, pageStart + LEADERBOARD_PAGE_SIZE);
+    visibleEntries.forEach((entry, index) => {
+      const rank = pageStart + index + 4;
       const item = node("li", undefined, entry.uid === user?.uid ? "sf-board-me" : "");
       const icon = node("span", `${AVATARS[entry.avatar] || "🎓"}${PETS[entry.pet] || ""}`, `sf-board-avatar${entry.frame === "rainbow" ? " sf-rainbow-frame" : ""}${entry.pet === "top-dragon" ? " sf-board-avatar-rare" : ""}`);
       const name = node("span", undefined, "sf-board-name");
       name.append(node("strong", entry.displayName), node("small", `Lớp ${entry.grade}`));
-      item.append(node("b", `#${index + 4}`, "sf-rank"), icon, name, node("strong", `${entry.points} điểm`, "sf-points"));
+      item.append(node("b", `#${rank}`, "sf-rank"), icon, name, node("strong", `${entry.points} điểm`, "sf-points"));
       list.append(item);
     });
+    const pageControls = document.getElementById("sf-board-pages");
+    const previousPage = document.getElementById("sf-board-prev");
+    const nextPage = document.getElementById("sf-board-next");
+    const pageLabel = document.getElementById("sf-board-page-label");
+    if (pageControls) pageControls.hidden = pageCount <= 1;
+    if (previousPage) previousPage.disabled = leaderboardPage === 0;
+    if (nextPage) nextPage.disabled = leaderboardPage >= pageCount - 1;
+    if (pageLabel) {
+      const firstRank = pageStart + 4;
+      const lastRank = Math.min(pageStart + LEADERBOARD_PAGE_SIZE + 3, result.entries.length);
+      pageLabel.textContent = remainingEntries.length
+        ? `Hạng ${firstRank}–${lastRank} · trang ${leaderboardPage + 1}/${pageCount}`
+        : "Chưa có thêm vị trí";
+    }
     renderBadges(result.entries.findIndex((entry) => entry.uid === user?.uid) + 1 || null, scope);
     if (!result.entries.length) podium.append(node("p", "Bảng xếp hạng đang chờ những lượt học đầu tiên.", "sf-empty"));
   }
@@ -1290,6 +1332,7 @@ let initialized = false;
     try {
       const result = await api("leaderboard", { scope }, true);
       if (sequence !== leaderboardRequestSequence) return;
+      leaderboardSnapshotCache = { key: `${weekKey()}_${scope}`, result };
       renderLeaderboard(result, scope);
     } catch (error) {
       if (sequence !== leaderboardRequestSequence) return;
