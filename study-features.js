@@ -257,6 +257,10 @@ let initialized = false;
         votes,
         satisfactionTotal: Math.max(0, Number(d.satisfactionTotal) || 0),
         satisfaction: votes ? Math.round((Number(d.satisfactionTotal) || 0) / votes) : 0,
+        satisfactionCounts: Object.fromEntries([1, 2, 3, 4, 5].map((rating) => [
+          rating,
+          Math.max(0, Number(d.satisfactionCounts?.[rating]) || 0)
+        ])),
         options: Object.fromEntries([...Object.keys(OPTION_LABELS)].map((key) => [key, Math.max(0, Number(counts[key]) || 0)]))
       };
     }
@@ -458,9 +462,11 @@ let initialized = false;
         data.choices.forEach((key) => { counts[key] = Math.max(0, Number(counts[key]) || 0) + 1; });
         const votes = Math.max(0, Number(d.votes) || 0) + 1;
         const satisfactionTotal = Math.max(0, Number(d.satisfactionTotal) || 0) + Number(data.satisfaction || 0);
+        const satisfactionCounts = { ...(d.satisfactionCounts || {}) };
+        satisfactionCounts[data.satisfaction] = (Number(satisfactionCounts[data.satisfaction]) || 0) + 1;
         transaction.create(voteRef, { uid, lessonId, choices: data.choices, satisfaction: data.satisfaction, createdAt: serverTimestamp() });
-        transaction.set(pollRef, { votes, satisfactionTotal, counts, updatedAt: serverTimestamp() }, { merge: true });
-        return { votes, satisfactionTotal, counts };
+        transaction.set(pollRef, { votes, satisfactionTotal, satisfactionCounts, counts, updatedAt: serverTimestamp() }, { merge: true });
+        return { votes, satisfactionTotal, satisfactionCounts, counts };
       });
       if (result.error) throw new Error(result.error);
       return result;
@@ -2004,8 +2010,15 @@ let initialized = false;
     feedbackStatus.setAttribute("role", "status");
     feedbackStatus.setAttribute("aria-live", "polite");
     const feedbackList = node("ul", undefined, "sf-feedback-list");
-    form.append(textarea, moderationHint, submit, feedbackStatus, feedbackList);
-    details.append(summary, form);
+    const feedbackSection = node("section", undefined, "sf-feedback-section");
+    const feedbackHeading = node("div", undefined, "sf-feedback-heading");
+    feedbackHeading.append(
+      node("strong", "Góp ý văn minh của người học"),
+      node("span", "Đang tải…", "sf-feedback-count")
+    );
+    feedbackSection.append(feedbackHeading, feedbackList);
+    form.append(textarea, moderationHint, submit, feedbackStatus);
+    details.append(summary, form, feedbackSection);
     const ballot = node("div", undefined, "sf-poll-ballot");
     const actions = node("div", undefined, "sf-poll-actions");
     actions.append(voteButton, skipButton);
@@ -2143,10 +2156,12 @@ let initialized = false;
 
   function saveLocalPollVote(lessonId, choices, satisfaction) {
     const all = readLocal(LOCAL_POLLS_KEY, {});
-    const poll = all[lessonId] || { votes: 0, options: {}, satisfaction: 0 };
+    const poll = all[lessonId] || { votes: 0, options: {}, satisfaction: 0, satisfactionCounts: {} };
     if (poll.voted) throw new Error("Bạn đã bình chọn cho bài học này trên thiết bị rồi.");
     poll.votes += 1;
     poll.satisfaction += satisfaction;
+    poll.satisfactionCounts = poll.satisfactionCounts || {};
+    poll.satisfactionCounts[satisfaction] = (Number(poll.satisfactionCounts[satisfaction]) || 0) + 1;
     choices.forEach((key) => { poll.options[key] = (poll.options[key] || 0) + 1; });
     poll.voted = true;
     all[lessonId] = poll;
@@ -2176,7 +2191,7 @@ let initialized = false;
         pollStatsWarnings.add(lessonId);
       }
     }
-    const local = readLocal(LOCAL_POLLS_KEY, {})[lessonId] || { votes: 0, options: {}, satisfaction: 0 };
+    const local = readLocal(LOCAL_POLLS_KEY, {})[lessonId] || { votes: 0, options: {}, satisfaction: 0, satisfactionCounts: {} };
     if (local.votes) {
       const remoteVotes = Number(stats.votes) || 0;
       const localVotes = Number(local.votes) || 0;
@@ -2186,6 +2201,10 @@ let initialized = false;
         votes: remoteVotes + localVotes,
         satisfactionTotal,
         satisfaction: remoteVotes + localVotes ? Math.round(satisfactionTotal / (remoteVotes + localVotes)) : 0,
+        satisfactionCounts: Object.fromEntries([1, 2, 3, 4, 5].map((rating) => [
+          rating,
+          (Number(stats.satisfactionCounts?.[rating]) || 0) + (Number(local.satisfactionCounts?.[rating]) || 0)
+        ])),
         options: Object.fromEntries(Object.keys(OPTION_LABELS).map((key) => [
           key,
           (Number(stats.options?.[key]) || 0) + (Number(local.options?.[key]) || 0)
@@ -2198,6 +2217,45 @@ let initialized = false;
         ? remoteAvailable ? "Thống kê chung + lượt trên thiết bị này" : "Thống kê trên thiết bị này"
         : remoteAvailable ? "Thống kê chung" : "Chưa kết nối được thống kê chung";
       container.replaceChildren(node("strong", `${statsLabel} · ${stats.votes || 0} lượt bình chọn`));
+      const satisfactionCounts = stats.satisfactionCounts || {};
+      const ratedVotes = [1, 2, 3, 4, 5].reduce((total, rating) => total + (Number(satisfactionCounts[rating]) || 0), 0);
+      const satisfactionHeading = node("div", undefined, "sf-satisfaction-summary");
+      satisfactionHeading.append(
+        node("strong", "Mức độ hài lòng"),
+        node("span", stats.votes
+          ? `Trung bình ${Number(stats.satisfaction) || 0}/5 · ${ratedVotes} lượt có phân loại`
+          : "Chưa có lượt đánh giá")
+      );
+      container.append(satisfactionHeading);
+      const ratingLabels = {
+        1: "Chưa hài lòng",
+        2: "Tạm ổn",
+        3: "Bình thường",
+        4: "Hài lòng",
+        5: "Rất hài lòng"
+      };
+      [5, 4, 3, 2, 1].forEach((rating) => {
+        const count = Number(satisfactionCounts[rating]) || 0;
+        const percent = ratedVotes ? Math.round(count / ratedVotes * 100) : 0;
+        const row = node("div", undefined, `sf-poll-row sf-rating-row sf-rating-${rating}`);
+        const heading = node("div", undefined, "sf-poll-row-head");
+        heading.append(node("span", `${"★".repeat(rating)}${"☆".repeat(5 - rating)} · ${ratingLabels[rating]}`),
+          node("strong", `${percent}% · ${count} lượt`));
+        const bar = node("div", undefined, "sf-poll-bar");
+        bar.setAttribute("role", "progressbar");
+        bar.setAttribute("aria-label", `${ratingLabels[rating]}: ${percent}%`);
+        bar.setAttribute("aria-valuemin", "0");
+        bar.setAttribute("aria-valuemax", "100");
+        bar.setAttribute("aria-valuenow", String(percent));
+        const fill = node("i");
+        fill.style.width = `${percent}%`;
+        bar.append(fill);
+        row.append(heading, bar);
+        container.append(row);
+      });
+      if (ratedVotes < (Number(stats.votes) || 0)) {
+        container.append(node("small", `${Number(stats.votes) - ratedVotes} lượt cũ chưa có dữ liệu phân loại mức hài lòng.`));
+      }
       Object.entries(OPTION_LABELS).forEach(([key, label]) => {
         const count = Number(stats.options?.[key]) || 0;
         const percent = stats.votes ? Math.round(count / stats.votes * 100) : 0;
@@ -2217,7 +2275,7 @@ let initialized = false;
         container.append(row);
       });
       container.append(node("small", stats.votes
-        ? `${local.votes && remoteAvailable ? "Lượt trên thiết bị này chưa được tính vào thống kê chung. · " : ""}Mức hài lòng: ${stats.satisfaction}/5 · Có thể chọn nhiều phương án nên tổng tỷ lệ không nhất thiết bằng 100%.`
+        ? `${local.votes && remoteAvailable ? "Lượt trên thiết bị này chưa được tính vào thống kê chung. · " : ""}Có thể chọn nhiều phương án nên tổng tỷ lệ phần yêu thích không nhất thiết bằng 100%.`
         : remoteAvailable
           ? "Chưa có lượt bình chọn. Các tỷ lệ hiện là 0% và sẽ được tính lại sau mỗi lượt mới."
           : "Chưa tải được số liệu. Thống kê sẽ tự thử kết nối lại khi máy chủ sẵn sàng."));
@@ -2331,15 +2389,30 @@ let initialized = false;
   }
 
   function renderFeedbackList(list, items, warning = "") {
-    items = items.filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text)).slice(0, 20);
+    items = items
+      .filter((item) => item && typeof item.text === "string" && isCivilFeedback(item.text))
+      .sort((left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0))
+      .slice(0, 20);
     list.replaceChildren();
+    const count = list.closest(".sf-feedback-section")?.querySelector(".sf-feedback-count");
+    if (count) count.textContent = `${items.length} góp ý`;
     if (!items.length) {
       list.append(node("li", warning || "Chưa có góp ý. Ý kiến văn minh của bạn luôn được trân trọng."));
       return;
     }
     items.forEach((item) => {
       const comment = node("li");
-      comment.append(node("strong", item.displayName || "Học sinh StudyMap"), node("span", item.text));
+      const meta = node("div", undefined, "sf-feedback-meta");
+      meta.append(node("strong", item.displayName || "Học sinh StudyMap"));
+      const createdAt = Date.parse(item.createdAt);
+      if (Number.isFinite(createdAt)) {
+        meta.append(node("time", new Date(createdAt).toLocaleDateString("vi-VN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric"
+        })));
+      }
+      comment.append(meta, node("span", item.text));
       list.append(comment);
     });
     if (warning) list.append(node("li", warning, "sf-empty"));
@@ -2361,7 +2434,7 @@ let initialized = false;
       const currentStored = readLocal(LOCAL_FEEDBACK_KEY, []);
       const currentLocalItems = Array.isArray(currentStored) ? currentStored : [];
       const merged = [...publicItems, ...currentLocalItems]
-        .filter((item) => item && typeof item.text === "string" && !hasInappropriateLanguage(item.text))
+        .filter((item) => item && typeof item.text === "string" && isCivilFeedback(item.text))
         .slice(0, 20);
       document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
         renderFeedbackList(feedbackList, merged, warning);

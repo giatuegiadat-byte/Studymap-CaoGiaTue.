@@ -402,10 +402,15 @@ async function handler(req, res) {
       const data = snapshot.exists ? snapshot.data() : {};
       const votes = Math.max(0, Number(data.votes) || 0);
       const counts = data.counts || {};
+      const satisfactionCounts = data.satisfactionCounts || {};
       return json(res, 200, {
         votes,
         satisfactionTotal: Math.max(0, Number(data.satisfactionTotal) || 0),
         satisfaction: votes ? Math.round((Number(data.satisfactionTotal) || 0) / votes) : 0,
+        satisfactionCounts: Object.fromEntries([1, 2, 3, 4, 5].map((rating) => [
+          rating,
+          Math.max(0, Number(satisfactionCounts[rating]) || 0)
+        ])),
         options: Object.fromEntries([...POLL_OPTIONS].map((key) => [key, Math.max(0, Number(counts[key]) || 0)]))
       });
     }
@@ -749,10 +754,13 @@ async function handler(req, res) {
         const data = poll.exists ? poll.data() : { counts: {}, votes: 0, satisfactionTotal: 0 };
         const counts = { ...(data.counts || {}) };
         choices.forEach((choice) => { counts[choice] = (Number(counts[choice]) || 0) + 1; });
+        const satisfactionCounts = { ...(data.satisfactionCounts || {}) };
+        satisfactionCounts[satisfaction] = (Number(satisfactionCounts[satisfaction]) || 0) + 1;
         transaction.set(pollRef, {
           counts,
           votes: (Number(data.votes) || 0) + 1,
           satisfactionTotal: (Number(data.satisfactionTotal) || 0) + satisfaction,
+          satisfactionCounts,
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
         transaction.create(voterRef, { uid, choices, satisfaction, createdAt: FieldValue.serverTimestamp() });
@@ -760,7 +768,12 @@ async function handler(req, res) {
       });
       if (result.duplicate) return json(res, 409, { error: "Bạn đã bình chọn cho bài học này rồi." });
       const poll = (await pollRef.get()).data();
-      return json(res, 200, { votes: poll.votes, options: poll.counts, satisfaction: Math.round(poll.satisfactionTotal / poll.votes) });
+      return json(res, 200, {
+        votes: poll.votes,
+        options: poll.counts,
+        satisfaction: Math.round(poll.satisfactionTotal / poll.votes),
+        satisfactionCounts: poll.satisfactionCounts || {}
+      });
     }
 
     if (action === "feedback-submit") {

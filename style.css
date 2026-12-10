@@ -1090,11 +1090,17 @@ body.sf-poll-open { overflow: hidden; }
 .sf-poll-results { display: grid; grid-column: 1 / -1; grid-row: 5; align-content: start; gap: 8px; min-width: 0; padding: 11px 12px; border: 1px solid #ebe8f7; border-radius: 14px; background: rgba(255,255,255,.78); }
 .sf-poll-results > strong, .sf-poll-results > small { grid-column: 1 / -1; }
 .sf-poll-results > strong { margin-bottom: 2px; color: #42338f; font-size: .8rem; }
+.sf-satisfaction-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; padding: 8px 10px; border-radius: 10px; background: linear-gradient(110deg,#f3efff,#f4fbff); }
+.sf-satisfaction-summary strong { color: #42338f; font-size: .8rem; }
+.sf-satisfaction-summary span { color: #66718a; font-size: .75rem; }
 .sf-poll-row { display: grid; gap: 4px; }
 .sf-poll-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; color: #52607c; font-size: .73rem; }
 .sf-poll-row-head strong { white-space: nowrap; color: #4a1fe0; }
 .sf-poll-bar { height: 7px; background: #eeeafb; }
 .sf-poll-bar i { background: linear-gradient(90deg, #5b35e8, #9b79f6); }
+.sf-rating-5 .sf-poll-bar i, .sf-rating-4 .sf-poll-bar i { background: linear-gradient(90deg,#14a887,#66cfa9); }
+.sf-rating-3 .sf-poll-bar i { background: linear-gradient(90deg,#e1a329,#f2cf66); }
+.sf-rating-2 .sf-poll-bar i, .sf-rating-1 .sf-poll-bar i { background: linear-gradient(90deg,#e07a67,#f2aa8e); }
 .sf-poll-results small { color: #8490a9; font-size: .71rem; line-height: 1.45; }
 .sf-feedback-details { grid-column: 2; grid-row: 4; align-self: stretch; padding: 11px 12px; border: 1px solid #ebe8f7; border-radius: 14px; background: rgba(255,255,255,.78); }
 .sf-feedback-details summary { color: #4a1fe0; font-weight: 700; cursor: pointer; }
@@ -1103,10 +1109,15 @@ body.sf-poll-open { overflow: hidden; }
 .sf-feedback-form textarea { width: 100%; padding: 10px; border: 1px solid #d9def0; border-radius: 10px; color: var(--chu); font: inherit; resize: vertical; }
 .sf-feedback-hint { color: #85849a; font-size: .73rem; line-height: 1.45; }
 .sf-feedback-form textarea:focus-visible, .sf-feedback-details summary:focus-visible, .sf-poll-toggle:focus-visible, .sf-poll-option:focus-within { outline: 3px solid rgba(91,53,232,.24); outline-offset: 2px; }
+.sf-feedback-section { display: grid; gap: 8px; margin-top: 12px; padding-top: 11px; border-top: 1px solid #ebe8f7; }
+.sf-feedback-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #42338f; font-size: .78rem; }
+.sf-feedback-count { flex: 0 0 auto; padding: 3px 8px; border-radius: 999px; background: #f1edff; color: #5b35e8; font-size: .7rem; font-weight: 700; }
 .sf-feedback-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 .sf-feedback-list:has(li:nth-child(n+5)) { max-height: 220px; overflow-y: auto; }
 .sf-feedback-list li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid #eceaf6; border-radius: 12px; background: linear-gradient(145deg,#fff,#faf9ff); color: #555b70; font-size: .82rem; line-height: 1.5; overflow-wrap: anywhere; }
 .sf-feedback-list li strong { color: #4a1fe0; font-size: .76rem; }
+.sf-feedback-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; }
+.sf-feedback-meta time { color: #8992a8; font-size: .68rem; }
 
 @media (max-width: 760px) {
   .sf-poll { grid-template-columns: minmax(0,1fr); }
