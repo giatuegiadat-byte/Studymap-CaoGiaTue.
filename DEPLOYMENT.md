@@ -24,9 +24,11 @@ service-account private key in that file or in any other browser asset.
    Optionally set `FIREBASE_PROJECT_ID` to the same Firebase project ID.
    Configure these variables for Production and Preview as appropriate, then
    redeploy. Never commit the service-account JSON or its private key.
-4. Deploy `firestore.rules` to the same Firebase project. The new feature
-   collections are accessed only by the authenticated Vercel API using Admin
-   credentials; browser clients do not receive direct write access to them.
+4. Deploy `firestore.rules` to the same Firebase project. The browser may read
+   public leaderboard and feedback entries, but profile/score, reward,
+   leaderboard, and feedback writes go through the authenticated Vercel API
+   using Admin credentials. Browser clients do not receive direct write access
+   to those records.
 
 The existing Firebase browser configuration and existing user/attempt
 permissions remain in place. When the Vercel Admin variables are missing, the
@@ -36,11 +38,13 @@ report that the server is unavailable instead of treating a failed request as
 a successful cloud write.
 
 After a curriculum lesson or practice test is completed, its optional poll
-appears at the end of that activity. Signed-in votes and moderated feedback
-are stored through the API; public poll totals refresh every five seconds
-while the activity is visible. Votes made while signed out or while the API is
-unavailable are explicitly kept on that browser only and are not represented
-as shared cloud votes. On wider screens, the ballot and feedback form sit
+appears at the end of that activity. Signed-in learning rewards, votes, and
+moderated feedback are recorded through the API; leaderboard and feedback
+lists update from Firestore changes without requiring a manual refresh. Public
+poll totals refresh every five seconds while the activity is visible. Votes
+made while signed out or while the API is unavailable are explicitly kept on
+that browser only and are not represented as shared cloud votes. On wider
+screens, the ballot and feedback form sit
 side by side above the poll statistics; narrow screens stack them for easier
 touch use. Feedback is checked in both the browser and API before it is saved,
 and the public list filters older entries that do not pass the current check.

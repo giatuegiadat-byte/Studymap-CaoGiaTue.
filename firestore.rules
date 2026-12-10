@@ -20,10 +20,9 @@ service cloud.firestore {
       allow read: if true;
     }
 
-    // Góp ý công khai: đọc mọi người, tạo khi đã đăng nhập
+    // Góp ý công khai: đọc mọi người; máy chủ kiểm duyệt và tạo
     match /studyFeedback/{feedbackId} {
       allow read: if true;
-      allow create: if request.auth != null;
     }
 
     // Bình chọn công khai: đọc mọi người, tạo khi đã đăng nhập
@@ -34,26 +33,14 @@ service cloud.firestore {
       allow read, create: if request.auth != null;
     }
 
-    // Hồ sơ và nông trại: chủ tài khoản đọc/ghi
+    // Hồ sơ, điểm và phần thưởng chỉ được ghi bởi máy chủ.
     match /studyProfiles/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read: if request.auth != null && request.auth.uid == uid;
     }
     match /studyFarms/{uid} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
-    // Mở khóa vật phẩm và thưởng tuần: chủ tài khoản
-    match /studyOwnedItems/{ownedId} {
-      allow read, create: if request.auth != null;
-    }
-    match /studyRewardClaims/{claimId} {
-      allow read, create: if request.auth != null && request.auth.uid == request.resource.data.uid;
-    }
-    match /studyRewardUsage/{usageId} {
-      allow read, write: if request.auth != null && request.auth.uid == request.resource.data.uid;
-    }
-    match /studyWeeklySeedClaims/{claimId} {
-      allow read, write: if request.auth != null;
-    }
+    // Vật phẩm, lịch sử nhận thưởng và giới hạn điểm chỉ được truy cập qua API.
   }
 }

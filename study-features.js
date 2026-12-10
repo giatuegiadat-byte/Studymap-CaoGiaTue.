@@ -58,6 +58,7 @@
   let userGeneration = 0;
 let leaderboardRank = null;
 let leaderboardScope = "";
+let leaderboardUnsubscribe = null;
 let feedbackUnsubscribe = null;
 let initialized = false;
 
@@ -147,6 +148,46 @@ let initialized = false;
     const currentUser = fbAuth?.currentUser;
     if (!isPublic && !currentUser) throw new Error("Hãy đăng nhập Google để đồng bộ tính năng này.");
     const uid = currentUser?.uid;
+
+    const serverManagedActions = new Set([
+      "leaderboard",
+      "poll-stats",
+      "feedback-list",
+      "profile-get",
+      "profile-update",
+      "reward",
+      "shop-redeem",
+      "pet-sell",
+      "game-purchase",
+      "farm-read",
+      "farm-action",
+      "feedback-submit",
+      "poll-vote"
+    ]);
+    if (serverManagedActions.has(action)) {
+      const headers = { "Content-Type": "application/json" };
+      if (!isPublic) {
+        headers.Authorization = `Bearer ${await currentUser.getIdToken()}`;
+      }
+      const response = await fetch("/api/study", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action, ...data })
+      });
+      const responseText = await response.text();
+      let result;
+      try {
+        result = JSON.parse(responseText);
+      } catch {
+        throw new Error("Máy chủ StudyMap trả về dữ liệu không hợp lệ.");
+      }
+      if (!response.ok) {
+        const error = new Error(result.error || "Không thể hoàn tất yêu cầu lúc này.");
+        error.status = response.status;
+        throw error;
+      }
+      return result;
+    }
 
     if (action === "leaderboard") {
       const scope = data.scope;
@@ -367,7 +408,12 @@ let initialized = false;
       const text = cleanText(data.text, 600);
       if (!text) throw new Error("Góp ý không được để trống.");
       if (!isCivilFeedback(text)) throw new Error("Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé.");
-      await db.collection("studyFeedback").add({ text, displayName: currentUser.displayName || "Học sinh StudyMap", createdAt: serverTimestamp() });
+      await db.collection("studyFeedback").add({
+        text,
+        uid: currentUser.uid,
+        displayName: currentUser.displayName || "Học sinh StudyMap",
+        createdAt: serverTimestamp()
+      });
       return { ok: true };
     }
 
@@ -635,8 +681,14 @@ let initialized = false;
     document.body.append(farmPage);
     createSelectOptions();
     document.getElementById("sf-save-profile").addEventListener("click", saveProfile);
-    document.getElementById("sf-board-scope").addEventListener("change", loadLeaderboard);
-    document.getElementById("sf-refresh-board").addEventListener("click", loadLeaderboard);
+    document.getElementById("sf-board-scope").addEventListener("change", () => {
+      setupLeaderboardRealtime();
+      void loadLeaderboard();
+    });
+    document.getElementById("sf-refresh-board").addEventListener("click", () => {
+      setupLeaderboardRealtime();
+      void loadLeaderboard();
+    });
     document.getElementById("sf-open-farm").addEventListener("click", openFarmPage);
     document.getElementById("sf-back-farm").addEventListener("click", closeFarmPage);
     ["sf-display-name", "sf-grade", "sf-avatar-choice", "sf-pet-choice"].forEach((id) => {
@@ -647,6 +699,7 @@ let initialized = false;
     document.getElementById("sf-buy-animal").addEventListener("click", () => farmAction("buy-animal", {
       kind: document.getElementById("sf-animal-kind").value
     }));
+    setupLeaderboardRealtime();
     loadLeaderboard();
     loadWeeklyRewardStatus();
     loadFarm();
@@ -1026,20 +1079,8 @@ let initialized = false;
     let balance;
     if (user) {
       try {
-        const fb = getFirebase();
-        if (!fb?.db) throw new Error("Chưa kết nối Firebase.");
-        const { db: fbDb, auth: fbAuth } = fb;
-        const currentUser2 = fbAuth?.currentUser;
-        if (!currentUser2) throw new Error("Hãy đăng nhập Google.");
-        const profileRef = fbDb.collection("studyProfiles").doc(currentUser2.uid);
-        const snap = await profileRef.get();
-        const current = snap.exists ? snap.data() : defaultProfile(currentUser2.uid, currentUser2.displayName, "6", 0);
-        const localGems = Math.max(Number(current.gems) || 0, Number(app?.getState?.().gems) || 0);
-        if (localGems < cost) throw new Error("Chưa đủ kim cương.");
-        const updated = { ...current, gems: localGems - cost, updatedAt: serverTimestamp() };
-        await profileRef.set(updated, { merge: true });
-        await updateLeaderboardFirestore(fbDb, currentUser2.uid, updated);
-        balance = Number(updated.gems) || 0;
+        const result = await api("game-purchase", { type, cost });
+        balance = Number(result.gems) || 0;
         if (profile) profile.gems = balance;
       } catch (error) {
         if (generation !== userGeneration) return false;
@@ -1072,6 +1113,30 @@ let initialized = false;
     }
     renderProfile();
     return true;
+  }
+
+  function setupLeaderboardRealtime() {
+    if (leaderboardUnsubscribe) {
+      leaderboardUnsubscribe();
+      leaderboardUnsubscribe = null;
+    }
+    const scopeSelect = document.getElementById("sf-board-scope");
+    if (!scopeSelect || !window.firebase?.firestore) return;
+    const scope = scopeSelect.value;
+    const db = window.firebase.firestore();
+    const week = weekKey();
+    leaderboardUnsubscribe = db.collection("studyWeeklyLeaderboards")
+      .doc(`${week}_${scope}`)
+      .collection("entries")
+      .orderBy("points", "desc")
+      .limit(30)
+      .onSnapshot(() => {
+        if (document.getElementById("sf-board-scope")?.value === scope) {
+          void loadLeaderboard();
+        }
+      }, (error) => {
+        console.warn("Không thiết lập được lắng nghe bảng xếp hạng real-time:", error);
+      });
   }
 
   async function loadLeaderboard() {
