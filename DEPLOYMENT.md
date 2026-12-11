@@ -146,6 +146,9 @@ feedback. If it is not set, moderation tries `GEMINI_API_KEY` followed by
 ordered pool. Only `GEMINI_API_KEY` is required; the numbered keys are optional
 fallbacks. Add only keys you have configured in Google AI Studio. When a key is
 rate-limited, temporarily unavailable, or times out, the API tries the next key.
+After changing Vercel environment variables, create a new deployment so the
+serverless functions receive the updated values; pushing a commit to the
+connected production branch also triggers a deployment.
 Submissions fail closed with a retry message if Gemini remains unavailable; new
 profiles use a generic public name until their name can be checked. Multiple
 keys from the same Google Cloud project may share quota and will not necessarily
