@@ -111,6 +111,9 @@ async function moderateUserText(text, contentType) {
           console.warn("Switching moderation API key after a network timeout.");
           break;
         }
+        if (error.name === "AbortError") {
+          throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
+        }
         continue;
       } finally {
         clearTimeout(timeout);

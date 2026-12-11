@@ -180,3 +180,13 @@ test("switches keys immediately after a network timeout", async (t) => {
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
   assert.deepEqual(requestKeys, ["slow-moderation-key", "working-speech-key"]);
 });
+
+test("stops model retries after the only key times out", async (t) => {
+  const requests = installGeminiMock(t, [
+    new DOMException("Request timed out", "AbortError"),
+    ...Array(4).fill(geminiResponse(200, { allowed: true, category: "clean", confidence: 99 }))
+  ]);
+
+  await assert.rejects(moderateUserText("Góp ý kiểm thử", "feedback"), ModerationUnavailableError);
+  assert.equal(requests.length, 1);
+});
