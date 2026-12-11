@@ -186,13 +186,23 @@ requires a signed-in user; moderation and Speaking requests are limited to five
 calls per user per minute and 20 AI calls per client IP per minute using
 Firestore-backed counters. IP extraction uses the Vercel `x-real-ip` header,
 then the rightmost valid `x-forwarded-for` address, then the socket address.
-Reward claims also validate the generated answer/lesson event ID format and
-are limited to 35 answer or 5 lesson claims per user per minute and 60 claims
-per client IP per minute. Reusing an event ID remains idempotently rejected
-inside the Firestore transaction, while the existing daily reward caps remain
-unchanged. Answer milestones (5/10/20/30 correct answers) and consecutive-day
-lesson streak bonuses are calculated by the server, then synchronized back to
-the client so local display updates do not overwrite the account balance.
+Signed-in answer rewards require the submitted answer to match the server-owned
+question bank; the client cannot claim a reward by choosing an event ID or
+setting a `correct` flag. The regular and generated quiz banks are shared with
+the server, and curriculum answers are checked by canonical exercise ID.
+Answers are limited to 35 submissions per user per minute and 60 per client IP
+per minute. Each canonical question can be rewarded once per user per day, up
+to the existing 30-answer daily cap; Firestore transactions enforce deduplication
+and balance updates. The first verified correct answer of the day also triggers
+the existing daily study/streak reward and farm seed, replacing the former
+client-supplied lesson event ID. Answer milestones (5/10/20/30 verified answers)
+and consecutive-day streak bonuses are calculated by the server.
+User-edited questions that are stored only in one browser are not eligible for
+account rewards because the server cannot verify their answer key. This verifies
+that a submitted response is correct, not that a human selected it: the current
+static learning client still has answer keys for immediate local grading.
+Preventing answer-scraping automation completely requires moving answer keys out
+of all browser assets and serving per-user quiz attempts from the server.
 Provider responses
 are normalized to the same `{ allowed: boolean }` moderation result or the same
 Speaking `result` JSON shape. Secret keys are read only by serverless functions
@@ -202,9 +212,10 @@ configuration is public by design; it is not an AI provider secret.
 Publish Firestore Rules after deploying with `firebase deploy --only firestore:rules`.
 Client writes to profiles, farms, scores, reward ledgers, feedback and rate-limit
 records are denied; privileged updates use the Admin API. Learning streak/game
-state and practice history are saved locally because client-submitted values
-cannot securely establish a score or reward. Existing private attempt records
-remain owner-readable but are no longer writable from clients. Public
+state and practice history are saved locally. Server reward balances and scores
+change only after the API verifies an answer against its canonical question bank.
+Existing private attempt records remain owner-readable but are no longer writable
+from clients. Public
 leaderboards, feedback and poll totals remain readable.
 
 Vercel applies `nosniff`, frame denial, strict referrer policy, and a

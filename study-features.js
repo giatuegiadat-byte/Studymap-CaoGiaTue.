@@ -212,7 +212,7 @@
     const serverManagedActions = new Set([
       "profile-get",
       "profile-update",
-      "reward",
+      "answer-submit",
       "shop-redeem",
       "pet-sell",
       "game-purchase",
@@ -324,68 +324,6 @@
       const updated = { ...current, displayName, grade, avatar, pet, updatedAt: serverTimestamp() };
       await profileRef.set(updated, { merge: true });
       return { profile: { ...updated, createdAt: undefined, updatedAt: undefined } };
-    }
-
-    if (action === "reward") {
-      const kind = data.kind;
-      const eventId = data.eventId;
-      const rule = { answer: { gems: 1, points: 2, max: 30 }, lesson: { gems: 5, points: 10, max: 3 } }[kind];
-      if (!rule || !validDocumentId(eventId, 120)) throw new Error("Phần thưởng hoặc mã sự kiện không hợp lệ.");
-      const day = dateKey();
-      const claimRef = db.collection("studyRewardClaims").doc(`${uid}_${eventId}`);
-      const usageRef = db.collection("studyRewardUsage").doc(`${uid}_${day}`);
-      const farmRef = db.collection("studyFarms").doc(uid);
-      const result = await db.runTransaction(async (transaction) => {
-        const [claim, usage, current, farmSnap] = await Promise.all([
-          transaction.get(claimRef), transaction.get(usageRef), transaction.get(db.collection("studyProfiles").doc(uid)), transaction.get(farmRef)
-        ]);
-        if (claim.exists) return { duplicate: true, profile: current.exists ? current.data() : defaultProfile(uid, currentUser.displayName, "6", 0) };
-        const usageData = usage.exists ? usage.data() : { answer: 0, lesson: 0 };
-        if ((Number(usageData[kind]) || 0) >= rule.max) return { capped: true, profile: current.exists ? current.data() : defaultProfile(uid, currentUser.displayName, "6", 0) };
-        const source = current.exists ? current.data() : defaultProfile(uid, currentUser.displayName, "6", 0);
-        const week = weekKey();
-        const updated = {
-          ...source,
-          gems: Math.max(0, Number(source.gems) || 0) + rule.gems,
-          points: Math.max(0, Number(source.points) || 0) + rule.points,
-          updatedAt: serverTimestamp()
-        };
-        let updatedFarm = null;
-        let seedGranted = false;
-        if (kind === "lesson") {
-          updatedFarm = farmState(farmSnap.exists ? farmSnap.data() : null);
-          seedGranted = updatedFarm.seeds.common < 99;
-          if (seedGranted) updatedFarm.seeds.common += 1;
-        }
-        transaction.set(db.collection("studyProfiles").doc(uid), updated, { merge: true });
-        if (updatedFarm) transaction.set(farmRef, updatedFarm, { merge: true });
-        transaction.set(usageRef, { ...usageData, [kind]: (Number(usageData[kind]) || 0) + 1, updatedAt: serverTimestamp() });
-        transaction.create(claimRef, { uid, kind, createdAt: serverTimestamp() });
-        const weeklyRow = (snapshot) => ({
-          uid,
-          displayName: updated.displayName,
-          grade: updated.grade,
-          avatar: updated.avatar,
-          pet: updated.pet,
-          frame: updated.frame === "rainbow" ? "rainbow" : "",
-          points: Math.max(0, Number(snapshot.data()?.points) || 0) + rule.points,
-          updatedAt: serverTimestamp()
-        });
-        const weeklyGradeRef = db.collection("studyWeeklyLeaderboards").doc(`${week}_${source.grade}`).collection("entries").doc(uid);
-        const weeklyAllRef = db.collection("studyWeeklyLeaderboards").doc(`${week}_all`).collection("entries").doc(uid);
-        const [weeklyGradeSnap, weeklyAllSnap] = await Promise.all([transaction.get(weeklyGradeRef), transaction.get(weeklyAllRef)]);
-        transaction.set(weeklyGradeRef, weeklyRow(weeklyGradeSnap));
-        transaction.set(weeklyAllRef, weeklyRow(weeklyAllSnap));
-        return { duplicate: false, capped: false, profile: updated, farm: updatedFarm, seedGranted };
-      });
-      return {
-        claimed: !result.capped && !result.duplicate,
-        capped: Boolean(result.capped),
-        gems: Math.max(0, Number(result.profile.gems) || 0),
-        points: Math.max(0, Number(result.profile.points) || 0),
-        farmSeeds: result.farm ? result.farm.seeds : null,
-        seedGranted: Boolean(result.seedGranted)
-      };
     }
 
     if (action === "shop-redeem") {
@@ -1107,32 +1045,20 @@
     }
   }
 
-  async function claimReward(kind, eventId) {
+  async function claimReward(kind, proof) {
+    if (kind !== "answer") throw new Error("Loại phần thưởng không được hỗ trợ.");
     if (!user) {
       const local = localProfile();
-      if (kind === "answer") local.points += 2;
-      if (kind === "lesson") local.points += 10;
+      local.points += 2;
       writeLocal(LOCAL_PROFILE_KEY, local);
       profile = local;
-      if (kind === "lesson") {
-        const state = readLocal(LOCAL_FARM_KEY, defaultFarm());
-        state.seeds = { ...defaultFarm().seeds, ...(state.seeds || {}) };
-        const seedGranted = Number(state.seeds.carrot) < 99;
-        if (seedGranted) state.seeds.carrot = Math.max(0, Math.floor(Number(state.seeds.carrot) || 0)) + 1;
-        writeLocal(LOCAL_FARM_KEY, state);
-        farm = state;
-        renderFarm();
-        showNotice(seedGranted
-          ? "Hoàn thành bài học: bạn nhận được 1 hạt giống thường để bắt đầu chăm vườn."
-          : "Hoàn thành bài học: túi hạt giống đã đầy, bạn vẫn nhận điểm và kim cương nhé.");
-      }
       renderStats();
       return;
     }
     const generation = userGeneration;
     try {
       const request = rewardQueue.then(() => generation === userGeneration
-        ? api("reward", { kind, eventId })
+        ? api("answer-submit", { proof })
         : null);
       rewardQueue = request.catch(() => null);
       const result = await request;
@@ -1144,9 +1070,10 @@
       const state = app?.getState?.();
       if (state) {
         state.gems = Number(result.gems) || 0;
+        if (Number.isInteger(result.answerCount)) state.dailyCorrect = result.answerCount;
         app.saveState(state);
       }
-      if (kind === "lesson" && result.farmSeeds) {
+      if (result.farmSeeds) {
         if (farm) {
           farm.seeds = { ...farm.seeds, ...result.farmSeeds };
           renderFarm();
@@ -1158,8 +1085,10 @@
       renderShop();
       if (result.claimed) {
         loadLeaderboard();
-        showNotice(kind === "lesson" && result.seedGranted
-          ? "Bạn vừa nhận điểm, kim cương và 1 hạt giống thường từ bài học. Cảm ơn bạn đã chăm chỉ!"
+        showNotice(result.lessonRewardClaimed && result.seedGranted
+          ? "Đáp án đã được máy chủ xác minh: bạn nhận điểm, kim cương và 1 hạt giống thường cho ngày học hôm nay."
+          : result.lessonRewardClaimed
+            ? "Đáp án đã được máy chủ xác minh: phần thưởng học tập và chuỗi ngày đã đồng bộ."
           : "Bạn vừa nhận điểm học tập và kim cương. Cảm ơn bạn đã chăm chỉ!");
       } else if (result.capped) {
         showNotice("Bạn đã nhận đủ phần thưởng học tập trong ngày. Ngày mai mình tiếp tục nhé.");

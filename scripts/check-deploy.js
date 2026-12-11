@@ -6,6 +6,7 @@ const requiredFiles = [
   "index.html",
   "style.css",
   "script.js",
+  "data/question-bank.js",
   "farm-catalog.js",
   "study-features.js",
   "package.json",
@@ -13,6 +14,7 @@ const requiredFiles = [
   "api/study.js",
   "api/rate-limit.js",
   "api/reward-validation.js",
+  "api/question-validation.js",
   "api/content-moderation.js",
   "api/score-pronunciation.js"
 ];
@@ -31,10 +33,16 @@ const scriptSources = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi
   .map((match) => match[1].split("?")[0])
   .filter((source) => !/^(?:https?:)?\/\//i.test(source));
 const missingScripts = scriptSources.filter((source) => !fs.existsSync(path.join(root, source)));
+const questionBankIndex = scriptSources.indexOf("data/question-bank.js");
+const appScriptIndex = scriptSources.indexOf("script.js");
 
 if (missingScripts.length) {
   console.error("index.html đang tham chiếu tới script không có trong thư mục deploy:");
   for (const file of missingScripts) console.error(`- ${file}`);
+  process.exitCode = 1;
+}
+if (questionBankIndex < 0 || appScriptIndex < 0 || questionBankIndex > appScriptIndex) {
+  console.error("data/question-bank.js phải được tải trước script.js.");
   process.exitCode = 1;
 }
 

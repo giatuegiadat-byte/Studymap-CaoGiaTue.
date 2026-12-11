@@ -1,9 +1,9 @@
 const crypto = require("node:crypto");
 const FARM_CATALOG = require("../farm-catalog");
 const { consumeAiRateLimit, consumeRateLimit, clientIp } = require("./rate-limit");
+const { verifyAnswerProof } = require("./question-validation");
 const {
   answerMilestoneBonus,
-  isValidRewardEventId,
   lessonStreakBonus
 } = require("./reward-validation");
 const {
@@ -645,23 +645,13 @@ async function handler(req, res) {
       return json(res, 200, { profile: { ...updated, createdAt: undefined, updatedAt: undefined } });
     }
 
-    if (action === "reward") {
-      const kind = req.body.kind;
-      const eventId = req.body.eventId;
-      const rule = DAILY_REWARD_LIMITS[kind];
-      if (!rule || !isValidRewardEventId(kind, eventId)) {
-        return json(res, 400, { error: "Phần thưởng hoặc mã sự kiện không hợp lệ." });
-      }
+    if (action === "answer-submit") {
       const day = dateKey();
-      if (kind === "lesson" && eventId !== `streak-${day}`) {
-        return json(res, 400, { error: "Mã sự kiện học tập không thuộc ngày hiện tại." });
-      }
-      const userRewardLimit = kind === "answer" ? 35 : 5;
       const userAllowed = await consumeRateLimit(
         db,
         `user:${uid}`,
-        `reward-${kind}`,
-        userRewardLimit,
+        "answer-submit",
+        35,
         60_000
       );
       if (!userAllowed) {
@@ -669,34 +659,61 @@ async function handler(req, res) {
       }
       const ip = clientIp(req);
       if (ip) {
-        const ipAllowed = await consumeRateLimit(db, `ip:${ip}`, "reward", 60, 60_000);
+        const ipAllowed = await consumeRateLimit(db, `ip:${ip}`, "answer-submit", 60, 60_000);
         if (!ipAllowed) {
           return json(res, 429, { error: "Thiết bị này gửi yêu cầu nhận thưởng quá nhanh. Hãy thử lại sau nhé." });
         }
       }
-      const claimRef = db.collection("studyRewardClaims").doc(`${uid}_${eventId}`);
+      const verifiedAnswer = verifyAnswerProof(req.body.proof);
+      if (!verifiedAnswer) {
+        return json(res, 422, { error: "Không xác minh được đáp án từ ngân hàng câu hỏi chính thức." });
+      }
+      const claimId = crypto.createHash("sha256")
+        .update(`${uid}:${day}:${verifiedAnswer.questionId}`)
+        .digest("hex");
+      const claimRef = db.collection("studyRewardClaims").doc(`${uid}_${day}_${claimId}`);
+      const lessonClaimRef = db.collection("studyRewardClaims").doc(`${uid}_lesson_${day}`);
       const usageRef = db.collection("studyRewardUsage").doc(`${uid}_${day}`);
       const previousUsageRef = db.collection("studyRewardUsage").doc(`${uid}_${previousDateKey(day)}`);
       const farmRef = db.collection("studyFarms").doc(uid);
       const result = await db.runTransaction(async (transaction) => {
-        const [claim, usage, current, farmSnapshot, previousUsage] = await Promise.all([
+        const [claim, lessonClaim, usage, current, farmSnapshot, previousUsage] = await Promise.all([
           transaction.get(claimRef),
+          transaction.get(lessonClaimRef),
           transaction.get(usageRef),
           transaction.get(profileRef),
           transaction.get(farmRef),
-          kind === "lesson" ? transaction.get(previousUsageRef) : Promise.resolve({ exists: false, data: () => ({}) })
+          transaction.get(previousUsageRef)
         ]);
-        if (claim.exists) return { duplicate: true, profile: current.exists ? current.data() : profile };
         const usageData = usage.exists ? usage.data() : { answer: 0, lesson: 0 };
-        if ((Number(usageData[kind]) || 0) >= rule.max) return { capped: true, profile: current.exists ? current.data() : profile };
+        if (claim.exists) {
+          return {
+            duplicate: true,
+            answerCount: Number(usageData.answer) || 0,
+            profile: current.exists ? current.data() : profile
+          };
+        }
+        const answerRule = DAILY_REWARD_LIMITS.answer;
+        if ((Number(usageData.answer) || 0) >= answerRule.max) {
+          return {
+            capped: true,
+            answerCount: Number(usageData.answer) || 0,
+            profile: current.exists ? current.data() : profile
+          };
+        }
         const source = current.exists ? current.data() : profile;
-        const answerCount = (Number(usageData.answer) || 0) + (kind === "answer" ? 1 : 0);
-        const lessonStreak = kind === "lesson"
+        const answerCount = (Number(usageData.answer) || 0) + 1;
+        const milestoneBonus = answerMilestoneBonus(answerCount);
+        const earnsDailyStudyReward = !lessonClaim.exists
+          && (Number(usageData.lesson) || 0) < 1;
+        const lessonStreak = earnsDailyStudyReward
           ? (Number(previousUsage.data()?.lessonStreak) || 0) + 1
+          : Number(usageData.lessonStreak) || 0;
+        const lessonBonus = earnsDailyStudyReward
+          ? DAILY_REWARD_LIMITS.lesson.gems + lessonStreakBonus(lessonStreak)
           : 0;
-        const milestoneBonus = kind === "answer"
-          ? answerMilestoneBonus(answerCount)
-          : kind === "lesson" ? lessonStreakBonus(lessonStreak) : 0;
+        const totalPoints = answerRule.points
+          + (earnsDailyStudyReward ? DAILY_REWARD_LIMITS.lesson.points : 0);
         const week = weekKey();
         const weeklyGradeRef = db.collection("studyWeeklyLeaderboards").doc(`${week}_${source.grade}`)
           .collection("entries").doc(uid);
@@ -707,13 +724,13 @@ async function handler(req, res) {
         ]);
         const updated = {
           ...source,
-          gems: Math.max(0, Number(source.gems) || 0) + rule.gems + milestoneBonus,
-          points: Math.max(0, Number(source.points) || 0) + rule.points,
+          gems: Math.max(0, Number(source.gems) || 0) + answerRule.gems + milestoneBonus + lessonBonus,
+          points: Math.max(0, Number(source.points) || 0) + totalPoints,
           updatedAt: FieldValue.serverTimestamp()
         };
         let updatedFarm = null;
         let seedGranted = false;
-        if (kind === "lesson") {
+        if (earnsDailyStudyReward) {
           updatedFarm = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
           seedGranted = updatedFarm.seeds.carrot < 99;
           if (seedGranted) updatedFarm.seeds.carrot += 1;
@@ -722,11 +739,24 @@ async function handler(req, res) {
         if (updatedFarm) transaction.set(farmRef, updatedFarm, { merge: true });
         transaction.set(usageRef, {
           ...usageData,
-          [kind]: (Number(usageData[kind]) || 0) + 1,
-          ...(kind === "lesson" ? { lessonStreak } : {}),
+          answer: answerCount,
+          lesson: (Number(usageData.lesson) || 0) + (earnsDailyStudyReward ? 1 : 0),
+          ...(earnsDailyStudyReward ? { lessonStreak } : {}),
           updatedAt: FieldValue.serverTimestamp()
         });
-        transaction.create(claimRef, { uid, kind, createdAt: FieldValue.serverTimestamp() });
+        transaction.create(claimRef, {
+          uid,
+          kind: "answer",
+          questionId: verifiedAnswer.questionId,
+          createdAt: FieldValue.serverTimestamp()
+        });
+        if (earnsDailyStudyReward) {
+          transaction.create(lessonClaimRef, {
+            uid,
+            kind: "verified-study-day",
+            createdAt: FieldValue.serverTimestamp()
+          });
+        }
         const weeklyRow = (snapshot) => ({
           uid,
           displayName: updated.displayName,
@@ -734,12 +764,21 @@ async function handler(req, res) {
           avatar: updated.avatar,
           pet: updated.pet,
           frame: updated.frame === "rainbow" ? "rainbow" : "",
-          points: Math.max(0, Number(snapshot.data()?.points) || 0) + rule.points,
+          points: Math.max(0, Number(snapshot.data()?.points) || 0) + totalPoints,
           updatedAt: FieldValue.serverTimestamp()
         });
         transaction.set(weeklyGradeRef, weeklyRow(weeklyGrade));
         transaction.set(weeklyAllRef, weeklyRow(weeklyAll));
-        return { duplicate: false, capped: false, profile: updated, farm: updatedFarm, seedGranted };
+        return {
+          duplicate: false,
+          capped: false,
+          profile: updated,
+          farm: updatedFarm,
+          seedGranted,
+          answerCount,
+          lessonStreak: earnsDailyStudyReward ? lessonStreak : null,
+          lessonRewardClaimed: earnsDailyStudyReward
+        };
       });
       if (!result.capped && !result.duplicate) await updateLeaderboard(db, uid, result.profile);
       return json(res, 200, {
@@ -747,6 +786,9 @@ async function handler(req, res) {
         capped: Boolean(result.capped),
         gems: Math.max(0, Number(result.profile.gems) || 0),
         points: Math.max(0, Number(result.profile.points) || 0),
+        answerCount: Number.isInteger(result.answerCount) ? result.answerCount : null,
+        lessonStreak: result.lessonStreak,
+        lessonRewardClaimed: Boolean(result.lessonRewardClaimed),
         farmSeeds: result.farm ? result.farm.seeds : null,
         seedGranted: Boolean(result.seedGranted)
       });

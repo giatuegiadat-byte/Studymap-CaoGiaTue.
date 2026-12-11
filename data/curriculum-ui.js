@@ -234,7 +234,13 @@
         const isCorrect = showAnswer(record, Number(selected.value));
         if (isCorrect) {
           correctAnswers += 1;
-          if (window.congKimCuong) window.congKimCuong(1, record.card);
+          if (window.congKimCuong) {
+            window.congKimCuong(1, record.card, {
+              source: "curriculum",
+              questionId: record.question.id,
+              answer: record.question.options[Number(selected.value)]
+            });
+          }
           if (window.phatAmTuongTac) window.phatAmTuongTac("dung");
         } else {
           if (window.xuLyTraLoiDungSai) window.xuLyTraLoiDungSai(false, record.card);
