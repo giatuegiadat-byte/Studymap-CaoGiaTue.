@@ -4,8 +4,8 @@ StudyMap is a static HTML/CSS/JavaScript application served by Vercel. There is
 no front-end bundler or compile step. Vercel also deploys the Node.js handlers
 under `api/`; `api/study.js` uses Firebase Admin for authenticated rewards,
 leaderboard writes, public lesson polls, limited items, and farm transactions.
-The browser writes moderated feedback directly to Firestore and listens for
-public feedback, leaderboard, and signed-in profile changes in real time.
+The browser sends authenticated feedback through the Admin API and listens
+for public feedback, leaderboard, and signed-in profile changes in real time.
 
 ## Firebase setup
 
@@ -27,12 +27,11 @@ service-account private key in that file or in any other browser asset.
    `studymap-caogiatue-160413`. If the service-account JSON contains escaped
    `\n` sequences in `private_key`, the API converts them to PEM newlines.
    Never commit the service-account JSON or its private key.
-4. Deploy `firestore.rules` to the same Firebase project. The browser may read
-   public leaderboard and feedback entries and create a feedback document
-   while signed in. Profile reads are limited to the owner. Profile, score,
-   reward, and leaderboard writes remain server-managed so clients cannot
-   forge points, gems, or rewards.
-   Publish the rules after every change with `firebase deploy --only firestore:rules`.
+4. Deploy `firestore.rules` to the same Firebase project. Public clients may
+   read leaderboard and feedback entries; feedback creation and all profile,
+   score, reward, and leaderboard writes go through the Admin API. Profile
+   reads are limited to the owner. Publish rules after every change with
+   `firebase deploy --only firestore:rules`.
    The leaderboard and feedback use Firestore `onSnapshot` listeners, so the
    deployed rules must allow public reads of `studyWeeklyLeaderboards` entries
    and `studyFeedback` documents for live updates to reach signed-out visitors.
@@ -64,9 +63,9 @@ made while signed out or while the API is unavailable are explicitly kept on
 that browser only and are not represented as shared cloud votes. On wider
 screens, the ballot and feedback form sit
 side by side above the poll statistics; narrow screens stack them for easier
-touch use. Feedback is checked in the browser and its Firestore document shape
-and size are checked by Security Rules; the public list filters inappropriate
-legacy entries.
+touch use. Feedback text and display names are checked in the browser and
+again by the Admin API; direct browser writes to `studyFeedback` are denied by
+Security Rules, and public lists filter inappropriate legacy entries.
 The leaderboard keeps the top-three podium visible and places remaining ranks
 in a scrollable, collapsible list.
 
@@ -89,10 +88,8 @@ breeding, or sale state.
 
 The browser Firebase config currently targets project
 `studymap-caogiatue-160413` (matching its auth domain and the deployed app).
-Authenticated feedback submissions go through the Admin API, which rejects
-inappropriate text and display names. Firestore rules deny direct client writes
-to `studyFeedback`; publish the updated rules along with the frontend/API
-deployment so older clients cannot bypass the moderation checks.
+The checked-in `firebase.json` and `.firebaserc` target the configured Firebase
+project and rules file for the deployment command above.
 Do not change only `projectId` to `studymap-caogiatue`: if migrating projects,
 update the full Firebase Web config, Google authorized domains, Firestore
 database/rules, and Vercel Admin service-account environment variables together.
