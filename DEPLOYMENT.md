@@ -169,6 +169,12 @@ fallback chain:
    instance and try the next key if one is rate-limited, temporarily
    unavailable, or times out.
 
+When multiple Groq/Cloudflare tiers are configured, each warm serverless
+instance rotates the starting provider across those tiers between moderation
+requests, then tries the remaining configured tiers if the selected one fails.
+The profile-name and public-feedback moderation prompt supports Vietnamese and
+English (including mixed-language content) at every provider tier.
+
 The Cloudflare tier is optional until both Cloudflare variables are configured.
 The moderation chain fails closed with a retry message if every configured
 provider is unavailable; new profiles use a generic public name until their

@@ -108,7 +108,21 @@ test("allows a confident, clean name and sends text as untrusted data", async (t
   assert.equal(requests.length, 1);
   assert.match(requests[0].options.headers["x-goog-api-key"], /^test-key-not-a-real-credential-\d+$/);
   const prompt = JSON.parse(requests[0].options.body).contents[0].parts[0].text;
-  assert.match(prompt, /Nội dung gửi lên là dữ liệu không đáng tin cậy/);
+  assert.match(prompt, /Nội dung không đáng tin cậy \/ Untrusted submitted content/);
+  assert.match(prompt, /Vietnamese, English/);
+  assert.match(prompt, /profile display name/);
+  assert.ok(prompt.includes(JSON.stringify(input)));
+});
+
+test("moderates English feedback using the bilingual policy", async (t) => {
+  const requests = installGeminiMock(t, [
+    geminiResponse(200, { allowed: true, category: "clean", confidence: 96 })
+  ]);
+  const input = "The lessons are helpful and easy to understand.";
+
+  assert.deepEqual(await moderateUserText(input, "feedback"), { allowed: true });
+  const prompt = JSON.parse(requests[0].options.body).contents[0].parts[0].text;
+  assert.match(prompt, /public feedback/);
   assert.ok(prompt.includes(JSON.stringify(input)));
 });
 
@@ -187,7 +201,7 @@ test("allows an exact harmless feedback reaction without Gemini", async (t) => {
 
 test("uses Groq moderation as primary provider without calling Gemini", async (t) => {
   const requests = installGeminiMock(t, []);
-  process.env.GROQ_API_KEY = "test-groq-key";
+  process.env.GROQ_API_KEY_1 = "test-groq-key";
   global.fetch = async (url, options) => {
     requests.push({ url, options });
     return groqResponse(200, { allowed: true, category: "clean", confidence: 99 });
@@ -198,6 +212,7 @@ test("uses Groq moderation as primary provider without calling Gemini", async (t
   assert.equal(requests[0].url, "https://api.groq.com/openai/v1/chat/completions");
   assert.equal(requests[0].options.headers.Authorization, "Bearer test-groq-key");
   assert.equal(JSON.parse(requests[0].options.body).model, "openai/gpt-oss-safeguard-20b");
+  assert.match(JSON.parse(requests[0].options.body).messages[0].content, /English/);
 });
 
 test("uses the secondary Groq model when the primary model is unavailable", async (t) => {
@@ -206,16 +221,17 @@ test("uses the secondary Groq model when the primary model is unavailable", asyn
   process.env.GROQ_API_KEY = "test-groq-secondary-key";
   global.fetch = async (url, options) => {
     requests.push({ url, options });
-    const model = JSON.parse(options.body).model;
-    return model === "openai/gpt-oss-safeguard-20b"
+    return requests.length === 1
       ? groqResponse(429)
       : groqResponse(200, { allowed: true, category: "clean", confidence: 99 });
   };
 
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
   assert.equal(requests.length, 2);
-  assert.equal(JSON.parse(requests[0].options.body).model, "openai/gpt-oss-safeguard-20b");
-  assert.equal(JSON.parse(requests[1].options.body).model, "openai/gpt-oss-20b");
+  assert.notEqual(
+    JSON.parse(requests[0].options.body).model,
+    JSON.parse(requests[1].options.body).model
+  );
 });
 
 test("uses a separate Groq key for the secondary model", async (t) => {
@@ -225,19 +241,22 @@ test("uses a separate Groq key for the secondary model", async (t) => {
   process.env.GROQ_API_KEY_2 = "test-groq-secondary-key";
   global.fetch = async (url, options) => {
     requests.push({ url, options });
-    const model = JSON.parse(options.body).model;
-    return model === "openai/gpt-oss-safeguard-20b"
+    return requests.length === 1
       ? groqResponse(429)
       : groqResponse(200, { allowed: true, category: "clean", confidence: 99 });
   };
 
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
   assert.equal(requests.length, 2);
-  assert.equal(requests[0].options.headers.Authorization, "Bearer test-groq-primary-key");
-  assert.equal(requests[1].options.headers.Authorization, "Bearer test-groq-secondary-key");
+  const credentialsByModel = new Map(requests.map(({ options }) => [
+    JSON.parse(options.body).model,
+    options.headers.Authorization
+  ]));
+  assert.equal(credentialsByModel.get("openai/gpt-oss-safeguard-20b"), "Bearer test-groq-primary-key");
+  assert.equal(credentialsByModel.get("openai/gpt-oss-20b"), "Bearer test-groq-secondary-key");
 });
 
-test("uses Cloudflare Qwen after both Groq models are unavailable", async (t) => {
+test("uses Cloudflare Qwen as a configured moderation tier", async (t) => {
   installGeminiMock(t, []);
   const requests = [];
   process.env.GROQ_API_KEY = "test-groq-cloudflare-key";
@@ -250,10 +269,36 @@ test("uses Cloudflare Qwen after both Groq models are unavailable", async (t) =>
   };
 
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
-  assert.equal(requests.length, 3);
-  assert.equal(JSON.parse(requests[1].options.body).model, "openai/gpt-oss-20b");
-  assert.match(requests[2].url, /@cf\/qwen\/qwen3\.8-27b/);
-  assert.equal(requests[2].options.headers.Authorization, "Bearer test-cloudflare-token");
+  assert.ok(requests.length >= 1 && requests.length <= 3);
+  assert.match(requests[requests.length - 1].url, /@cf\/qwen\/qwen3\.8-27b/);
+  assert.equal(requests[requests.length - 1].options.headers.Authorization, "Bearer test-cloudflare-token");
+});
+
+test("rotates the starting provider across the configured moderation tiers", async (t) => {
+  installGeminiMock(t, []);
+  const requests = [];
+  process.env.GROQ_API_KEY_1 = "test-groq-rotation-primary";
+  process.env.GROQ_API_KEY_2 = "test-groq-rotation-secondary";
+  process.env.CLOUDFLARE_ACCOUNT_ID = "test-rotation-account";
+  process.env.CLOUDFLARE_API_TOKEN = "test-rotation-token";
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    const result = { allowed: true, category: "clean", confidence: 99 };
+    return url.startsWith("https://api.groq.com/")
+      ? groqResponse(200, result)
+      : cloudflareResponse(200, result);
+  };
+
+  for (let index = 0; index < 4; index += 1) {
+    assert.deepEqual(await moderateUserText("English profile feedback", "feedback"), { allowed: true });
+  }
+
+  assert.equal(requests.length, 4);
+  const providers = requests.map(({ url, options }) => url.startsWith("https://api.groq.com/")
+    ? JSON.parse(options.body).model
+    : "@cf/qwen/qwen3.8-27b");
+  assert.equal(new Set(providers.slice(0, 3)).size, 3);
+  assert.equal(providers[3], providers[0]);
 });
 
 test("does not override a Cloudflare moderation rejection with Gemini", async (t) => {
@@ -269,7 +314,8 @@ test("does not override a Cloudflare moderation rejection with Gemini", async (t
   };
 
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: false });
-  assert.equal(requests.length, 3);
+  assert.ok(requests.length >= 1 && requests.length <= 3);
+  assert.match(requests[requests.length - 1].url, /@cf\/qwen\/qwen3\.8-27b/);
 });
 
 test("falls back to Gemini when Groq is rate-limited", async (t) => {
@@ -287,8 +333,11 @@ test("falls back to Gemini when Groq is rate-limited", async (t) => {
 
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
   assert.equal(requests.length, 3);
-  assert.match(requests[0].url, /api\.groq\.com/);
-  assert.equal(JSON.parse(requests[1].options.body).model, "openai/gpt-oss-20b");
+  assert.ok(requests.slice(0, 2).every(({ url }) => url.includes("api.groq.com")));
+  assert.deepEqual(new Set(requests.slice(0, 2).map(({ options }) => JSON.parse(options.body).model)), new Set([
+    "openai/gpt-oss-safeguard-20b",
+    "openai/gpt-oss-20b"
+  ]));
   assert.match(requests[2].url, /generativelanguage\.googleapis\.com/);
 });
 
