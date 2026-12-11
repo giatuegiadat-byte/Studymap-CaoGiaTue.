@@ -101,6 +101,25 @@ test("does not call Gemini when the server key is missing", async (t) => {
   await assert.rejects(moderateUserText("Tên kiểm thử", "displayName"), ModerationUnavailableError);
 });
 
+test("allows an exact harmless feedback reaction without Gemini", async (t) => {
+  const originalKey = process.env.GEMINI_API_KEY;
+  const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
+  const originalFetch = global.fetch;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_MODERATION_API_KEY;
+  global.fetch = async () => assert.fail("known-safe reactions must not call Gemini");
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalKey;
+    if (originalModerationKey === undefined) delete process.env.GEMINI_MODERATION_API_KEY;
+    else process.env.GEMINI_MODERATION_API_KEY = originalModerationKey;
+    global.fetch = originalFetch;
+  });
+
+  assert.deepEqual(await moderateUserText("=))", "feedback"), { allowed: true });
+  await assert.rejects(moderateUserText("Góp ý cần AI", "feedback"), ModerationUnavailableError);
+});
+
 test("prefers the dedicated moderation key over the speech-scoring key", async (t) => {
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;

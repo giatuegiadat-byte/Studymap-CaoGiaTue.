@@ -210,7 +210,11 @@ async function verifyProfileDisplayName(profile) {
   } catch (error) {
     if (!(error instanceof ModerationUnavailableError)) throw error;
     console.error("Could not verify a profile display name; using a safe public name.", error.message);
-    return { ...profile, displayName: SAFE_DEFAULT_DISPLAY_NAME };
+    return {
+      ...profile,
+      displayName: SAFE_DEFAULT_DISPLAY_NAME,
+      displayNameModerationVersion: DISPLAY_NAME_MODERATION_VERSION
+    };
   }
 }
 

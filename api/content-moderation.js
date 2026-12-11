@@ -12,6 +12,7 @@ const MODERATION_TOTAL_TIMEOUT_MS = 8000;
 const MODERATION_QUOTA_COOLDOWN_MS = 60_000;
 const moderationQuotaCooldowns = new Map();
 const MODERATION_UNAVAILABLE_MESSAGE = "Chưa thể kiểm tra nội dung lúc này. Nội dung chưa được đăng; bạn thử lại sau nhé.";
+const SAFE_FEEDBACK_REACTIONS = new Set(["=))", ":)", ":-)", ":D", ":-D", "😊", "🙂", "😄", "😂", "👍"]);
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -77,6 +78,15 @@ function startQuotaCooldown(apiKey, now = Date.now()) {
 }
 
 async function moderateUserText(text, contentType) {
+  if (typeof text !== "string" || !text.trim() || text.length > 600
+    || !["displayName", "feedback"].includes(contentType)) {
+    throw new TypeError("Dữ liệu kiểm duyệt không hợp lệ.");
+  }
+  const normalizedText = text.trim();
+  if (contentType === "feedback" && SAFE_FEEDBACK_REACTIONS.has(normalizedText)) {
+    return { allowed: true };
+  }
+
   const apiKeys = [...new Set([
     process.env.GEMINI_MODERATION_API_KEY,
     process.env.GEMINI_API_KEY,
@@ -89,10 +99,6 @@ async function moderateUserText(text, contentType) {
     console.error("No Gemini API keys are configured; AI content moderation is unavailable.");
     throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
   }
-  if (typeof text !== "string" || !text.trim() || text.length > 600
-    || !["displayName", "feedback"].includes(contentType)) {
-    throw new TypeError("Dữ liệu kiểm duyệt không hợp lệ.");
-  }
   const availableApiKeys = apiKeys.filter((apiKey) => !isInQuotaCooldown(apiKey));
   if (!availableApiKeys.length) {
     console.warn("All Gemini moderation keys are in a per-instance quota cooldown.");
@@ -100,7 +106,7 @@ async function moderateUserText(text, contentType) {
   }
 
   const requestBody = JSON.stringify({
-    contents: [{ parts: [{ text: makePrompt(text.trim(), contentType) }] }],
+    contents: [{ parts: [{ text: makePrompt(normalizedText, contentType) }] }],
     generationConfig: {
       temperature: 0,
       responseMimeType: "application/json",
