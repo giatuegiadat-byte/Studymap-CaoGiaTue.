@@ -1,3 +1,5 @@
+const { createHash } = require("node:crypto");
+
 const GEMINI_MODELS = [
   "gemini-3.8-flash",
   "gemini-3.7-flash",
@@ -7,6 +9,8 @@ const GEMINI_MODELS = [
 ];
 const MODERATION_TIMEOUT_MS = 3000;
 const MODERATION_TOTAL_TIMEOUT_MS = 8000;
+const MODERATION_QUOTA_COOLDOWN_MS = 60_000;
+const moderationQuotaCooldowns = new Map();
 const MODERATION_UNAVAILABLE_MESSAGE = "Chưa thể kiểm tra nội dung lúc này. Nội dung chưa được đăng; bạn thử lại sau nhé.";
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
@@ -53,6 +57,25 @@ function makePrompt(text, contentType) {
   ].join("\n");
 }
 
+function getApiKeyId(apiKey) {
+  return createHash("sha256").update(apiKey).digest("hex");
+}
+
+function isInQuotaCooldown(apiKey, now = Date.now()) {
+  const keyId = getApiKeyId(apiKey);
+  const cooldownUntil = moderationQuotaCooldowns.get(keyId);
+  if (!cooldownUntil) return false;
+  if (cooldownUntil <= now) {
+    moderationQuotaCooldowns.delete(keyId);
+    return false;
+  }
+  return true;
+}
+
+function startQuotaCooldown(apiKey, now = Date.now()) {
+  moderationQuotaCooldowns.set(getApiKeyId(apiKey), now + MODERATION_QUOTA_COOLDOWN_MS);
+}
+
 async function moderateUserText(text, contentType) {
   const apiKeys = [...new Set([
     process.env.GEMINI_MODERATION_API_KEY,
@@ -70,6 +93,11 @@ async function moderateUserText(text, contentType) {
     || !["displayName", "feedback"].includes(contentType)) {
     throw new TypeError("Dữ liệu kiểm duyệt không hợp lệ.");
   }
+  const availableApiKeys = apiKeys.filter((apiKey) => !isInQuotaCooldown(apiKey));
+  if (!availableApiKeys.length) {
+    console.warn("All Gemini moderation keys are in a per-instance quota cooldown.");
+    throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
+  }
 
   const requestBody = JSON.stringify({
     contents: [{ parts: [{ text: makePrompt(text.trim(), contentType) }] }],
@@ -82,7 +110,7 @@ async function moderateUserText(text, contentType) {
   let lastFailure = null;
   const deadline = Date.now() + MODERATION_TOTAL_TIMEOUT_MS;
 
-  for (const [keyIndex, apiKey] of apiKeys.entries()) {
+  for (const [keyIndex, apiKey] of availableApiKeys.entries()) {
     for (const model of GEMINI_MODELS) {
       const remainingTime = deadline - Date.now();
       if (remainingTime <= 0) break;
@@ -107,7 +135,7 @@ async function moderateUserText(text, contentType) {
       } catch (error) {
         lastFailure = error;
         console.warn("Gemini content moderation request failed; trying fallback:", model, error.name);
-        if (keyIndex < apiKeys.length - 1) {
+        if (keyIndex < availableApiKeys.length - 1) {
           console.warn("Switching moderation API key after a network timeout.");
           break;
         }
@@ -124,7 +152,7 @@ async function moderateUserText(text, contentType) {
         const upstreamMessage = payload?.error?.message;
         if (status === 401 || status === 403) {
           lastFailure = { status };
-          if (keyIndex < apiKeys.length - 1) {
+          if (keyIndex < availableApiKeys.length - 1) {
             console.warn("Gemini rejected a moderation key; trying the next configured key:", status);
             break;
           }
@@ -135,7 +163,8 @@ async function moderateUserText(text, contentType) {
           && /high demand|overload|temporarily unavailable/i.test(upstreamMessage);
         if (status === 429) {
           lastFailure = { status };
-          if (keyIndex < apiKeys.length - 1) {
+          startQuotaCooldown(apiKey);
+          if (keyIndex < availableApiKeys.length - 1) {
             console.warn("Gemini moderation quota was exceeded; switching API key:", status);
             break;
           }
@@ -143,7 +172,7 @@ async function moderateUserText(text, contentType) {
           throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
         }
         if (([500, 502, 503, 504].includes(status) || isHighDemand)
-          && keyIndex < apiKeys.length - 1) {
+          && keyIndex < availableApiKeys.length - 1) {
           lastFailure = { status };
           console.warn("Gemini moderation is temporarily unavailable; switching API key:", status);
           break;

@@ -146,6 +146,9 @@ feedback. If it is not set, moderation tries `GEMINI_API_KEY` followed by
 ordered pool. Only `GEMINI_API_KEY` is required; the numbered keys are optional
 fallbacks. Add only keys you have configured in Google AI Studio. When a key is
 rate-limited, temporarily unavailable, or times out, the API tries the next key.
+After a moderation key receives HTTP 429, that key is skipped for up to one minute
+on the same warm serverless instance to avoid repeating requests that cannot
+succeed. This cooldown is best-effort and is not shared across instances.
 After changing Vercel environment variables, create a new deployment so the
 serverless functions receive the updated values; pushing a commit to the
 connected production branch also triggers a deployment.
