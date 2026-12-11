@@ -4,8 +4,10 @@ const { moderateUserText, ModerationUnavailableError } = require("../api/content
 
 function installGeminiMock(t, responses) {
   const originalKey = process.env.GEMINI_API_KEY;
+  const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
   const originalFetch = global.fetch;
   process.env.GEMINI_API_KEY = "test-key-not-a-real-credential";
+  delete process.env.GEMINI_MODERATION_API_KEY;
   const requests = [];
   global.fetch = async (url, options) => {
     requests.push({ url, options });
@@ -16,6 +18,8 @@ function installGeminiMock(t, responses) {
   t.after(() => {
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
+    if (originalModerationKey === undefined) delete process.env.GEMINI_MODERATION_API_KEY;
+    else process.env.GEMINI_MODERATION_API_KEY = originalModerationKey;
     global.fetch = originalFetch;
   });
   return requests;
@@ -74,14 +78,41 @@ test("uses a fallback model and fails closed on malformed responses", async (t) 
 
 test("does not call Gemini when the server key is missing", async (t) => {
   const originalKey = process.env.GEMINI_API_KEY;
+  const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
   const originalFetch = global.fetch;
   delete process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_MODERATION_API_KEY;
   global.fetch = async () => assert.fail("fetch must not be called");
   t.after(() => {
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
+    if (originalModerationKey === undefined) delete process.env.GEMINI_MODERATION_API_KEY;
+    else process.env.GEMINI_MODERATION_API_KEY = originalModerationKey;
     global.fetch = originalFetch;
   });
 
   await assert.rejects(moderateUserText("Tên kiểm thử", "displayName"), ModerationUnavailableError);
+});
+
+test("prefers the dedicated moderation key over the speech-scoring key", async (t) => {
+  const originalKey = process.env.GEMINI_API_KEY;
+  const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
+  const originalFetch = global.fetch;
+  process.env.GEMINI_API_KEY = "speech-key";
+  process.env.GEMINI_MODERATION_API_KEY = "moderation-key";
+  let requestOptions;
+  global.fetch = async (_url, options) => {
+    requestOptions = options;
+    return geminiResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  };
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalKey;
+    if (originalModerationKey === undefined) delete process.env.GEMINI_MODERATION_API_KEY;
+    else process.env.GEMINI_MODERATION_API_KEY = originalModerationKey;
+    global.fetch = originalFetch;
+  });
+
+  await moderateUserText("Tên kiểm thử", "displayName");
+  assert.equal(requestOptions.headers["x-goog-api-key"], "moderation-key");
 });

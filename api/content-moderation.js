@@ -54,8 +54,9 @@ function makePrompt(text, contentType) {
 }
 
 async function moderateUserText(text, contentType) {
-  if (!process.env.GEMINI_API_KEY) {
-    console.error("GEMINI_API_KEY is missing; AI content moderation is unavailable.");
+  const apiKey = process.env.GEMINI_MODERATION_API_KEY || process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    console.error("GEMINI_MODERATION_API_KEY and GEMINI_API_KEY are missing; AI content moderation is unavailable.");
     throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
   }
   if (typeof text !== "string" || !text.trim() || text.length > 600
@@ -89,7 +90,7 @@ async function moderateUserText(text, contentType) {
           signal: controller.signal,
           headers: {
             "Content-Type": "application/json",
-            "x-goog-api-key": process.env.GEMINI_API_KEY
+            "x-goog-api-key": apiKey
           },
           body: requestBody
         }
