@@ -1,6 +1,11 @@
 const crypto = require("node:crypto");
 const FARM_CATALOG = require("../farm-catalog");
-const { moderateUserText, ModerationUnavailableError } = require("./content-moderation");
+const {
+  moderateUserText,
+  ModerationUnavailableError,
+  hasBlockedModerationText,
+  hasDisallowedDisplayNameTerm
+} = require("./content-moderation");
 
 let firebaseAdmin;
 let firebaseAdminPromise;
@@ -10,7 +15,7 @@ let getFirestore;
 
 const FIREBASE_PROJECT_ID = "studymap-caogiatue-160413";
 const POLL_SHARD_COUNT = 32;
-const DISPLAY_NAME_MODERATION_VERSION = 1;
+const DISPLAY_NAME_MODERATION_VERSION = 2;
 const SAFE_DEFAULT_DISPLAY_NAME = "Học sinh StudyMap";
 const GRADES = new Set(["6", "7", "8", "9"]);
 const AVATARS = new Set(["default", "sunrise", "comet", "lotus", "phoenix"]);
@@ -57,13 +62,6 @@ const DEFAULT_FARM = {
   version: 3,
   starterAnimalGranted: false
 };
-const PROFANITY = new Set([
-  "dit", "địt", "djt", "dm", "đm", "dmm", "đmm", "dcm", "đcm", "dkm", "đkm", "đéo", "deo",
-  "vcl", "vkl", "clgt", "cac", "cặc", "lon", "lồn", "buoi", "buồi", "đĩ",
-  "ngu", "khon", "khốn", "matday", "mấtdạy", "sucvat", "súcvật", "dosucvat", "concho",
-  "fuck", "fucking", "shit", "bitch", "asshole", "bastard"
-]);
-const BLOCKED_FEEDBACK_PHRASES = ["concho", "dosucvat", "sucvat", "occho", "thangngu", "conngu", "dongu", "ngungoc", "khonnan", "khonkiep", "matday", "ditme", "ditconme", "dmm", "dcm", "dkm"];
 const SEEDS_BY_ID = new Map(FARM_CATALOG.seeds.map((seed) => [seed.id, seed]));
 const PETS_BY_ID = new Map(FARM_CATALOG.pets.map((pet) => [pet.id, pet]));
 const EGGS_BY_ID = new Map(FARM_CATALOG.eggs.map((egg) => [egg.id, egg]));
@@ -192,7 +190,7 @@ async function authenticatedUser(req, app) {
 
 async function verifyProfileDisplayName(profile) {
   const displayName = cleanText(profile.displayName, 40);
-  if (!displayName || !isCivilFeedback(displayName)) {
+  if (!displayName || !isAppropriateDisplayName(displayName)) {
     return {
       ...profile,
       displayName: SAFE_DEFAULT_DISPLAY_NAME,
@@ -222,33 +220,12 @@ function cleanText(value, maxLength) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
 
-function normalizedWords(value) {
-  return value.toLocaleLowerCase("vi")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+function isAppropriateDisplayName(value) {
+  return isCivilFeedback(value) && !hasDisallowedDisplayNameTerm(value);
 }
 
 function isCivilFeedback(value) {
-  const normalized = normalizedWords(value);
-  const transliterated = value.toLocaleLowerCase("vi")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/[@4]/g, "a")
-    .replace(/0/g, "o")
-    .replace(/[1!|]/g, "i")
-    .replace(/3/g, "e")
-    .replace(/5/g, "s")
-    .replace(/7/g, "t");
-  const compactWords = transliterated.split(/\s+/)
-    .map((word) => word.replace(/[^a-z0-9]+/g, ""))
-    .filter(Boolean);
-  const folded = transliterated.replace(/[^a-z0-9]+/g, "");
-  return normalized.every((word) => !PROFANITY.has(word))
-    && compactWords.every((word) => !PROFANITY.has(word))
-    && !BLOCKED_FEEDBACK_PHRASES.some((phrase) => folded.includes(phrase));
+  return !hasBlockedModerationText(value);
 }
 
 function dateKey() {
@@ -306,7 +283,7 @@ function publicLeaderboardRow(snapshot, profileSnapshot) {
   return {
     uid: snapshot.id,
     displayName: currentProfile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
-      && isCivilFeedback(displayName) ? displayName : SAFE_DEFAULT_DISPLAY_NAME,
+      && isAppropriateDisplayName(displayName) ? displayName : SAFE_DEFAULT_DISPLAY_NAME,
     grade: currentProfile.grade || value.grade || "",
     avatar: currentProfile.avatar || value.avatar || "default",
     pet: currentProfile.pet || value.pet || "",
@@ -318,7 +295,7 @@ function publicLeaderboardRow(snapshot, profileSnapshot) {
 async function updateLeaderboard(db, uid, profile) {
   const row = {
     displayName: profile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
-      && isCivilFeedback(profile.displayName) ? profile.displayName : SAFE_DEFAULT_DISPLAY_NAME,
+      && isAppropriateDisplayName(profile.displayName) ? profile.displayName : SAFE_DEFAULT_DISPLAY_NAME,
     grade: profile.grade,
     avatar: profile.avatar,
     pet: profile.pet,
@@ -368,7 +345,7 @@ async function recoverSatisfactionCounts(db, lessonId) {
 function defaultProfile(uid, displayName, grade, legacyGems) {
   const name = cleanText(displayName, 40);
   return {
-    displayName: name && isCivilFeedback(name) ? name : "Học sinh StudyMap",
+    displayName: name && isAppropriateDisplayName(name) ? name : "Học sinh StudyMap",
     grade: GRADES.has(grade) ? grade : "6",
     avatar: "default",
     pet: "",
@@ -599,7 +576,7 @@ async function handler(req, res) {
       if (!displayName || !GRADES.has(grade) || !AVATARS.has(avatar) || !PETS.has(pet)) {
         return json(res, 400, { error: "Tên, khối hoặc vật phẩm hồ sơ không hợp lệ." });
       }
-      if (!isCivilFeedback(displayName)) {
+      if (!isAppropriateDisplayName(displayName)) {
         return json(res, 422, { error: "Tên hiển thị chưa phù hợp, hãy chọn tên văn minh hơn nhé." });
       }
       let moderation;

@@ -197,6 +197,40 @@ test("uses Groq transcription only when Gemini omits transcript, preserving Gemi
   assert.equal(requests[1].options.body.get("language"), "en");
 });
 
+test("alternates Groq Whisper keys across transcription fallback requests", async (t) => {
+  installEnvironment(t, {
+    GEMINI_API_KEY: "speech-key",
+    GROQ_API_KEY_1: "groq-transcription-key-1",
+    GROQ_API_KEY_2: "groq-transcription-key-2"
+  });
+  const transcriptionKeys = [];
+  global.fetch = async (url, options) => {
+    if (url.includes("generativelanguage.googleapis.com")) {
+      return { ok: false, status: 429, json: async () => ({ error: { message: "quota exceeded" } }) };
+    }
+    if (url.includes("/audio/transcriptions")) {
+      transcriptionKeys.push(options.headers.Authorization);
+      return { ok: true, status: 200, json: async () => ({ text: "I go to school" }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: JSON.stringify({
+        score: 70,
+        wordIssues: [],
+        feedback: "Đang luyện theo transcript.",
+        practiceTip: "Đọc chậm và rõ."
+      }) } }] })
+    };
+  };
+
+  await handler(createRequest(), createResponse());
+  await handler(createRequest(), createResponse());
+
+  assert.equal(transcriptionKeys.length, 2);
+  assert.notEqual(transcriptionKeys[0], transcriptionKeys[1]);
+});
+
 test("tries Cloudflare transcription only after Groq transcription fails", async (t) => {
   installEnvironment(t, {
     GEMINI_API_KEY: "speech-key",

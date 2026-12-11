@@ -16,6 +16,7 @@ const GROQ_TRANSCRIPTION_MODEL = "whisper-large-v3-turbo";
 const GROQ_TEXT_SCORE_MODEL = "openai/gpt-oss-20b";
 const CLOUDFLARE_TRANSCRIPTION_MODEL = "@cf/openai/whisper-large-v3-turbo";
 const CLOUDFLARE_TEXT_SCORE_MODEL = "@cf/qwen/qwen3.8-27b";
+let transcriptionStartIndex = 0;
 let transcriptScoringStartIndex = 0;
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
@@ -155,7 +156,13 @@ async function transcribeWithFallback(audioBuffer, audio, referenceText) {
       ? process.env.GROQ_API_KEY
       : null
   ].filter(Boolean))];
-  const providers = groqKeys.map((apiKey) => () =>
+  const keyCount = groqKeys.length;
+  const startIndex = keyCount ? transcriptionStartIndex % keyCount : 0;
+  transcriptionStartIndex = (transcriptionStartIndex + 1) % Math.max(keyCount, 1);
+  const orderedGroqKeys = groqKeys.length
+    ? [...groqKeys.slice(startIndex), ...groqKeys.slice(0, startIndex)]
+    : [];
+  const providers = orderedGroqKeys.map((apiKey) => () =>
     transcribeWithGroq(audioBuffer, referenceText, apiKey));
   if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
     providers.push(() => transcribeWithCloudflare(audio, referenceText));

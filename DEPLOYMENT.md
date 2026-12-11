@@ -167,6 +167,11 @@ Configure these Vercel Production environment variables for the AI providers:
    AI Studio. Speech-scoring requests rotate their starting Gemini key on each
    warm serverless instance and try other keys/models after quota or service
    errors.
+   Providers are a failover chain, not a voting system: the first valid
+   moderation decision is used, and later providers are called only if earlier
+   providers fail or return unusable data. Unauthenticated local profile saves
+   use the browser's local filter and do not call AI. The server applies a
+   fast profanity/obfuscation filter before contacting any AI provider.
 
 Gemini remains the primary provider for assessing speaking audio directly.
 If it cannot return a valid audio assessment, the server tries Groq Whisper

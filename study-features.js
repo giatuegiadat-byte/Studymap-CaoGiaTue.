@@ -84,7 +84,9 @@
     "ngu", "khon", "khốn", "matday", "mấtdạy", "sucvat", "súcvật", "dosucvat", "concho",
     "fuck", "fucking", "shit", "bitch", "asshole", "bastard"
   ]);
-  const FEEDBACK_BLOCKED_PHRASES = ["concho", "dosucvat", "sucvat", "occho", "thangngu", "conngu", "dongu", "ngungoc", "khonnan", "khonkiep", "matday", "ditme", "ditconme", "dmm", "dcm", "dkm"];
+  const FEEDBACK_BLOCKED_PHRASES = ["concho", "dosucvat", "sucvat", "occho", "thangngu", "conngu", "dongu", "mayngu", "ngungoc", "khonnan", "khonkiep", "matday", "ditme", "ditconme", "dmm", "dcm", "dkm"];
+  const AMBIGUOUS_FEEDBACK_TERMS = new Set(["cac", "lon", "buoi", "ngu", "khon", "deo"]);
+  const ACCENTED_FEEDBACK_TERMS = new Set(["đĩ", "đéo", "địt", "cặc", "lồn", "buồi", "khốn"]);
   const LOCAL_FARM_KEY = "studymap-farm-local-v1";
   const LOCAL_PROFILE_KEY = "studymap-profile-local-v1";
   const LOCAL_FEEDBACK_KEY = "studymap-feedback-local-v1";
@@ -461,7 +463,7 @@ let initialized = false;
   function defaultProfile(uid, displayName, grade, legacyGems) {
     const name = cleanText(displayName, 40);
     return {
-      displayName: name && isCivilFeedback(name) ? name : "Học sinh StudyMap",
+      displayName: name && !hasInappropriateDisplayName(name) ? name : "Học sinh StudyMap",
       grade: ["6", "7", "8", "9"].includes(grade) ? grade : "6",
       avatar: "default",
       pet: "",
@@ -611,7 +613,7 @@ let initialized = false;
             <div class="sf-profile-edit-title"><div><h4>Trang trí hồ sơ</h4><p>Chọn tên, khối lớp, avatar và bạn đồng hành của bạn.</p></div><span>✨</span></div>
             <div class="sf-profile">
               <label>Tên hiển thị<input id="sf-display-name" maxlength="40" autocomplete="nickname" placeholder="Tên bạn muốn mọi người nhìn thấy"></label>
-              <small class="sf-moderation-hint">Tên hiển thị và góp ý công khai được AI kiểm tra trước khi đăng.</small>
+              <small class="sf-moderation-hint">Tên đồng bộ được AI kiểm tra; hồ sơ lưu trên thiết bị dùng bộ lọc tại trình duyệt.</small>
               <label>Khối học<select id="sf-grade"><option value="6">Lớp 6</option><option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option></select></label>
               <label>Avatar<select id="sf-avatar-choice"></select></label>
               <label>Pet đồng hành<select id="sf-pet-choice"></select></label>
@@ -797,8 +799,13 @@ let initialized = false;
   function localProfile() {
     const saved = readLocal(LOCAL_PROFILE_KEY, {});
     const savedGems = Number(saved.gems);
+    const savedDisplayName = saved.displayName || user?.displayName || user?.email || "Học sinh";
+    const displayName = hasInappropriateDisplayName(savedDisplayName) ? "Học sinh" : savedDisplayName;
+    if (displayName !== saved.displayName) {
+      writeLocal(LOCAL_PROFILE_KEY, { ...saved, displayName });
+    }
     return {
-      displayName: saved.displayName || user?.displayName || user?.email || "Học sinh",
+      displayName,
       grade: saved.grade || document.getElementById("khoi-hoc")?.value || "6",
       avatar: saved.avatar || "default",
       pet: saved.pet || "",
@@ -919,7 +926,7 @@ let initialized = false;
       showNotice("Hãy nhập tên hiển thị trước nhé.", true);
       return;
     }
-    if (hasInappropriateLanguage(displayName)) {
+    if (hasInappropriateDisplayName(displayName)) {
       showNotice("Tên hiển thị chưa phù hợp, hãy chọn tên văn minh hơn nhé.", true);
       return;
     }
@@ -1261,7 +1268,9 @@ let initialized = false;
       ...result,
       entries: result.entries.map((entry) => ({
         ...entry,
-        displayName: isCivilFeedback(entry.displayName) ? entry.displayName : "Học sinh StudyMap"
+        displayName: hasInappropriateDisplayName(entry.displayName)
+          ? "Học sinh StudyMap"
+          : entry.displayName
       }))
     };
     list.replaceChildren();
@@ -3083,43 +3092,107 @@ let initialized = false;
   function hasInappropriateLanguage(text) {
     const words = normalizeWords(text);
     const transliterated = text.toLocaleLowerCase("vi")
+      .normalize("NFC")
+      .replace(/(^|[^\p{L}\p{N}])đeo(?=$|[^\p{L}\p{N}])/gu, "$1wearsafe")
       .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\p{M}/gu, "")
       .replace(/đ/g, "d")
       .replace(/[@4]/g, "a")
       .replace(/0/g, "o")
       .replace(/[1!|]/g, "i")
       .replace(/3/g, "e")
       .replace(/5/g, "s")
-      .replace(/7/g, "t");
+      .replace(/\$/g, "s")
+      .replace(/7/g, "t")
+      .replace(/8/g, "b");
     const compactWords = transliterated.split(/\s+/)
       .map((word) => word.replace(/[^a-z0-9]+/g, ""))
       .filter(Boolean);
     const folded = transliterated.replace(/[^a-z0-9]+/g, "");
-    return words.some((word) => FEEDBACK_BLOCKLIST.has(word))
-      || compactWords.some((word) => FEEDBACK_BLOCKLIST.has(word))
-      || FEEDBACK_BLOCKED_PHRASES.some((phrase) => folded.includes(phrase));
+    const foldedWords = words.map((word) => word.toLocaleLowerCase("vi")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .replace(/đ/g, "d"));
+    const blockedTerms = [...FEEDBACK_BLOCKLIST, ...FEEDBACK_BLOCKED_PHRASES]
+      .filter((term) => term !== "đĩ")
+      .map((term) => term.toLocaleLowerCase("vi")
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .replace(/đ/g, "d")
+        .replace(/[@4]/g, "a")
+        .replace(/0/g, "o")
+        .replace(/[1!|]/g, "i")
+        .replace(/3/g, "e")
+        .replace(/[5$]/g, "s")
+        .replace(/7/g, "t")
+        .replace(/8/g, "b"))
+      .filter((term) => !AMBIGUOUS_FEEDBACK_TERMS.has(term));
+    const obscuredTerm = blockedTerms.some((term) => {
+      const pattern = [...term]
+        .map((character) => `${character}+`)
+        .join("[^a-z0-9]*");
+      return new RegExp(`(^|[^a-z0-9])${pattern}(?=$|[^a-z0-9])`).test(transliterated);
+    });
+    const ambiguousObfuscation = hasObfuscatedAmbiguousFeedbackTerm(text, transliterated);
+    return words.some((word, index) => ACCENTED_FEEDBACK_TERMS.has(word)
+      || (FEEDBACK_BLOCKLIST.has(word)
+        && (!AMBIGUOUS_FEEDBACK_TERMS.has(foldedWords[index])
+          || (words.length === 1 && word === foldedWords[index]))))
+      || compactWords.some((word) => FEEDBACK_BLOCKLIST.has(word)
+        && !AMBIGUOUS_FEEDBACK_TERMS.has(word))
+      || FEEDBACK_BLOCKED_PHRASES.some((phrase) => folded.includes(phrase))
+      || obscuredTerm
+      || ambiguousObfuscation;
+  }
+
+  function hasObfuscatedAmbiguousFeedbackTerm(text, transliterated) {
+    const rawTokens = text.toLocaleLowerCase("vi")
+      .normalize("NFC")
+      .match(/[\p{L}\p{M}\p{N}@!|$]+/gu) || [];
+    for (const token of rawTokens) {
+      const compact = token.toLocaleLowerCase("vi")
+        .normalize("NFC")
+        .replace(/(^|[^\p{L}\p{N}])đeo(?=$|[^\p{L}\p{N}])/gu, "$1wearsafe")
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .replace(/đ/g, "d")
+        .replace(/[@4]/g, "a")
+        .replace(/0/g, "o")
+        .replace(/[1!|]/g, "i")
+        .replace(/3/g, "e")
+        .replace(/[5$]/g, "s")
+        .replace(/7/g, "t")
+        .replace(/8/g, "b")
+        .replace(/[^a-z0-9]+/g, "");
+      const repeatedCollapsed = compact.replace(/(.)\1+/g, "$1");
+      if ((/[@!|$0-9]/.test(token) && AMBIGUOUS_FEEDBACK_TERMS.has(compact))
+        || (compact !== repeatedCollapsed && AMBIGUOUS_FEEDBACK_TERMS.has(repeatedCollapsed))) {
+        return true;
+      }
+    }
+
+    return [...AMBIGUOUS_FEEDBACK_TERMS].some((term) => {
+      const punctuationObfuscation = [...term]
+        .map((character) => `${character}+`)
+        .join("[^a-z0-9\\s]+");
+      return new RegExp(`(^|[^a-z0-9])${punctuationObfuscation}(?=$|[^a-z0-9])`).test(transliterated);
+    });
+  }
+
+  function hasInappropriateDisplayName(text) {
+    const normalized = text.toLocaleLowerCase("vi")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .replace(/đ/g, "d")
+      .replace(/0/g, "o");
+    const containsInsultName = new RegExp(
+      "(^|[^a-z0-9])c[^a-z0-9]*h[^a-z0-9]*o(?=$|[^a-z0-9])"
+    ).test(normalized);
+    return hasInappropriateLanguage(text) || containsInsultName;
   }
 
   function isCivilFeedback(value) {
-    const normalized = normalizeWords(value);
-    const transliterated = value.toLocaleLowerCase("vi")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/đ/g, "d")
-      .replace(/[@4]/g, "a")
-      .replace(/0/g, "o")
-      .replace(/[1!|]/g, "i")
-      .replace(/3/g, "e")
-      .replace(/5/g, "s")
-      .replace(/7/g, "t");
-    const compactWords = transliterated.split(/\s+/)
-      .map((word) => word.replace(/[^a-z0-9]+/g, ""))
-      .filter(Boolean);
-    const folded = transliterated.replace(/[^a-z0-9]+/g, "");
-    return normalized.every((word) => !FEEDBACK_BLOCKLIST.has(word))
-      && compactWords.every((word) => !FEEDBACK_BLOCKLIST.has(word))
-      && !FEEDBACK_BLOCKED_PHRASES.some((phrase) => folded.includes(phrase));
+    return !hasInappropriateLanguage(value);
   }
 
   async function submitFeedback(textarea, status, list) {
@@ -3176,7 +3249,7 @@ let initialized = false;
     items = items
       .filter((item) => item && typeof item.text === "string"
         && isCivilFeedback(item.text)
-        && isCivilFeedback(item.displayName || "Học sinh StudyMap"))
+        && !hasInappropriateDisplayName(item.displayName || "Học sinh StudyMap"))
       .sort((left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0))
       .slice(0, 20);
     list.replaceChildren();
@@ -3268,7 +3341,7 @@ let initialized = false;
             createdAt: doc.data().createdAt?.toDate?.().toISOString() || ""
           })).filter((item) => typeof item.text === "string"
             && isCivilFeedback(item.text)
-            && isCivilFeedback(item.displayName));
+            && !hasInappropriateDisplayName(item.displayName));
           showItems(publicItems);
         }, (error) => {
           console.error("Không thiết lập được lắng nghe góp ý real-time:", error);

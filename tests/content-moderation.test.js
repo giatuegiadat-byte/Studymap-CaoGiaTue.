@@ -1,6 +1,11 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { moderateUserText, ModerationUnavailableError } = require("../api/content-moderation");
+const {
+  moderateUserText,
+  ModerationUnavailableError,
+  hasBlockedModerationText,
+  hasDisallowedDisplayNameTerm
+} = require("../api/content-moderation");
 let mockKeySequence = 0;
 
 function disableCloudflareCredentials(t) {
@@ -114,6 +119,39 @@ test("allows a confident, clean name and sends text as untrusted data", async (t
   assert.ok(prompt.includes(JSON.stringify(input)));
 });
 
+test("blocks the display-name insult locally before contacting any AI provider", async (t) => {
+  let requestCount = 0;
+  const originalFetch = global.fetch;
+  global.fetch = async () => {
+    requestCount += 1;
+    throw new Error("A disallowed display name must not reach an AI provider.");
+  };
+  t.after(() => {
+    global.fetch = originalFetch;
+  });
+
+  assert.equal(hasDisallowedDisplayNameTerm("Chó"), true);
+  assert.equal(hasDisallowedDisplayNameTerm("cho"), true);
+  assert.equal(hasDisallowedDisplayNameTerm("Chó Mực"), true);
+  assert.equal(hasDisallowedDisplayNameTerm("Chào bạn"), false);
+  assert.equal(hasBlockedModerationText("d.m"), true);
+  assert.equal(hasBlockedModerationText("d!t"), true);
+  assert.equal(hasBlockedModerationText("địtttt"), true);
+  assert.equal(hasBlockedModerationText("v.c.l"), true);
+  assert.equal(hasBlockedModerationText("c@c"), true);
+  assert.equal(hasBlockedModerationText("c.a.c"), true);
+  assert.equal(hasBlockedModerationText("nguuu"), true);
+  assert.equal(hasBlockedModerationText("đĩ"), true);
+  assert.equal(hasBlockedModerationText("Đi học, đeo khẩu trang"), false);
+  assert.equal(hasBlockedModerationText("Các bài học lớn, buổi học vui"), false);
+  assert.equal(hasBlockedModerationText("Ngủ ngon và khôn ngoan"), false);
+  assert.deepEqual(await moderateUserText("Chó", "displayName"), { allowed: false });
+  assert.deepEqual(await moderateUserText("d.m", "feedback"), { allowed: false });
+  assert.deepEqual(await moderateUserText("d!t", "feedback"), { allowed: false });
+  assert.deepEqual(await moderateUserText("địtttt", "feedback"), { allowed: false });
+  assert.equal(requestCount, 0);
+});
+
 test("moderates English feedback using the bilingual policy", async (t) => {
   const requests = installGeminiMock(t, [
     geminiResponse(200, { allowed: true, category: "clean", confidence: 96 })
@@ -130,9 +168,11 @@ test("rejects unsafe, uncertain, and low-confidence responses", async (t) => {
   installGeminiMock(t, [
     geminiResponse(200, { allowed: true, category: "uncertain", confidence: 99 }),
     geminiResponse(200, { allowed: true, category: "clean", confidence: 84 }),
+    geminiResponse(200, { allowed: true, category: "clean", confidence: 89 }),
     geminiResponse(200, { allowed: false, category: "profanity", confidence: 99 })
   ]);
 
+  assert.deepEqual(await moderateUserText("Nội dung kiểm thử", "feedback"), { allowed: false });
   assert.deepEqual(await moderateUserText("Nội dung kiểm thử", "feedback"), { allowed: false });
   assert.deepEqual(await moderateUserText("Nội dung kiểm thử", "feedback"), { allowed: false });
   assert.deepEqual(await moderateUserText("Nội dung kiểm thử", "feedback"), { allowed: false });
@@ -212,7 +252,12 @@ test("uses Groq moderation as primary provider without calling Gemini", async (t
   assert.equal(requests[0].url, "https://api.groq.com/openai/v1/chat/completions");
   assert.equal(requests[0].options.headers.Authorization, "Bearer test-groq-key");
   assert.equal(JSON.parse(requests[0].options.body).model, "openai/gpt-oss-safeguard-20b");
-  assert.match(JSON.parse(requests[0].options.body).messages[0].content, /English/);
+  const prompt = JSON.parse(requests[0].options.body).messages
+    .map((message) => message.content)
+    .join("\n");
+  assert.match(prompt, /English/);
+  assert.match(prompt, /teencode/i);
+  assert.match(prompt, /chắc chắn an toàn/);
 });
 
 test("uses the secondary Groq model when the primary model is unavailable", async (t) => {
