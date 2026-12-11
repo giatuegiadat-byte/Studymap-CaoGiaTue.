@@ -118,6 +118,7 @@ async function moderateUserText(text, contentType) {
 
       if (!response.ok) {
         const status = response.status;
+        const upstreamMessage = payload?.error?.message;
         if (status === 401 || status === 403) {
           lastFailure = { status };
           if (keyIndex < apiKeys.length - 1) {
@@ -127,10 +128,18 @@ async function moderateUserText(text, contentType) {
           console.error("Gemini rejected all configured content moderation keys:", status);
           throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
         }
-        const upstreamMessage = payload?.error?.message;
         const isHighDemand = typeof upstreamMessage === "string"
           && /high demand|overload|temporarily unavailable/i.test(upstreamMessage);
-        if (([429, 500, 502, 503, 504].includes(status) || isHighDemand)
+        if (status === 429) {
+          lastFailure = { status };
+          if (keyIndex < apiKeys.length - 1) {
+            console.warn("Gemini moderation quota was exceeded; switching API key:", status);
+            break;
+          }
+          console.error("Gemini moderation quota was exceeded for all configured keys:", status);
+          throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
+        }
+        if (([500, 502, 503, 504].includes(status) || isHighDemand)
           && keyIndex < apiKeys.length - 1) {
           lastFailure = { status };
           console.warn("Gemini moderation is temporarily unavailable; switching API key:", status);

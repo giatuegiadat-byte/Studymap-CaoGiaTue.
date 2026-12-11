@@ -105,3 +105,23 @@ test("pronunciation scoring switches to the next configured key after rate limit
   assert.deepEqual(requestKeys, ["speech-key-1", "speech-key-2"]);
   assert.equal(response.body.result.score, 88);
 });
+
+test("pronunciation scoring stops model retries when the only key is rate-limited", async (t) => {
+  installEnvironment(t, { GEMINI_API_KEY: "speech-key-1" });
+  let requestCount = 0;
+  global.fetch = async () => {
+    requestCount += 1;
+    return {
+      ok: false,
+      status: 429,
+      json: async () => ({ error: { message: "quota exceeded" } })
+    };
+  };
+
+  const response = createResponse();
+  await handler(createRequest(), response);
+
+  assert.equal(response.statusCode, 503);
+  assert.match(response.body.error, /đang giới hạn lượt chấm/);
+  assert.equal(requestCount, 1);
+});

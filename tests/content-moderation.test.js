@@ -147,6 +147,16 @@ test("switches keys immediately when Gemini rate-limits the moderation key", asy
   assert.deepEqual(requestKeys, ["rejected-moderation-key", "working-speech-key"]);
 });
 
+test("stops model retries immediately when the only moderation key is rate-limited", async (t) => {
+  const requests = installGeminiMock(t, [
+    geminiResponse(429),
+    ...Array(4).fill(geminiResponse(200, { allowed: true, category: "clean", confidence: 99 }))
+  ]);
+
+  await assert.rejects(moderateUserText("Góp ý kiểm thử", "feedback"), ModerationUnavailableError);
+  assert.equal(requests.length, 1);
+});
+
 test("switches keys immediately after a network timeout", async (t) => {
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
