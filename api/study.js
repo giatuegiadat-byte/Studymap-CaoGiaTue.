@@ -5,11 +5,9 @@ let firebaseAdmin;
 let firebaseAdminPromise;
 let FieldValue;
 let getAuth;
-let getAppCheck;
 let getFirestore;
 
 const FIREBASE_PROJECT_ID = "studymap-caogiatue-160413";
-const FIREBASE_WEB_APP_ID = "1:1099178486475:web:ad366dc43f15f3c1dfc94e";
 const POLL_SHARD_COUNT = 32;
 const GRADES = new Set(["6", "7", "8", "9"]);
 const AVATARS = new Set(["default", "sunrise", "comet", "lotus", "phoenix"]);
@@ -91,16 +89,14 @@ async function loadFirebaseAdmin() {
     firebaseAdminPromise = Promise.all([
       import("firebase-admin/app"),
       import("firebase-admin/auth"),
-      import("firebase-admin/app-check"),
       import("firebase-admin/firestore")
-    ]).then(([appModule, authModule, appCheckModule, firestoreModule]) => {
+    ]).then(([appModule, authModule, firestoreModule]) => {
       firebaseAdmin = {
         cert: appModule.cert,
         getApps: appModule.getApps,
         initializeApp: appModule.initializeApp
       };
       getAuth = authModule.getAuth;
-      getAppCheck = appCheckModule.getAppCheck;
       getFirestore = firestoreModule.getFirestore;
       FieldValue = firestoreModule.FieldValue;
       return firebaseAdmin;
@@ -835,6 +831,9 @@ async function handler(req, res) {
     }
 
     if (action === "poll-vote") {
+      if (user.firebase?.sign_in_provider === "anonymous") {
+        return json(res, 403, { error: "Hãy đăng nhập Google để lưu bình chọn vào thống kê chung và mở lộ trình học riêng." });
+      }
       const lessonId = validDocumentId(req.body.lessonId) ? req.body.lessonId : "general";
       const choices = [...new Set(Array.isArray(req.body.choices) ? req.body.choices.filter((choice) => POLL_OPTIONS.has(choice)) : [])];
       const satisfaction = Number(req.body.satisfaction);
@@ -843,22 +842,6 @@ async function handler(req, res) {
         return json(res, 400, { error: "Chọn ít nhất một điểm yêu thích và mức độ hài lòng từ 1 đến 5." });
       }
       const pollRef = db.collection("studyPolls").doc(lessonId);
-      const anonymousVote = user.firebase?.sign_in_provider === "anonymous";
-      if (anonymousVote) {
-        const appCheckToken = String(headers["x-firebase-appcheck"] || "");
-        if (!appCheckToken) {
-          return json(res, 403, { error: "Cần xác minh App Check để bình chọn khi chưa đăng nhập Google." });
-        }
-        try {
-          const claims = await getAppCheck(app).verifyToken(appCheckToken);
-          if (claims.appId !== FIREBASE_WEB_APP_ID) {
-            return json(res, 403, { error: "Token App Check không thuộc ứng dụng StudyMap." });
-          }
-        } catch (error) {
-          console.warn("Từ chối bình chọn khách có App Check không hợp lệ:", error.message);
-          return json(res, 403, { error: "Không xác minh được thiết bị. Hãy tải lại trang hoặc đăng nhập Google để bình chọn." });
-        }
-      }
       const voterRef = db.collection("studyPollVoters").doc(`${uid}_${lessonId}`);
       const legacyVoteRef = db.collection("studyPollVotes").doc(`${uid}_${lessonId}`);
       const rateLimitRef = db.collection("studyPollRateLimits").doc(uid);
@@ -876,7 +859,7 @@ async function handler(req, res) {
         const recentVotes = (Array.isArray(rateLimitData.voteTimestamps) ? rateLimitData.voteTimestamps : [])
           .map(Number)
           .filter((timestamp) => Number.isFinite(timestamp) && timestamp > now - 24 * 60 * 60 * 1000 && timestamp <= now);
-        if (recentVotes.length >= 20) return { rateLimited: true };
+        if (recentVotes.length >= 50) return { rateLimited: true };
         const data = shard.exists ? shard.data() : { counts: {}, votes: 0, satisfactionTotal: 0, satisfactionCounts: {} };
         const counts = { ...(data.counts || {}) };
         choices.forEach((choice) => { counts[choice] = (Number(counts[choice]) || 0) + 1; });
@@ -890,7 +873,7 @@ async function handler(req, res) {
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
         transaction.create(voterRef, {
-          uid, anonymous: anonymousVote, lessonId, choices, satisfaction,
+          uid, lessonId, choices, satisfaction,
           shardId: shardRef.id, createdAt: FieldValue.serverTimestamp()
         });
         transaction.set(rateLimitRef, {
@@ -900,7 +883,7 @@ async function handler(req, res) {
         return { duplicate: false };
       });
       if (result.duplicate) return json(res, 409, { error: "Bạn đã bình chọn cho bài học này rồi." });
-      if (result.rateLimited) return json(res, 429, { error: "Bạn đã gửi tối đa 20 bình chọn trong 24 giờ gần đây. Hãy thử lại sau nhé." });
+      if (result.rateLimited) return json(res, 429, { error: "Bạn đã gửi tối đa 50 bình chọn trong 24 giờ gần đây. Hãy thử lại sau nhé." });
       return json(res, 200, { ok: true });
     }
 

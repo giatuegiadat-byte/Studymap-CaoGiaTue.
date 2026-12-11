@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StudyMap</title>
-  <link rel="stylesheet" href="style.css?v=20261211-shared-anonymous-poll">
+  <link rel="stylesheet" href="style.css?v=20261211-login-roadmap-poll">
 </head>
 <body>
 
@@ -88,6 +88,19 @@
             <h3 id="lo-trinh-tieu-de">🧭 Lộ trình của mình</h3>
             <p id="trang-thai-tai-khoan" aria-live="polite">Đăng nhập Google để lưu tiến độ riêng và đồng bộ giữa các thiết bị.</p>
           </div>
+        </div>
+        <div class="lo-trinh-dang-nhap" id="lo-trinh-dang-nhap">
+          <div class="lo-trinh-dang-nhap-icon" aria-hidden="true">🧭</div>
+          <div class="lo-trinh-dang-nhap-copy">
+            <strong>Mở khóa lộ trình học dành riêng cho bạn</strong>
+            <p>Đăng nhập miễn phí để lưu kết quả, xem điểm mạnh – phần cần ôn và tiếp tục học trên thiết bị khác.</p>
+            <div class="lo-trinh-dang-nhap-loi-ich" aria-label="Lợi ích khi đăng nhập">
+              <span>📈 Tiến độ riêng</span>
+              <span>☁️ Tự đồng bộ</span>
+              <span>🎁 Nhận 10 💎</span>
+            </div>
+          </div>
+          <button class="nut-chinh lo-trinh-dang-nhap-nut" id="nut-dang-nhap-lo-trinh" type="button">Đăng nhập Google miễn phí</button>
         </div>
         <div id="noi-dung-lo-trinh"></div>
       </section>
@@ -384,34 +397,18 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check-compat.js"></script>
-  <script src="firebase-config.js?v=20261211-app-check"></script>
+  <script src="firebase-config.js?v=20261211-login-roadmap-poll"></script>
   <script>
     (function () {
       try {
         if (window.firebase && !window.firebase.apps.length) {
           window.firebase.initializeApp(window.studyMapFirebaseConfig);
         }
-        var appCheck = null;
-        if (window.studyMapFirebaseConfig.appCheckSiteKey && window.firebase.appCheck) {
-          try {
-            appCheck = window.firebase.appCheck();
-            appCheck.activate(
-              new window.firebase.appCheck.ReCaptchaV3Provider(window.studyMapFirebaseConfig.appCheckSiteKey),
-              true
-            );
-          } catch (error) {
-            appCheck = null;
-            console.error("Không khởi tạo được Firebase App Check:", error);
-          }
-        }
-        window.studyMapAppCheck = appCheck;
         window.studyMapApp = {
           getFirebase: function () {
             return {
               db: window.firebase.firestore(),
-              auth: window.firebase.auth(),
-              appCheck: appCheck
+              auth: window.firebase.auth()
             };
           }
         };
@@ -497,8 +494,8 @@
     </div>
   </div>
 
-  <script src="script.js?v=20261211-poll-auth"></script>
+  <script src="script.js?v=20261211-login-roadmap-poll"></script>
   <script src="farm-catalog.js?v=20261211-rotating-farm-shop"></script>
-  <script src="study-features.js?v=20261211-app-check-vote-security"></script>
+  <script src="study-features.js?v=20261211-login-roadmap-poll"></script>
 </body>
 </html>

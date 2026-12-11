@@ -326,6 +326,59 @@ main {
 .lo-trinh-muc-tieu p { margin: 5px 0 0; color: var(--chu-nhat); }
 .lo-trinh-muc-tieu button { margin-top: 10px; }
 .lo-trinh-trong { margin: 14px 0 0; color: var(--chu-nhat); }
+.lo-trinh-dang-nhap {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  margin: 14px 0 16px;
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid #cbd7ff;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #eef3ff 0%, #f8f2ff 55%, #fff7d7 100%);
+  box-shadow: 0 10px 24px rgba(74, 31, 224, 0.10);
+}
+.lo-trinh-dang-nhap::after {
+  position: absolute;
+  right: -24px;
+  bottom: -42px;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  background: rgba(250, 204, 21, 0.13);
+  content: "";
+}
+.lo-trinh-dang-nhap[hidden] { display: none; }
+.lo-trinh-dang-nhap-icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 8px 20px rgba(74, 31, 224, 0.12);
+  font-size: 1.75rem;
+}
+.lo-trinh-dang-nhap-copy strong { display: block; margin-bottom: 4px; color: #33227d; }
+.lo-trinh-dang-nhap-copy p { margin: 0; color: #5f6689; line-height: 1.45; }
+.lo-trinh-dang-nhap-loi-ich {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+.lo-trinh-dang-nhap-loi-ich span {
+  padding: 5px 8px;
+  border: 1px solid rgba(74, 31, 224, 0.10);
+  border-radius: 999px;
+  background: rgba(255,255,255,.78);
+  color: #4a1fe0;
+  font-size: .78rem;
+  font-weight: 800;
+}
+.lo-trinh-dang-nhap-nut { position: relative; z-index: 1; white-space: nowrap; }
 @media (max-width: 600px) {
   .lo-trinh-dau { align-items: flex-start; flex-direction: column; }
 }
@@ -1714,6 +1767,16 @@ body {
   .hero .tai-khoan-actions .nut-phu { padding: 8px 10px; font-size: 0.82rem; }
   .container { margin-right: 10px; margin-left: 10px; padding: 18px 13px; }
   .lo-trinh-ca-nhan { padding: 16px; }
+  .lo-trinh-dang-nhap {
+    grid-template-columns: 46px minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px;
+  }
+  .lo-trinh-dang-nhap-icon { width: 46px; height: 46px; }
+  .lo-trinh-dang-nhap-nut {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
 }
 
 /* ===== Khu vực luyện phát âm ===== */

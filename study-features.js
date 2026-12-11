@@ -224,16 +224,8 @@ let initialized = false;
     if (serverManagedActions.has(action)) {
       const headers = { "Content-Type": "application/json" };
       if (!isPublic || action === "poll-vote") {
-        if (!currentUser) throw new Error("Hãy đăng nhập hoặc bật bình chọn khách để gửi bình chọn.");
+        if (!currentUser) throw new Error("Hãy đăng nhập Google để lưu bình chọn vào thống kê chung.");
         headers.Authorization = `Bearer ${await currentUser.getIdToken()}`;
-      }
-      if (action === "poll-vote" && currentUser?.isAnonymous) {
-        if (!fb.appCheck) {
-          throw new Error("Bình chọn khách đang chờ cấu hình App Check. Đăng nhập Google để bình chọn ngay.");
-        }
-        const appCheckToken = await fb.appCheck.getToken();
-        if (!appCheckToken?.token) throw new Error("Không thể xác minh App Check. Hãy thử lại hoặc đăng nhập Google.");
-        headers["X-Firebase-AppCheck"] = appCheckToken.token;
       }
       let response;
       try {
@@ -2544,9 +2536,9 @@ let initialized = false;
     panel.append(node("p", publicSection
       ? "Bạn thấy StudyMap thế nào? Bình chọn và xem kết quả chung của mọi người."
       : `Sau "${title}", bạn yêu thích điểm nào? Có thể bỏ qua hoặc thu gọn.`));
-    const publicPollHint = getFirebase()?.appCheck
-      ? "Bạn có thể bình chọn bằng Google hoặc khách. Mỗi tài khoản chỉ được ghi nhận một lượt cho mỗi khảo sát."
-      : "Đăng nhập Google để gửi bình chọn vào thống kê chung. Bình chọn khách sẽ mở sau khi cấu hình App Check.";
+    const publicPollHint = user
+      ? "Cảm ơn bạn đã đăng nhập! Mỗi tài khoản được ghi nhận một lượt cho mỗi khảo sát."
+      : "Đăng nhập Google miễn phí để lưu tiến độ, nhận 10 💎 và gửi bình chọn vào thống kê chung.";
     panel.append(node("small", publicSection
       ? publicPollHint
       : "Không bắt buộc · Có thể chọn nhiều điểm yêu thích", "sf-poll-hint"));
@@ -2679,6 +2671,11 @@ let initialized = false;
     collapseButton?.addEventListener("click", toggleDialog);
     skipButton?.addEventListener("click", deferDialog);
     voteButton.addEventListener("click", async () => {
+      if (!user) {
+        showNotice("Đăng nhập Google để lưu bình chọn vào thống kê chung và mở lộ trình học riêng nhé.", false, voteStatus);
+        await app?.loginWithGoogle?.();
+        return;
+      }
       const selected = [...choices.querySelectorAll("input:checked")].map((input) => input.value);
       if (!selected.length) {
         showNotice("Chọn ít nhất một điểm bạn yêu thích nhé.", true, voteStatus);
@@ -2693,12 +2690,10 @@ let initialized = false;
       voteButton.disabled = true;
       try {
         let savedLocally = false;
-        await ensurePollAuthentication();
         try {
           await api("poll-vote", { lessonId, choices: selected, satisfaction: rating }, true);
         } catch (error) {
           if (error.status && error.status < 500 && error.status !== 404) throw error;
-          if (error.code?.startsWith("appCheck/") || error.message.includes("App Check")) throw error;
           console.error("Không gửi được bình chọn lên máy chủ; sẽ lưu trên thiết bị này:", error);
           savedLocally = true;
           saveLocalPollVote(lessonId, selected, rating);
@@ -2742,6 +2737,7 @@ let initialized = false;
     }
     setupPollStatsRealtime(stats, lessonId);
     void syncPendingLocalPollVote(lessonId, stats);
+    updatePollLoginStates();
     await loadFeedback(feedbackList);
   }
 
@@ -2773,27 +2769,8 @@ let initialized = false;
     }
   }
 
-  async function ensurePollAuthentication() {
-    const fb = getFirebase();
-    if (!fb?.auth) throw new Error("Chưa kết nối Firebase Auth để gửi bình chọn.");
-    if (fb.auth.currentUser) return fb.auth.currentUser;
-    if (!fb.appCheck) {
-      throw new Error("Bình chọn khách đang chờ cấu hình App Check. Đăng nhập Google để gửi bình chọn vào thống kê chung.");
-    }
-    let result;
-    try {
-      result = await fb.auth.signInAnonymously();
-    } catch (error) {
-      if (error.code === "auth/operation-not-allowed") {
-        throw new Error("Firebase chưa bật đăng nhập ẩn danh. Bạn có thể đăng nhập Google để bình chọn ngay.");
-      }
-      throw error;
-    }
-    if (!result?.user) throw new Error("Không tạo được phiên bình chọn khách. Hãy đăng nhập Google để thử lại.");
-    return result.user;
-  }
-
   async function syncPendingLocalPollVote(lessonId, container) {
+    if (!user) return;
     if (pollVoteSyncs.has(lessonId)) return;
     const all = readLocal(LOCAL_POLLS_KEY, {});
     const local = all[lessonId];
@@ -2806,7 +2783,6 @@ let initialized = false;
     if (!pending.choices?.length || !Number.isInteger(Number(pending.satisfaction))) return;
     pollVoteSyncs.add(lessonId);
     try {
-      await ensurePollAuthentication();
       await api("poll-vote", {
         lessonId,
         choices: pending.choices,
@@ -3116,6 +3092,11 @@ let initialized = false;
   }
 
   async function submitFeedback(textarea, status, list) {
+    if (!user) {
+      showNotice("Đăng nhập Google để gửi góp ý công khai và lưu lộ trình học của bạn nhé.", false, status);
+      await app?.loginWithGoogle?.();
+      return;
+    }
     const text = textarea.value.trim();
     if (!text) {
       showNotice("Góp ý không được để trống nhé.", true, status);
@@ -3126,15 +3107,11 @@ let initialized = false;
       return;
     }
     try {
-      if (user) {
-        const currentUser = auth?.currentUser;
-        if (!currentUser || currentUser.uid !== user.uid) {
-          throw new Error("Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại rồi gửi góp ý.");
-        }
-        await api("feedback-submit", { text });
-      } else {
-        saveLocalFeedback(text);
+      const currentUser = auth?.currentUser;
+      if (!currentUser || currentUser.uid !== user.uid) {
+        throw new Error("Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại rồi gửi góp ý.");
       }
+      await api("feedback-submit", { text });
       textarea.value = "";
       showNotice(user ? "Cảm ơn bạn! Góp ý đã được gửi." : "Đã lưu góp ý trên trình duyệt này. Đăng nhập để đồng bộ.", false, status);
       await loadFeedback(list);
@@ -3390,6 +3367,22 @@ let initialized = false;
         for (const target of subscription.containers) {
           if (target.isConnected) void syncPendingLocalPollVote(lessonId, target);
         }
+      }
+      updatePollLoginStates();
+    });
+  }
+
+  function updatePollLoginStates() {
+    document.querySelectorAll(".sf-poll").forEach((panel) => {
+      const voteButton = panel.querySelector(".sf-poll-actions .nut-chinh");
+      const hint = panel.querySelector(".sf-poll-hint");
+      if (voteButton && !voteButton.classList.contains("an")) {
+        voteButton.textContent = user ? "Gửi bình chọn" : "🔐 Đăng nhập để bình chọn";
+      }
+      if (hint && panel.classList.contains("sf-poll-public")) {
+        hint.textContent = user
+          ? "Cảm ơn bạn đã đăng nhập! Mỗi tài khoản được ghi nhận một lượt cho mỗi khảo sát."
+          : "Đăng nhập Google miễn phí để lưu tiến độ, nhận 10 💎 và gửi bình chọn vào thống kê chung.";
       }
     });
   }

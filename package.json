@@ -6,7 +6,7 @@
     "node": "22.x"
   },
   "dependencies": {
-    "firebase-admin": "^14.6.0"
+    "firebase-admin": "^13.10.0"
   },
   "scripts": {
     "check": "node --check script.js && node --check study-features.js && node --check api/study.js && node --check api/score-pronunciation.js",

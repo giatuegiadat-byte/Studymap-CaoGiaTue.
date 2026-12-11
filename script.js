@@ -2157,10 +2157,12 @@ async function napTienDoFirebase(user) {
   tenHocSinh = user?.displayName || "Học sinh";
   const loginButton = document.getElementById("nut-dang-nhap-google");
   const logoutButton = document.getElementById("nut-dang-xuat-google");
+  const roadmapLoginPrompt = document.getElementById("lo-trinh-dang-nhap");
   const roadmap = document.getElementById("noi-dung-lo-trinh");
   loginButton.textContent = user ? "Chuyển tài khoản Google" : "🎁 Đăng nhập · nhận 10 💎";
   loginButton.classList.remove("an");
   logoutButton.classList.toggle("an", !user);
+  if (roadmapLoginPrompt) roadmapLoginPrompt.hidden = Boolean(user);
   roadmap.replaceChildren();
 
   if (!user) {
@@ -2243,6 +2245,7 @@ async function khoiTaoFirebase() {
 
 window.studyMapApp = {
   getUser: () => taiKhoanDangNhap,
+  loginWithGoogle: dangNhapGoogle,
   getState: () => readChuoiHoc(),
   saveState: (state) => {
     saveChuoiHoc(state);
@@ -2259,7 +2262,7 @@ window.studyMapApp = {
     renderChuoiHoc(state);
     setPetCompanion(state, "vui", state.pet ? `Mình là ${state.petName}, cùng học nhé!` : "Hẹn gặp lại bạn đồng hành nhé!");
   },
-  getFirebase: () => ({ auth: firebaseAuth, db: firebaseDb, appCheck: window.studyMapAppCheck || null }),
+  getFirebase: () => ({ auth: firebaseAuth, db: firebaseDb }),
   setGrade: (grade) => {
     if (!["6", "7", "8", "9"].includes(String(grade))) return;
     document.getElementById("khoi-hoc").value = String(grade);
@@ -4392,6 +4395,7 @@ document.getElementById("gv-huy").addEventListener("click", huySuaCauHoi);
 document.getElementById("gv-xuat").addEventListener("click", xuatNganHang);
 document.getElementById("gv-nhap-file").addEventListener("change", nhapNganHang);
 document.getElementById("nut-dang-nhap-google").addEventListener("click", dangNhapGoogle);
+document.getElementById("nut-dang-nhap-lo-trinh")?.addEventListener("click", dangNhapGoogle);
 document.getElementById("nut-dang-xuat-google").addEventListener("click", dangXuatGoogle);
 document.getElementById("khoi-hoc").addEventListener("change", () => {
   veLoTrinhCaNhan(taiKhoanDangNhap ? baiLamCaNhan : docLuuTru(keyBaiLam, []));
