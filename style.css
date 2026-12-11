@@ -2512,6 +2512,11 @@ html {
   scroll-margin-top: 76px;
 }
 
+#sf-open-farm,
+#sf-board-card {
+  scroll-margin-top: 92px;
+}
+
 #trang-chu .container > #khu-vuc-mon-hoc .card {
   min-height: 225px;
   padding: 22px 18px;
