@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StudyMap</title>
-  <link rel="stylesheet" href="style.css?v=20261212-email-link-login">
+  <link rel="stylesheet" href="style.css?v=20261212-home-navigation">
 </head>
 <body>
 
@@ -63,26 +63,67 @@
       </section>
     </header>
 
+    <nav class="home-quick-nav" aria-label="Đi nhanh đến khu vực">
+      <a href="#khu-vuc-mon-hoc">📚 Môn học</a>
+      <a href="#study-feature-hub">🧭 Hồ sơ & tiến độ</a>
+      <a href="#khu-vuc-giao-trinh">📝 Học theo bài</a>
+      <a href="#trang-chu" aria-label="Về đầu trang">↑ Đầu trang</a>
+    </nav>
+
     <main class="container">
       <h2>Chọn môn học</h2>
-      <label class="chon-khoi" for="khoi-hoc">
-        Chọn khối lớp
-        <select id="khoi-hoc">
-          <option value="6">Lớp 6</option>
-          <option value="7">Lớp 7</option>
-          <option value="8">Lớp 8</option>
-          <option value="9">Lớp 9</option>
-        </select>
-      </label>
-      <label class="chon-khoi" for="dang-de">
-        Dạng đề
-        <select id="dang-de">
-          <option value="15p">Đề 15 phút</option>
-          <option value="giuaki">Đề giữa kỳ</option>
-          <option value="cuoiki">Đề cuối kỳ</option>
-          <option value="hsg">Đề học sinh giỏi</option>
-        </select>
-      </label>
+      <div class="chon-mon-bo-loc" aria-label="Tùy chọn bài luyện">
+        <label class="chon-khoi" for="khoi-hoc">
+          Chọn khối lớp
+          <select id="khoi-hoc">
+            <option value="6">Lớp 6</option>
+            <option value="7">Lớp 7</option>
+            <option value="8">Lớp 8</option>
+            <option value="9">Lớp 9</option>
+          </select>
+        </label>
+        <label class="chon-khoi" for="dang-de">
+          Dạng đề
+          <select id="dang-de">
+            <option value="15p">Đề 15 phút</option>
+            <option value="giuaki">Đề giữa kỳ</option>
+            <option value="cuoiki">Đề cuối kỳ</option>
+            <option value="hsg">Đề học sinh giỏi</option>
+          </select>
+        </label>
+      </div>
+      <p class="ghi-chu-ngan-hang" id="ghi-chu-ngan-hang">
+        Đề được trộn ngẫu nhiên, ưu tiên câu vận dụng và thử thách; chọn HSG để luyện tự luận nâng cao. 💪
+      </p>
+      <div class="cards" id="khu-vuc-mon-hoc" aria-label="Chọn môn học">
+        <button class="card toan" onclick="chonMon('toan')">
+          <span class="icon">📐</span>
+          <span class="ten">Môn Toán</span>
+          <span class="mota">Đại số, hình học, số học</span>
+          <span class="bat-dau">Bắt đầu →</span>
+        </button>
+
+        <button class="card khtn" onclick="moChonKHTN()">
+          <span class="icon">🔬</span>
+          <span class="ten">Môn KHTN</span>
+          <span class="mota">Chọn phân môn Lý, Hóa hoặc Sinh</span>
+          <span class="bat-dau">Chọn phân môn →</span>
+        </button>
+
+        <button class="card anh" onclick="moChonTiengAnh()">
+          <span class="icon">🔤</span>
+          <span class="ten">Tiếng Anh</span>
+          <span class="mota">Ngữ pháp, từ vựng</span>
+          <span class="bat-dau">Bắt đầu →</span>
+        </button>
+
+        <button class="card tin-hoc" onclick="chonMon('tinhoc')">
+          <span class="icon">💻</span>
+          <span class="ten">Tin học</span>
+          <span class="mota">Phần cứng, mạng, lập trình</span>
+          <span class="bat-dau">Bắt đầu →</span>
+        </button>
+      </div>
       <section class="lo-trinh-ca-nhan" aria-labelledby="lo-trinh-tieu-de">
         <div class="lo-trinh-dau">
           <div>
@@ -109,38 +150,6 @@
         </div>
         <div id="noi-dung-lo-trinh"></div>
       </section>
-      <p class="ghi-chu-ngan-hang" id="ghi-chu-ngan-hang">
-        Đề được trộn ngẫu nhiên, ưu tiên câu vận dụng và thử thách; chọn HSG để luyện tự luận nâng cao. 💪
-      </p>
-      <div class="cards">
-        <button class="card toan" onclick="chonMon('toan')">
-          <span class="icon">📐</span>
-          <span class="ten">Môn Toán</span>
-          <span class="mota">Đại số, hình học, số học</span>
-          <span class="bat-dau">Bắt đầu →</span>
-        </button>
-
-        <button class="card khtn" onclick="moChonKHTN()">
-          <span class="icon">🔬</span>
-          <span class="ten">Môn KHTN</span>
-          <span class="mota">Chọn phân môn Lý, Hóa hoặc Sinh</span>
-          <span class="bat-dau">Chọn phân môn →</span>
-        </button>
-
-                <button class="card anh" onclick="moChonTiengAnh()">
-          <span class="icon">🔤</span>
-          <span class="ten">Tiếng Anh</span>
-          <span class="mota">Ngữ pháp, từ vựng</span>
-          <span class="bat-dau">Bắt đầu →</span>
-        </button>
-
-        <button class="card tin-hoc" onclick="chonMon('tinhoc')">
-          <span class="icon">💻</span>
-          <span class="ten">Tin học</span>
-          <span class="mota">Phần cứng, mạng, lập trình</span>
-          <span class="bat-dau">Bắt đầu →</span>
-        </button>
-      </div>
       <section class="giao-trinh" id="khu-vuc-giao-trinh" aria-labelledby="gt-tieu-de">
         <div class="giao-trinh-dau">
           <div>

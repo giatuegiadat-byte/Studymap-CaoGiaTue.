@@ -2401,6 +2401,138 @@ body {
   }
 }
 
+/* Điều hướng nhanh và bố cục gọn cho trang chủ */
+html {
+  scroll-behavior: smooth;
+}
+
+.hero {
+  padding: 40px 20px 72px;
+}
+
+.home-quick-nav {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px max(16px, calc((100% - 900px) / 2));
+  border-bottom: 1px solid rgba(226, 229, 251, 0.9);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 6px 18px rgba(31, 42, 92, 0.08);
+  backdrop-filter: blur(14px);
+}
+
+.home-quick-nav a {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border: 1px solid #e5e7ff;
+  border-radius: 999px;
+  background: #fff;
+  color: #4338a8;
+  font-size: 0.92rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.home-quick-nav a:hover {
+  transform: translateY(-1px);
+  background: #f3f1ff;
+  color: #3520b8;
+}
+
+.home-quick-nav a:focus-visible {
+  outline: 3px solid #8b80f9;
+  outline-offset: 2px;
+}
+
+#trang-chu .container {
+  margin-top: 0;
+  padding-bottom: 56px;
+}
+
+#trang-chu .container > h2 {
+  margin-bottom: 14px;
+}
+
+.chon-mon-bo-loc {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 720px;
+  margin: 0 auto 10px;
+}
+
+.chon-mon-bo-loc .chon-khoi {
+  justify-content: space-between;
+  margin: 0;
+}
+
+.chon-mon-bo-loc .chon-khoi select {
+  min-width: 145px;
+}
+
+#khu-vuc-mon-hoc,
+#study-feature-hub,
+#khu-vuc-giao-trinh {
+  scroll-margin-top: 76px;
+}
+
+#trang-chu .container > #khu-vuc-mon-hoc .card {
+  min-height: 225px;
+  padding: 22px 18px;
+}
+
+@media (max-width: 600px) {
+  .hero {
+    padding: 30px 16px 62px;
+  }
+
+  .home-quick-nav {
+    justify-content: flex-start;
+    gap: 7px;
+    overflow-x: auto;
+    padding: 8px 12px;
+    scrollbar-width: thin;
+  }
+
+  .home-quick-nav a {
+    min-height: 40px;
+    padding: 7px 12px;
+    font-size: 0.85rem;
+  }
+
+  .chon-mon-bo-loc {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .chon-mon-bo-loc .chon-khoi select {
+    min-width: 0;
+    max-width: 58%;
+  }
+
+  #trang-chu .container > #khu-vuc-mon-hoc .card {
+    min-height: 190px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .home-quick-nav a {
+    transition: none;
+  }
+}
+
 /* Phòng học bài riêng */
 .trang-phong-hoc { min-height:100vh; padding:28px 16px; background:radial-gradient(ellipse at 10% 10%,rgba(96,165,250,.19),transparent 30rem),linear-gradient(145deg,#f4f8ff,#eefaf8); }
 .phong-hoc-khung { width:min(980px,100%); margin:0 auto; }
