@@ -2702,8 +2702,8 @@ let initialized = false;
     skipButton?.addEventListener("click", deferDialog);
     voteButton.addEventListener("click", async () => {
       if (!user) {
-        showNotice("Đăng nhập Google để lưu bình chọn vào thống kê chung và mở lộ trình học riêng nhé.", false, voteStatus);
-        await app?.loginWithGoogle?.();
+        showNotice("Đăng nhập bằng email hoặc Google để lưu bình chọn nhé.", false, voteStatus);
+        await app?.loginWithEmail?.();
         return;
       }
       const selected = [...choices.querySelectorAll("input:checked")].map((input) => input.value);
@@ -3124,8 +3124,8 @@ let initialized = false;
 
   async function submitFeedback(textarea, status, list) {
     if (!user) {
-      showNotice("Đăng nhập Google để gửi góp ý công khai và lưu lộ trình học của bạn nhé.", false, status);
-      await app?.loginWithGoogle?.();
+      showNotice("Đăng nhập bằng email hoặc Google để gửi góp ý công khai nhé.", false, status);
+      await app?.loginWithEmail?.();
       return;
     }
     const text = textarea.value.trim();

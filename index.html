@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StudyMap</title>
-  <link rel="stylesheet" href="style.css?v=20261211-farm-water-harvest-v2">
+  <link rel="stylesheet" href="style.css?v=20261212-email-link-login">
 </head>
 <body>
 
@@ -13,6 +13,7 @@
     <header class="hero">
       <div class="tai-khoan-actions">
         <button class="nut-chinh nut-dang-nhap-thuong" id="nut-dang-nhap-google" type="button"><span>🎁</span> Đăng nhập · nhận 10 💎</button>
+        <button class="nut-phu" id="nut-dang-nhap-email" type="button">Đăng nhập bằng email</button>
         <button class="nut-phu an" id="nut-dang-xuat-google" type="button">Đăng xuất</button>
       </div>
       <div class="logo">🗺️ StudyMap</div>
@@ -86,21 +87,25 @@
         <div class="lo-trinh-dau">
           <div>
             <h3 id="lo-trinh-tieu-de">🧭 Lộ trình của mình</h3>
-            <p id="trang-thai-tai-khoan" aria-live="polite">Đăng nhập Google để lưu tiến độ riêng và đồng bộ giữa các thiết bị.</p>
+            <p id="trang-thai-tai-khoan" aria-live="polite">Đăng nhập bằng Google hoặc email để lưu tiến độ riêng và đồng bộ giữa các thiết bị.</p>
           </div>
         </div>
         <div class="lo-trinh-dang-nhap" id="lo-trinh-dang-nhap">
           <div class="lo-trinh-dang-nhap-icon" aria-hidden="true">🧭</div>
           <div class="lo-trinh-dang-nhap-copy">
             <strong>Mở khóa lộ trình học dành riêng cho bạn</strong>
-            <p>Đăng nhập miễn phí để lưu kết quả, xem điểm mạnh – phần cần ôn và tiếp tục học trên thiết bị khác.</p>
+            <p>Đăng nhập bằng Google hoặc email để lưu kết quả, xem điểm mạnh – phần cần ôn và tiếp tục học trên thiết bị khác.</p>
             <div class="lo-trinh-dang-nhap-loi-ich" aria-label="Lợi ích khi đăng nhập">
               <span>📈 Tiến độ riêng</span>
               <span>☁️ Tự đồng bộ</span>
               <span>🎁 Nhận 10 💎</span>
             </div>
+            <p class="lo-trinh-dang-nhap-age-note">Nếu Google yêu cầu xác minh phụ huynh, email không thay thế bước đó.</p>
           </div>
-          <button class="nut-chinh lo-trinh-dang-nhap-nut" id="nut-dang-nhap-lo-trinh" type="button">Đăng nhập Google miễn phí</button>
+          <div class="lo-trinh-dang-nhap-actions">
+            <button class="nut-chinh lo-trinh-dang-nhap-nut" id="nut-dang-nhap-lo-trinh" type="button">Đăng nhập Google miễn phí</button>
+            <button class="nut-phu lo-trinh-dang-nhap-nut" id="nut-dang-nhap-email-lo-trinh" type="button">Đăng nhập bằng email</button>
+          </div>
         </div>
         <div id="noi-dung-lo-trinh"></div>
       </section>
@@ -494,8 +499,8 @@
     </div>
   </div>
 
-  <script src="script.js?v=20261212-gemini-failover"></script>
+  <script src="script.js?v=20261212-email-link-login"></script>
   <script src="farm-catalog.js?v=20261211-rotating-farm-shop"></script>
-  <script src="study-features.js?v=20261212-ai-content-moderation-v2"></script>
+  <script src="study-features.js?v=20261212-email-link-login"></script>
 </body>
 </html>

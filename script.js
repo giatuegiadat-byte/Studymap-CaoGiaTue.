@@ -2013,6 +2013,7 @@ let boPhatAmAnMung = null;
 let firebaseAuth = null;
 let firebaseDb = null;
 let baiLamCaNhan = [];
+const EMAIL_LINK_STORAGE_KEY = "studymap-email-link-signin";
 const trangChu = document.getElementById("trang-chu");
 const trangLamBai = document.getElementById("trang-lam-bai");
 const trangTiengAnh = document.getElementById("trang-tieng-anh");
@@ -2120,7 +2121,103 @@ async function dangNhapGoogle() {
     await firebaseAuth.signInWithPopup(provider);
   } catch (error) {
     console.error("Không đăng nhập được bằng Google:", error);
+    if ([
+      "auth/popup-blocked",
+      "auth/operation-not-supported-in-this-environment",
+      "auth/web-storage-unsupported"
+    ].includes(error.code)) {
+      try {
+        await firebaseAuth.signInWithRedirect(new firebase.auth.GoogleAuthProvider());
+        return;
+      } catch (redirectError) {
+        console.error("Không chuyển được sang đăng nhập Google bằng chuyển hướng:", redirectError);
+        capNhatTrangThaiTaiKhoan(
+          "Trình duyệt này không mở được Google Sign-In. Hãy thử mở StudyMap bằng Chrome/Safari đầy đủ hoặc dùng email xác minh bên dưới.",
+          true
+        );
+        return;
+      }
+    }
     capNhatTrangThaiTaiKhoan(`Đăng nhập thất bại: ${error.message}`, true);
+  }
+}
+
+async function dangNhapBangEmail() {
+  if (!firebaseAuth) {
+    capNhatTrangThaiTaiKhoan("Chưa kết nối Firebase Authentication. Hãy thử lại sau.", true);
+    return;
+  }
+
+  const email = window.prompt("Nhập email của bạn. StudyMap sẽ gửi link xác minh để đăng nhập:");
+  if (!email) return;
+  const normalizedEmail = email.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    capNhatTrangThaiTaiKhoan("Email chưa đúng định dạng. Hãy kiểm tra và thử lại.", true);
+    return;
+  }
+
+  try {
+    await firebaseAuth.sendSignInLinkToEmail(normalizedEmail, {
+      url: `${window.location.origin}${window.location.pathname}`,
+      handleCodeInApp: true
+    });
+    try {
+      window.localStorage.setItem(EMAIL_LINK_STORAGE_KEY, normalizedEmail);
+    } catch (storageError) {
+      console.warn("Không lưu được email đăng nhập vào trình duyệt; sẽ hỏi lại khi mở link:", storageError);
+    }
+    capNhatTrangThaiTaiKhoan(`Đã gửi link xác minh đến ${normalizedEmail}. Mở email trên thiết bị này để hoàn tất đăng nhập. Nếu bạn dưới độ tuổi Google yêu cầu phụ huynh, nhờ cha mẹ/người giám hộ hoàn tất xác minh.`);
+  } catch (error) {
+    console.error("Không gửi được link đăng nhập email:", error);
+    let message = `Không gửi được email đăng nhập: ${error.message}`;
+    if (["auth/unauthorized-continue-uri", "auth/unauthorized-domain"].includes(error.code)) {
+      message = "Tên miền StudyMap chưa được cho phép trong Firebase Authentication.";
+    } else if (error.code === "auth/operation-not-allowed") {
+      message = "Email link chưa được bật. Chủ dự án cần bật Email/Password và Email link trong Firebase Authentication.";
+    }
+    capNhatTrangThaiTaiKhoan(message, true);
+  }
+}
+
+async function hoanTatDangNhapBangEmail() {
+  if (!firebaseAuth.isSignInWithEmailLink(window.location.href)) return;
+
+  let email;
+  try {
+    email = window.localStorage.getItem(EMAIL_LINK_STORAGE_KEY);
+  } catch (error) {
+    console.warn("Không đọc được email đăng nhập đã lưu; sẽ hỏi lại:", error);
+  }
+  if (!email) {
+    email = window.prompt("Nhập lại email đã nhận link đăng nhập để xác minh:");
+  }
+  if (!email) {
+    capNhatTrangThaiTaiKhoan("Cần xác minh đúng email đã nhận link để đăng nhập.", true);
+    return;
+  }
+
+  try {
+    await firebaseAuth.signInWithEmailLink(email.trim(), window.location.href);
+    try {
+      window.localStorage.removeItem(EMAIL_LINK_STORAGE_KEY);
+    } catch (storageError) {
+      console.warn("Không xóa được email đăng nhập đã lưu:", storageError);
+    }
+    const cleanUrl = new URL(window.location.href);
+    ["mode", "oobCode", "apiKey", "lang", "continueUrl", "tenantId"].forEach((key) => {
+      cleanUrl.searchParams.delete(key);
+    });
+    window.history.replaceState(
+      {},
+      document.title,
+      `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`
+    );
+  } catch (error) {
+    console.error("Không hoàn tất được đăng nhập email:", error);
+    capNhatTrangThaiTaiKhoan(
+      `Link đăng nhập không hợp lệ hoặc đã hết hạn. Hãy gửi link mới rồi thử lại. (${error.code || error.message})`,
+      true
+    );
   }
 }
 
@@ -2156,11 +2253,13 @@ async function napTienDoFirebase(user) {
   taiKhoanDangNhap = user;
   tenHocSinh = user?.displayName || "Học sinh";
   const loginButton = document.getElementById("nut-dang-nhap-google");
+  const emailLoginButton = document.getElementById("nut-dang-nhap-email");
   const logoutButton = document.getElementById("nut-dang-xuat-google");
   const roadmapLoginPrompt = document.getElementById("lo-trinh-dang-nhap");
   const roadmap = document.getElementById("noi-dung-lo-trinh");
-  loginButton.textContent = user ? "Chuyển tài khoản Google" : "🎁 Đăng nhập · nhận 10 💎";
+  loginButton.textContent = user ? "Chuyển tài khoản Google" : "Đăng nhập Google";
   loginButton.classList.remove("an");
+  emailLoginButton?.classList.toggle("an", Boolean(user));
   logoutButton.classList.toggle("an", !user);
   if (roadmapLoginPrompt) roadmapLoginPrompt.hidden = Boolean(user);
   roadmap.replaceChildren();
@@ -2168,7 +2267,7 @@ async function napTienDoFirebase(user) {
   if (!user) {
     baiLamCaNhan = [];
     renderChuoiHoc(readChuoiHoc());
-    capNhatTrangThaiTaiKhoan("Đăng nhập Google để lưu tiến độ riêng và đồng bộ giữa các thiết bị.");
+    capNhatTrangThaiTaiKhoan("Đăng nhập bằng Google hoặc email để lưu tiến độ riêng và đồng bộ giữa các thiết bị.");
     veLoTrinhCaNhan([]);
     window.studyMapFeatures?.setUser(null);
     return;
@@ -2228,8 +2327,11 @@ async function khoiTaoFirebase() {
     firebaseAuth = app.auth();
     firebaseDb = app.firestore();
     const loginButton = document.getElementById("nut-dang-nhap-google");
+    const emailLoginButton = document.getElementById("nut-dang-nhap-email");
     loginButton.disabled = true;
+    if (emailLoginButton) emailLoginButton.disabled = true;
     await firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+    await hoanTatDangNhapBangEmail();
     firebaseAuth.onAuthStateChanged((user) => {
       void napTienDoFirebase(user?.isAnonymous ? null : user);
     }, (error) => {
@@ -2237,6 +2339,7 @@ async function khoiTaoFirebase() {
       capNhatTrangThaiTaiKhoan(`Không kiểm tra được đăng nhập: ${error.message}`, true);
     });
     loginButton.disabled = false;
+    if (emailLoginButton) emailLoginButton.disabled = false;
   } catch (error) {
     console.error("Không khởi tạo được Firebase:", error);
     capNhatTrangThaiTaiKhoan(`Không khởi tạo được Firebase: ${error.message}`, true);
@@ -2246,6 +2349,7 @@ async function khoiTaoFirebase() {
 window.studyMapApp = {
   getUser: () => taiKhoanDangNhap,
   loginWithGoogle: dangNhapGoogle,
+  loginWithEmail: dangNhapBangEmail,
   getState: () => readChuoiHoc(),
   saveState: (state) => {
     saveChuoiHoc(state);
@@ -4405,6 +4509,8 @@ document.getElementById("gv-xuat").addEventListener("click", xuatNganHang);
 document.getElementById("gv-nhap-file").addEventListener("change", nhapNganHang);
 document.getElementById("nut-dang-nhap-google").addEventListener("click", dangNhapGoogle);
 document.getElementById("nut-dang-nhap-lo-trinh")?.addEventListener("click", dangNhapGoogle);
+document.getElementById("nut-dang-nhap-email").addEventListener("click", dangNhapBangEmail);
+document.getElementById("nut-dang-nhap-email-lo-trinh")?.addEventListener("click", dangNhapBangEmail);
 document.getElementById("nut-dang-xuat-google").addEventListener("click", dangXuatGoogle);
 document.getElementById("khoi-hoc").addEventListener("change", () => {
   veLoTrinhCaNhan(taiKhoanDangNhap ? baiLamCaNhan : docLuuTru(keyBaiLam, []));

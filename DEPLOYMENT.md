@@ -13,16 +13,21 @@ The browser Firebase configuration is in `firebase-config.js`. Firebase Web
 configuration (including `apiKey`) is public by design; do not put a Firebase
 service-account private key in that file or in any other browser asset.
 
-1. In Firebase Console, enable **Authentication → Sign-in method → Google**.
-   Public poll submissions and feedback require a Google-authenticated account,
-   so visitors can receive a complete sign-in experience before contributing.
+1. In Firebase Console, enable **Authentication → Sign-in method → Google** and
+   **Email/Password → Email link (passwordless sign-in)**. StudyMap offers email
+   link sign-in as a fallback when a Google sign-in flow is unavailable. Email
+   users must open the verification link. If Google requires parental
+   verification for a child, a parent/guardian must still complete that process;
+   email sign-in is not a way to bypass age requirements or consent.
 2. Under **Authentication → Settings → Authorized domains**, add the Vercel
    production hostname and every custom domain used by the app. Add preview
    hostnames only if Google Sign-In is needed on preview deployments. Keep the
    project's `*.firebaseapp.com` auth domain configured in `firebase-config.js`.
-3. Keep Firebase Authentication and Firestore authorized domains aligned with
-   the Vercel production hostname and any custom domains. No reCAPTCHA App
-   Check site key is required for the current Google-only poll flow.
+3. Make sure the production hostname is in **Authentication → Settings →
+   Authorized domains** for email-link redirects. Keep Firebase Authentication
+   and Firestore authorized domains aligned with Vercel production and any
+   custom domains. No reCAPTCHA App Check site key is required for the current
+   poll flow.
 4. Create a Firebase service account with access to the Firestore database in
    project `studymap-caogiatue-160413`. Set these Vercel Production variables:
    - `FIREBASE_SERVICE_ACCOUNT`: the complete service-account JSON; or
@@ -65,12 +70,12 @@ feedback lists, and poll totals update from Firestore changes without periodic
 API polling. Each
 poll vote is protected by a transaction and written to one of 32 counter
 shards, avoiding a single shared-counter write bottleneck. Votes are
-deduplicated by Firebase UID. Anonymous users cannot submit polls; only
-Google-authenticated accounts can contribute. Each account is limited to 50
-poll submissions per rolling 24-hour window to protect the service from rapid
-automated activity. If the API is unavailable, a pending vote is kept on that
-browser and retried after sign-in or when the poll loads again; it is not shown as
-a shared vote until the API accepts it. On
+deduplicated by Firebase UID. Anonymous users cannot submit polls; users must
+sign in with Google or a verified email link to contribute. Each account is
+limited to 50 poll submissions per rolling 24-hour window to protect the service
+from rapid automated activity. If the API is unavailable, a pending vote is
+kept on that browser and retried after sign-in or when the poll loads again; it
+is not shown as a shared vote until the API accepts it. On
 wider screens, the ballot and feedback form sit
 side by side above the poll statistics; narrow screens stack them for easier
 touch use. Feedback text and display names are checked in the browser and

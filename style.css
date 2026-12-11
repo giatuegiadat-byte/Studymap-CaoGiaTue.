@@ -363,6 +363,11 @@ main {
 }
 .lo-trinh-dang-nhap-copy strong { display: block; margin-bottom: 4px; color: #33227d; }
 .lo-trinh-dang-nhap-copy p { margin: 0; color: #5f6689; line-height: 1.45; }
+.lo-trinh-dang-nhap-copy .lo-trinh-dang-nhap-age-note {
+  margin-top: 8px;
+  color: #6b5b89;
+  font-size: 0.78rem;
+}
 .lo-trinh-dang-nhap-loi-ich {
   display: flex;
   flex-wrap: wrap;
@@ -379,6 +384,13 @@ main {
   font-weight: 800;
 }
 .lo-trinh-dang-nhap-nut { position: relative; z-index: 1; white-space: nowrap; }
+.lo-trinh-dang-nhap-actions {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+}
+.lo-trinh-dang-nhap-actions .lo-trinh-dang-nhap-nut { width: 100%; }
 @media (max-width: 600px) {
   .lo-trinh-dau { align-items: flex-start; flex-direction: column; }
 }
@@ -1794,6 +1806,7 @@ body {
     grid-column: 1 / -1;
     width: 100%;
   }
+  .lo-trinh-dang-nhap-actions { grid-column: 1 / -1; }
 }
 
 /* ===== Khu vực luyện phát âm ===== */
