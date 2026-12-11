@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const FARM_CATALOG = require("../farm-catalog");
 const { consumeAiRateLimit, consumeRateLimit, clientIp } = require("./rate-limit");
 const { verifyAnswerProof } = require("./question-validation");
+const { getWeeklyRankedEntries } = require("./leaderboard-ranking");
 const {
   answerMilestoneBonus,
   answerClaimId,
@@ -519,12 +520,10 @@ async function handler(req, res) {
       const scope = req.body.scope;
       if (scope !== "all" && !GRADES.has(String(scope))) return json(res, 400, { error: "Khối học không hợp lệ." });
       const currentWeek = weekKey();
-      const entries = await db.collection("studyWeeklyLeaderboards").doc(`${currentWeek}_${scope}`)
-        .collection("entries")
-        .orderBy("points", "desc")
-        .orderBy("updatedAt", "asc")
-        .limit(30)
-        .get();
+      const entries = await getWeeklyRankedEntries(
+        db.collection("studyWeeklyLeaderboards").doc(`${currentWeek}_${scope}`).collection("entries"),
+        30
+      );
       const weekEnd = new Date(`${currentWeek}T00:00:00.000Z`);
       weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
       return json(res, 200, {
@@ -894,7 +893,7 @@ async function handler(req, res) {
       if (!validWeekKey(requestedWeek)) return json(res, 400, { error: "Tuần nhận quà không hợp lệ hoặc chưa kết thúc." });
       const grade = profile.grade;
       const entriesRef = db.collection("studyWeeklyLeaderboards").doc(`${requestedWeek}_${grade}`).collection("entries");
-      const ranked = await entriesRef.orderBy("points", "desc").orderBy("updatedAt", "asc").limit(3).get();
+      const ranked = await getWeeklyRankedEntries(entriesRef, 3);
       const rank = ranked.docs.findIndex((entry) => entry.id === uid) + 1;
       const claimRef = db.collection("studyWeeklySeedClaims").doc(`${requestedWeek}_${grade}_${uid}`);
       const petOwnedRefs = WEEKLY_MYSTERY_PETS.map((petId) => db.collection("studyOwnedItems").doc(`${uid}_${petId}`));
@@ -987,8 +986,10 @@ async function handler(req, res) {
         if (rank === 1) {
           const previousTwoWeeks = [priorWeekKey(requestedWeek), priorWeekKey(priorWeekKey(requestedWeek))];
           const previousTopEntries = await Promise.all(previousTwoWeeks.map((week) =>
-            db.collection("studyWeeklyLeaderboards").doc(`${week}_${grade}`)
-              .collection("entries").orderBy("points", "desc").orderBy("updatedAt", "asc").limit(1).get()
+            getWeeklyRankedEntries(
+              db.collection("studyWeeklyLeaderboards").doc(`${week}_${grade}`).collection("entries"),
+              1
+            )
           ));
           const streak = 1 + previousTopEntries.filter((entries) => entries.docs[0]?.id === uid).length;
           if (streak >= 3 && updatedProfile.frame !== "rainbow") {
