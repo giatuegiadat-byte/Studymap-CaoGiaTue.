@@ -92,8 +92,7 @@ function getModerationDecision(result) {
   };
 }
 
-async function moderateWithGroq(text, contentType, model = GROQ_MODERATION_MODEL) {
-  const apiKey = process.env.GROQ_API_KEY;
+async function moderateWithGroq(text, contentType, apiKey, model) {
   if (!apiKey || isInQuotaCooldown(apiKey, model)) return null;
 
   const controller = new AbortController();
@@ -214,11 +213,20 @@ async function moderateUserText(text, contentType) {
   if (contentType === "feedback" && SAFE_FEEDBACK_REACTIONS.has(normalizedText)) {
     return { allowed: true };
   }
-  const groqDecision = await moderateWithGroq(normalizedText, contentType);
+  const primaryGroqKey = process.env.GROQ_API_KEY_1 || process.env.GROQ_API_KEY;
+  const secondaryGroqKey = process.env.GROQ_API_KEY_2
+    || (!process.env.GROQ_API_KEY_1 ? process.env.GROQ_API_KEY : null);
+  const groqDecision = await moderateWithGroq(
+    normalizedText,
+    contentType,
+    primaryGroqKey,
+    GROQ_MODERATION_MODEL
+  );
   if (groqDecision) return groqDecision;
   const groqFallbackDecision = await moderateWithGroq(
     normalizedText,
     contentType,
+    secondaryGroqKey,
     GROQ_MODERATION_FALLBACK_MODEL
   );
   if (groqFallbackDecision) return groqFallbackDecision;
@@ -234,7 +242,8 @@ async function moderateUserText(text, contentType) {
     process.env.GEMINI_API_KEY_5
   ].filter(Boolean);
   if (!apiKeys.length) {
-    if (process.env.GROQ_API_KEY || process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CLOUDFLARE_API_TOKEN) {
+    if (process.env.GROQ_API_KEY || process.env.GROQ_API_KEY_1 || process.env.GROQ_API_KEY_2
+      || process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CLOUDFLARE_API_TOKEN) {
       throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
     }
     console.error("No Gemini API keys are configured; AI content moderation is unavailable.");

@@ -16,6 +16,19 @@ function disableCloudflareCredentials(t) {
   });
 }
 
+function disableGroqCredentials(t) {
+  const originalKeys = ["GROQ_API_KEY", "GROQ_API_KEY_1", "GROQ_API_KEY_2"]
+    .map((key) => process.env[key]);
+  ["GROQ_API_KEY", "GROQ_API_KEY_1", "GROQ_API_KEY_2"]
+    .forEach((key) => delete process.env[key]);
+  t.after(() => {
+    ["GROQ_API_KEY", "GROQ_API_KEY_1", "GROQ_API_KEY_2"].forEach((key, index) => {
+      if (originalKeys[index] === undefined) delete process.env[key];
+      else process.env[key] = originalKeys[index];
+    });
+  });
+}
+
 function installGeminiMock(t, responses) {
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
@@ -23,6 +36,7 @@ function installGeminiMock(t, responses) {
   const originalFallbackKeys = [2, 3, 4, 5].map((index) => process.env[`GEMINI_API_KEY_${index}`]);
   const originalFetch = global.fetch;
   disableCloudflareCredentials(t);
+  disableGroqCredentials(t);
   process.env.GEMINI_API_KEY = `test-key-not-a-real-credential-${++mockKeySequence}`;
   delete process.env.GEMINI_MODERATION_API_KEY;
   delete process.env.GROQ_API_KEY;
@@ -128,6 +142,7 @@ test("does not call Gemini when the server key is missing", async (t) => {
   const originalGroqKey = process.env.GROQ_API_KEY;
   const originalFetch = global.fetch;
   disableCloudflareCredentials(t);
+  disableGroqCredentials(t);
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_MODERATION_API_KEY;
   delete process.env.GROQ_API_KEY;
@@ -151,6 +166,7 @@ test("allows an exact harmless feedback reaction without Gemini", async (t) => {
   const originalGroqKey = process.env.GROQ_API_KEY;
   const originalFetch = global.fetch;
   disableCloudflareCredentials(t);
+  disableGroqCredentials(t);
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_MODERATION_API_KEY;
   delete process.env.GROQ_API_KEY;
@@ -200,6 +216,25 @@ test("uses the secondary Groq model when the primary model is unavailable", asyn
   assert.equal(requests.length, 2);
   assert.equal(JSON.parse(requests[0].options.body).model, "openai/gpt-oss-safeguard-20b");
   assert.equal(JSON.parse(requests[1].options.body).model, "openai/gpt-oss-20b");
+});
+
+test("uses a separate Groq key for the secondary model", async (t) => {
+  installGeminiMock(t, []);
+  const requests = [];
+  process.env.GROQ_API_KEY_1 = "test-groq-primary-key";
+  process.env.GROQ_API_KEY_2 = "test-groq-secondary-key";
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    const model = JSON.parse(options.body).model;
+    return model === "openai/gpt-oss-safeguard-20b"
+      ? groqResponse(429)
+      : groqResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  };
+
+  assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].options.headers.Authorization, "Bearer test-groq-primary-key");
+  assert.equal(requests[1].options.headers.Authorization, "Bearer test-groq-secondary-key");
 });
 
 test("uses Cloudflare Qwen after both Groq models are unavailable", async (t) => {

@@ -147,18 +147,20 @@ JavaScript (HTTP 200), not a Vercel 404 page.
 Configure these Vercel Production environment variables for the moderation
 fallback chain:
 
-1. `GROQ_API_KEY` runs `openai/gpt-oss-safeguard-20b` first, then
-   `openai/gpt-oss-20b` if the primary model is unavailable or rate-limited.
-   Both models use the same Groq account/key, so the second model is a model
-   fallback, not extra account quota. Create a key at
-   <https://console.groq.com/keys> and check current model limits at
-   <https://console.groq.com/settings/limits>.
-2. `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` enable the third tier,
+1. `GROQ_API_KEY_1` runs `openai/gpt-oss-safeguard-20b`. Create its key at
+   <https://console.groq.com/keys>. The old `GROQ_API_KEY` name remains a
+   compatibility fallback for this first tier.
+2. `GROQ_API_KEY_2` runs `openai/gpt-oss-20b` if the primary model/key is
+   unavailable or rate-limited. Use a separate Groq account's key here if you
+   want independent account quota; adding a character to an existing key makes
+   it invalid, and making a second key in the same Groq account may still share
+   that account's limits.
+3. `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` enable the third tier,
    Cloudflare Workers AI model `@cf/qwen/qwen3.8-27b`. Create an API token with
    permission to run Workers AI models. Keep the token server-side in Vercel;
    never add it to browser JavaScript or commit it to the repository. See the
    [Workers AI model documentation](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/).
-3. If both Groq models and Cloudflare are unavailable, Gemini remains the final
+4. If both Groq models and Cloudflare are unavailable, Gemini remains the final
    fallback. It tries `GEMINI_MODERATION_API_KEY` first, then `GEMINI_API_KEY`
    followed by `GEMINI_API_KEY_2` through `GEMINI_API_KEY_5`. Speech scoring
    uses the `GEMINI_API_KEY` pool. Only `GEMINI_API_KEY` is required for Gemini;
