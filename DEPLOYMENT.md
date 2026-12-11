@@ -191,12 +191,15 @@ question bank; the client cannot claim a reward by choosing an event ID or
 setting a `correct` flag. The regular and generated quiz banks are shared with
 the server, and curriculum answers are checked by canonical exercise ID.
 Answers are limited to 35 submissions per user per minute and 60 per client IP
-per minute. There is no daily answer-count cap: each canonical question can be
-rewarded once per user per day, and Firestore transactions enforce deduplication
-and balance updates. The first verified correct answer of the day also triggers
-the existing daily study/streak reward and farm seed, replacing the former
-client-supplied lesson event ID. Answer milestones (5/10/20/30 verified answers)
-and consecutive-day streak bonuses are calculated by the server.
+per minute as anti-spam protection. There is no daily reward cap: every
+server-verified correct answer submission earns 1 gem and 2 points, including
+repeated answers to the same canonical question. A unique attempt ID makes
+network retries idempotent without blocking new attempts; Firestore transactions
+enforce deduplication and balance updates. The first verified correct answer of
+the day also triggers the existing daily study/streak reward and farm seed,
+replacing the former client-supplied lesson event ID. Answer milestones
+(5/10/20/30 verified answers) and consecutive-day streak bonuses are calculated
+by the server.
 User-edited questions that are stored only in one browser are not eligible for
 account rewards because the server cannot verify their answer key. This verifies
 that a submitted response is correct, not that a human selected it: the current

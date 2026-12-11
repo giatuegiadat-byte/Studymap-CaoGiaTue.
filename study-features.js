@@ -1056,9 +1056,10 @@
       return;
     }
     const generation = userGeneration;
+    const attemptId = crypto.randomUUID();
     try {
       const request = rewardQueue.then(() => generation === userGeneration
-        ? api("answer-submit", { proof })
+        ? api("answer-submit", { proof, attemptId })
         : null);
       rewardQueue = request.catch(() => null);
       const result = await request;
@@ -1086,10 +1087,10 @@
       if (result.claimed) {
         loadLeaderboard();
         showNotice(result.lessonRewardClaimed && result.seedGranted
-          ? "Đáp án đã được máy chủ xác minh: bạn nhận điểm, kim cương và 1 hạt giống thường cho ngày học hôm nay."
+          ? "Đáp án đã được máy chủ xác minh: +2 điểm thi đua, kim cương và 1 hạt giống thường cho ngày học hôm nay."
           : result.lessonRewardClaimed
-            ? "Đáp án đã được máy chủ xác minh: phần thưởng học tập và chuỗi ngày đã đồng bộ."
-          : "Bạn vừa nhận điểm học tập và kim cương. Cảm ơn bạn đã chăm chỉ!");
+            ? "Đáp án đã được máy chủ xác minh: +2 điểm thi đua, phần thưởng học tập và chuỗi ngày đã đồng bộ."
+          : "Bạn vừa nhận +2 điểm thi đua và kim cương. Cảm ơn bạn đã chăm chỉ!");
       } else if (result.capped) {
         showNotice("Bạn đã nhận đủ phần thưởng học tập trong ngày. Ngày mai mình tiếp tục nhé.");
       }

@@ -4,6 +4,7 @@ const { consumeAiRateLimit, consumeRateLimit, clientIp } = require("./rate-limit
 const { verifyAnswerProof } = require("./question-validation");
 const {
   answerMilestoneBonus,
+  answerClaimId,
   lessonStreakBonus
 } = require("./reward-validation");
 const {
@@ -668,9 +669,11 @@ async function handler(req, res) {
       if (!verifiedAnswer) {
         return json(res, 422, { error: "Không xác minh được đáp án từ ngân hàng câu hỏi chính thức." });
       }
-      const claimId = crypto.createHash("sha256")
-        .update(`${uid}:${day}:${verifiedAnswer.questionId}`)
-        .digest("hex");
+      const attemptId = req.body.attemptId;
+      if (typeof attemptId !== "string" || !/^[A-Za-z0-9_-]{16,80}$/.test(attemptId)) {
+        return json(res, 400, { error: "Mã lượt trả lời không hợp lệ. Hãy tải lại trang và thử lại." });
+      }
+      const claimId = answerClaimId(uid, day, verifiedAnswer.questionId, attemptId);
       const claimRef = db.collection("studyRewardClaims").doc(`${uid}_${day}_${claimId}`);
       const lessonClaimRef = db.collection("studyRewardClaims").doc(`${uid}_lesson_${day}`);
       const usageRef = db.collection("studyRewardUsage").doc(`${uid}_${day}`);
