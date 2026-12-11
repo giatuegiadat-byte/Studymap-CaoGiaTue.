@@ -552,7 +552,9 @@ let initialized = false;
       if (!crop.wateredAt && state.weather !== "rain") throw new Error("Cây cần được tưới trước khi thu hoạch.");
       const produce = seed?.id || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
       state.produce[produce] = Math.min(999, (Number(state.produce[produce]) || 0) + 1);
-      state.plots[slot] = null;
+      state.plots[slot] = seed?.harvest === "multiple"
+        ? { ...crop, plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastHarvestAt: now }
+        : null;
     } else if (operation === "buy-animal") {
       const costs = { chicken: 12, cow: 35, sheep: 28, bee: 24, rabbit: 20 };
       if (state.animals.length >= 10) throw new Error("Chuồng đã đủ 10 vật nuôi.");
