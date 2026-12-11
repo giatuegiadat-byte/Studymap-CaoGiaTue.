@@ -144,28 +144,39 @@ root. `npm run check:deploy` verifies the required files and local scripts
 before deployment. After deployment, `/farm-catalog.js` should return
 JavaScript (HTTP 200), not a Vercel 404 page.
 
-Set `GROQ_API_KEY` in Vercel Project Settings → Environment Variables to use
-Groq's `openai/gpt-oss-safeguard-20b` for text moderation first. If Groq is
-unavailable or rate-limited, moderation falls back to Gemini. Create a Groq API
-key at <https://console.groq.com/keys> and check the account's current limits at
-<https://console.groq.com/settings/limits>; limits depend on the organization
-and model and are not unlimited.
+Configure these Vercel Production environment variables for the moderation
+fallback chain:
 
-If Groq is unavailable, Gemini moderation tries `GEMINI_MODERATION_API_KEY`
-first, then `GEMINI_API_KEY` followed by `GEMINI_API_KEY_2` through
-`GEMINI_API_KEY_5`. Speech scoring uses the `GEMINI_API_KEY` pool. Only
-`GEMINI_API_KEY` is required for Gemini; the other keys are optional fallbacks.
-Add only keys you have configured in Google AI Studio. Requests rotate their
-starting key on each warm serverless instance and try the next key if one is
-rate-limited, temporarily unavailable, or times out.
+1. `GROQ_API_KEY` runs `openai/gpt-oss-safeguard-20b` first, then
+   `openai/gpt-oss-20b` if the primary model is unavailable or rate-limited.
+   Both models use the same Groq account/key, so the second model is a model
+   fallback, not extra account quota. Create a key at
+   <https://console.groq.com/keys> and check current model limits at
+   <https://console.groq.com/settings/limits>.
+2. `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` enable the third tier,
+   Cloudflare Workers AI model `@cf/qwen/qwen3.8-27b`. Create an API token with
+   permission to run Workers AI models. Keep the token server-side in Vercel;
+   never add it to browser JavaScript or commit it to the repository. See the
+   [Workers AI model documentation](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/).
+3. If both Groq models and Cloudflare are unavailable, Gemini remains the final
+   fallback. It tries `GEMINI_MODERATION_API_KEY` first, then `GEMINI_API_KEY`
+   followed by `GEMINI_API_KEY_2` through `GEMINI_API_KEY_5`. Speech scoring
+   uses the `GEMINI_API_KEY` pool. Only `GEMINI_API_KEY` is required for Gemini;
+   the other keys are optional fallbacks. Add only keys configured in Google
+   AI Studio. Requests rotate their starting key on each warm serverless
+   instance and try the next key if one is rate-limited, temporarily
+   unavailable, or times out.
+
+The Cloudflare tier is optional until both Cloudflare variables are configured.
+The moderation chain fails closed with a retry message if every configured
+provider is unavailable; new profiles use a generic public name until their
+name can be checked.
 After a moderation key receives HTTP 429, that key is skipped for up to one minute
 on the same warm serverless instance to avoid repeating requests that cannot
 succeed. This cooldown is best-effort and is not shared across instances.
 After changing Vercel environment variables, create a new deployment so the
 serverless functions receive the updated values; pushing a commit to the
-connected production branch also triggers a deployment.
-Submissions fail closed with a retry message if Gemini remains unavailable; new
-profiles use a generic public name until their name can be checked. Multiple
+connected production branch also triggers a deployment. Multiple
 keys from the same Google Cloud project may share quota and will not necessarily
 increase throughput. Run `npm run test:gemini` to test the Gemini key fallback
 logic without making real API calls.

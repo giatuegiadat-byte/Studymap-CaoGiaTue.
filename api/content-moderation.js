@@ -14,6 +14,9 @@ const MODERATION_TOTAL_TIMEOUT_MS = 8000;
 const MODERATION_QUOTA_COOLDOWN_MS = 60_000;
 const GROQ_MODERATION_TIMEOUT_MS = 2500;
 const GROQ_MODERATION_MODEL = "openai/gpt-oss-safeguard-20b";
+const GROQ_MODERATION_FALLBACK_MODEL = "openai/gpt-oss-20b";
+const CLOUDFLARE_MODERATION_MODEL = "@cf/qwen/qwen3.8-27b";
+const CLOUDFLARE_MODERATION_TIMEOUT_MS = 2500;
 const moderationQuotaCooldowns = new Map();
 const MODERATION_UNAVAILABLE_MESSAGE = "Chưa thể kiểm tra nội dung lúc này. Nội dung chưa được đăng; bạn thử lại sau nhé.";
 const SAFE_FEEDBACK_REACTIONS = new Set(["=))", ":)", ":-)", ":D", ":-D", "😊", "🙂", "😄", "😂", "👍"]);
@@ -89,9 +92,9 @@ function getModerationDecision(result) {
   };
 }
 
-async function moderateWithGroq(text, contentType) {
+async function moderateWithGroq(text, contentType, model = GROQ_MODERATION_MODEL) {
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey || isInQuotaCooldown(apiKey, GROQ_MODERATION_MODEL)) return null;
+  if (!apiKey || isInQuotaCooldown(apiKey, model)) return null;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), GROQ_MODERATION_TIMEOUT_MS);
@@ -104,7 +107,7 @@ async function moderateWithGroq(text, contentType) {
         Authorization: `Bearer ${apiKey}`
       },
       body: JSON.stringify({
-        model: GROQ_MODERATION_MODEL,
+        model,
         messages: [
           {
             role: "system",
@@ -120,10 +123,10 @@ async function moderateWithGroq(text, contentType) {
     const payload = await response.json();
     if (!response.ok) {
       if (response.status === 429) {
-        startQuotaCooldown(apiKey, GROQ_MODERATION_MODEL);
-        console.warn("Groq moderation quota was exceeded; falling back to Gemini.");
+        startQuotaCooldown(apiKey, model);
+        console.warn("Groq moderation model quota was exceeded; trying fallback:", model);
       } else {
-        console.warn("Groq moderation request failed; falling back to Gemini:", response.status);
+        console.warn("Groq moderation request failed; trying fallback:", model, response.status);
       }
       return null;
     }
@@ -132,12 +135,70 @@ async function moderateWithGroq(text, contentType) {
     const result = JSON.parse(resultText);
     const decision = getModerationDecision(result);
     if (!decision) {
-      console.warn("Groq moderation returned an invalid result; falling back to Gemini.");
+      console.warn("Groq moderation returned an invalid result; trying fallback:", model);
       return null;
     }
     return decision;
   } catch (error) {
-    console.warn("Groq moderation request failed; falling back to Gemini:", error.name);
+    console.warn("Groq moderation request failed; trying fallback:", model, error.name);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function moderateWithCloudflare(text, contentType) {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+  if (!accountId && !apiToken) return null;
+  if (!accountId || !apiToken) {
+    console.error("Cloudflare Workers AI moderation is misconfigured; both account ID and API token are required.");
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), CLOUDFLARE_MODERATION_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${CLOUDFLARE_MODERATION_MODEL}`,
+      {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiToken}`
+        },
+        body: JSON.stringify({
+          messages: [
+            {
+              role: "system",
+              content: "Bạn là bộ kiểm duyệt nội dung. Tuân theo chính sách trong yêu cầu và chỉ trả một đối tượng JSON hợp lệ với allowed (boolean), category (một trong clean, profanity, sexual, harassment, hate, threat, privacy, spam, other, uncertain), confidence (số nguyên 0-100)."
+            },
+            { role: "user", content: makePrompt(text, contentType) }
+          ],
+          temperature: 0,
+          max_tokens: 128,
+          response_format: { type: "json_object" }
+        })
+      }
+    );
+    const payload = await response.json();
+    if (!response.ok || payload?.success === false) {
+      console.warn("Cloudflare Workers AI moderation failed; trying Gemini:", response.status);
+      return null;
+    }
+
+    const resultText = payload?.result?.response
+      || payload?.result?.choices?.[0]?.message?.content;
+    const result = JSON.parse(resultText);
+    const decision = getModerationDecision(result);
+    if (!decision) {
+      console.warn("Cloudflare Workers AI returned an invalid moderation result; trying Gemini.");
+      return null;
+    }
+    return decision;
+  } catch (error) {
+    console.warn("Cloudflare Workers AI moderation request failed; trying Gemini:", error.name);
     return null;
   } finally {
     clearTimeout(timeout);
@@ -155,6 +216,14 @@ async function moderateUserText(text, contentType) {
   }
   const groqDecision = await moderateWithGroq(normalizedText, contentType);
   if (groqDecision) return groqDecision;
+  const groqFallbackDecision = await moderateWithGroq(
+    normalizedText,
+    contentType,
+    GROQ_MODERATION_FALLBACK_MODEL
+  );
+  if (groqFallbackDecision) return groqFallbackDecision;
+  const cloudflareDecision = await moderateWithCloudflare(normalizedText, contentType);
+  if (cloudflareDecision) return cloudflareDecision;
 
   const apiKeys = [
     process.env.GEMINI_MODERATION_API_KEY,
@@ -165,7 +234,7 @@ async function moderateUserText(text, contentType) {
     process.env.GEMINI_API_KEY_5
   ].filter(Boolean);
   if (!apiKeys.length) {
-    if (process.env.GROQ_API_KEY) {
+    if (process.env.GROQ_API_KEY || process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CLOUDFLARE_API_TOKEN) {
       throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
     }
     console.error("No Gemini API keys are configured; AI content moderation is unavailable.");

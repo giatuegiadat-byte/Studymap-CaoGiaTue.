@@ -3,12 +3,26 @@ const { test } = require("node:test");
 const { moderateUserText, ModerationUnavailableError } = require("../api/content-moderation");
 let mockKeySequence = 0;
 
+function disableCloudflareCredentials(t) {
+  const originalAccountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const originalApiToken = process.env.CLOUDFLARE_API_TOKEN;
+  delete process.env.CLOUDFLARE_ACCOUNT_ID;
+  delete process.env.CLOUDFLARE_API_TOKEN;
+  t.after(() => {
+    if (originalAccountId === undefined) delete process.env.CLOUDFLARE_ACCOUNT_ID;
+    else process.env.CLOUDFLARE_ACCOUNT_ID = originalAccountId;
+    if (originalApiToken === undefined) delete process.env.CLOUDFLARE_API_TOKEN;
+    else process.env.CLOUDFLARE_API_TOKEN = originalApiToken;
+  });
+}
+
 function installGeminiMock(t, responses) {
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
   const originalGroqKey = process.env.GROQ_API_KEY;
   const originalFallbackKeys = [2, 3, 4, 5].map((index) => process.env[`GEMINI_API_KEY_${index}`]);
   const originalFetch = global.fetch;
+  disableCloudflareCredentials(t);
   process.env.GEMINI_API_KEY = `test-key-not-a-real-credential-${++mockKeySequence}`;
   delete process.env.GEMINI_MODERATION_API_KEY;
   delete process.env.GROQ_API_KEY;
@@ -53,6 +67,17 @@ function groqResponse(status, result) {
     status,
     json: async () => ({
       choices: [{ message: { content: JSON.stringify(result) } }]
+    })
+  };
+}
+
+function cloudflareResponse(status, result) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => ({
+      success: status >= 200 && status < 300,
+      result: { response: JSON.stringify(result) }
     })
   };
 }
@@ -102,6 +127,7 @@ test("does not call Gemini when the server key is missing", async (t) => {
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
   const originalGroqKey = process.env.GROQ_API_KEY;
   const originalFetch = global.fetch;
+  disableCloudflareCredentials(t);
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_MODERATION_API_KEY;
   delete process.env.GROQ_API_KEY;
@@ -124,6 +150,7 @@ test("allows an exact harmless feedback reaction without Gemini", async (t) => {
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
   const originalGroqKey = process.env.GROQ_API_KEY;
   const originalFetch = global.fetch;
+  disableCloudflareCredentials(t);
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_MODERATION_API_KEY;
   delete process.env.GROQ_API_KEY;
@@ -157,6 +184,59 @@ test("uses Groq moderation as primary provider without calling Gemini", async (t
   assert.equal(JSON.parse(requests[0].options.body).model, "openai/gpt-oss-safeguard-20b");
 });
 
+test("uses the secondary Groq model when the primary model is unavailable", async (t) => {
+  installGeminiMock(t, []);
+  const requests = [];
+  process.env.GROQ_API_KEY = "test-groq-secondary-key";
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    const model = JSON.parse(options.body).model;
+    return model === "openai/gpt-oss-safeguard-20b"
+      ? groqResponse(429)
+      : groqResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  };
+
+  assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
+  assert.equal(requests.length, 2);
+  assert.equal(JSON.parse(requests[0].options.body).model, "openai/gpt-oss-safeguard-20b");
+  assert.equal(JSON.parse(requests[1].options.body).model, "openai/gpt-oss-20b");
+});
+
+test("uses Cloudflare Qwen after both Groq models are unavailable", async (t) => {
+  installGeminiMock(t, []);
+  const requests = [];
+  process.env.GROQ_API_KEY = "test-groq-cloudflare-key";
+  process.env.CLOUDFLARE_ACCOUNT_ID = "test-account-id";
+  process.env.CLOUDFLARE_API_TOKEN = "test-cloudflare-token";
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (url.startsWith("https://api.groq.com/")) return groqResponse(429);
+    return cloudflareResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  };
+
+  assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
+  assert.equal(requests.length, 3);
+  assert.equal(JSON.parse(requests[1].options.body).model, "openai/gpt-oss-20b");
+  assert.match(requests[2].url, /@cf\/qwen\/qwen3\.8-27b/);
+  assert.equal(requests[2].options.headers.Authorization, "Bearer test-cloudflare-token");
+});
+
+test("does not override a Cloudflare moderation rejection with Gemini", async (t) => {
+  installGeminiMock(t, []);
+  const requests = [];
+  process.env.GROQ_API_KEY = "test-groq-rejection-key";
+  process.env.CLOUDFLARE_ACCOUNT_ID = "test-account-id";
+  process.env.CLOUDFLARE_API_TOKEN = "test-cloudflare-token";
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (url.startsWith("https://api.groq.com/")) return groqResponse(429);
+    return cloudflareResponse(200, { allowed: false, category: "profanity", confidence: 99 });
+  };
+
+  assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: false });
+  assert.equal(requests.length, 3);
+});
+
 test("falls back to Gemini when Groq is rate-limited", async (t) => {
   installGeminiMock(t, []);
   const requests = [];
@@ -171,15 +251,17 @@ test("falls back to Gemini when Groq is rate-limited", async (t) => {
   };
 
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
   assert.match(requests[0].url, /api\.groq\.com/);
-  assert.match(requests[1].url, /generativelanguage\.googleapis\.com/);
+  assert.equal(JSON.parse(requests[1].options.body).model, "openai/gpt-oss-20b");
+  assert.match(requests[2].url, /generativelanguage\.googleapis\.com/);
 });
 
 test("prefers the dedicated moderation key over the speech-scoring key", async (t) => {
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
   const originalFetch = global.fetch;
+  disableCloudflareCredentials(t);
   process.env.GEMINI_API_KEY = "speech-key";
   process.env.GEMINI_MODERATION_API_KEY = "moderation-key";
   let requestOptions;
@@ -206,6 +288,7 @@ test("rotates through moderation keys across requests", async (t) => {
     process.env.GEMINI_API_KEY_2
   ];
   const originalFetch = global.fetch;
+  disableCloudflareCredentials(t);
   process.env.GEMINI_MODERATION_API_KEY = "round-robin-moderation-a";
   process.env.GEMINI_API_KEY = "round-robin-moderation-b";
   process.env.GEMINI_API_KEY_2 = "round-robin-moderation-c";
@@ -237,6 +320,7 @@ test("switches keys immediately when Gemini rate-limits the moderation key", asy
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
   const originalFetch = global.fetch;
+  disableCloudflareCredentials(t);
   process.env.GEMINI_API_KEY = "working-speech-key";
   process.env.GEMINI_MODERATION_API_KEY = "rejected-moderation-key";
   const requestKeys = [];
@@ -306,6 +390,7 @@ test("switches keys immediately after a network timeout", async (t) => {
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
   const originalFetch = global.fetch;
+  disableCloudflareCredentials(t);
   process.env.GEMINI_API_KEY = "working-speech-key";
   process.env.GEMINI_MODERATION_API_KEY = "slow-moderation-key";
   const requestKeys = [];
