@@ -151,7 +151,7 @@ test("pronunciation scoring stops model retries when the only key is rate-limite
 
   assert.equal(response.statusCode, 503);
   assert.match(response.body.error, /đã thử Gemini/);
-  assert.equal(requestCount, 6);
+  assert.equal(requestCount, 4);
 });
 
 test("uses Groq transcription only when Gemini omits transcript, preserving Gemini scores", async (t) => {

@@ -3,12 +3,10 @@ const { rotateApiKeys } = require("./gemini-key-pool");
 const MAX_AUDIO_BYTES = 2.8 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["audio/wav"]);
 const GEMINI_MODELS = [
+  "gemini-4-hydrogen",
   "gemini-3.5-flash-lite",
-  "gemini-3.8-flash",
-  "gemini-3.7-flash",
-  "gemini-3.6-flash",
-  "gemini-3-flash-preview",
-  "gemini-3.5-flash"
+  "gemini-4-neon",
+  "gemini-4-carbon"
 ];
 const GEMINI_TIMEOUT_MS = 10000;
 const GEMINI_TOTAL_TIMEOUT_MS = 50000;

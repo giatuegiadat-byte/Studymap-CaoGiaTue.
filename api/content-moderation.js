@@ -2,12 +2,10 @@ const { createHash } = require("node:crypto");
 const { rotateApiKeys } = require("./gemini-key-pool");
 
 const GEMINI_MODELS = [
-  "gemini-3-flash-preview",
+  "gemini-4-hydrogen",
   "gemini-3.5-flash-lite",
-  "gemini-3.8-flash",
-  "gemini-3.7-flash",
-  "gemini-3.6-flash",
-  "gemini-3.5-flash"
+  "gemini-4-neon",
+  "gemini-4-carbon"
 ];
 const MODERATION_TIMEOUT_MS = 3000;
 const MODERATION_TOTAL_TIMEOUT_MS = 8000;

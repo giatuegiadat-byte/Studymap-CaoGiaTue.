@@ -142,12 +142,12 @@ test("uses a fallback model and fails closed on malformed responses", async (t) 
   const requests = installGeminiMock(t, [
     geminiResponse(404),
     geminiResponse(200, { allowed: true, category: "clean", confidence: 90 }),
-    ...Array(5).fill(geminiResponse(200, { allowed: "yes", category: "clean", confidence: 100 }))
+    ...Array(4).fill(geminiResponse(200, { allowed: "yes", category: "clean", confidence: 100 }))
   ]);
 
   assert.deepEqual(await moderateUserText("Ý kiến học tập", "feedback"), { allowed: true });
   await assert.rejects(moderateUserText("Ý kiến học tập", "feedback"), ModerationUnavailableError);
-  assert.equal(requests.length, 8);
+  assert.equal(requests.length, 6);
 });
 
 test("does not call Gemini when the server key is missing", async (t) => {
@@ -453,7 +453,7 @@ test("switches keys immediately when Gemini rate-limits the moderation key", asy
 
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
   assert.deepEqual(requestKeys, [
-    ...Array(6).fill("rejected-moderation-key"),
+    ...Array(4).fill("rejected-moderation-key"),
     "working-speech-key"
   ]);
 });
@@ -466,7 +466,7 @@ test("tries another model when the moderation model is rate-limited", async (t) 
 
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
   assert.equal(requests.length, 2);
-  assert.match(requests[0].url, /gemini-3-flash-preview/);
+  assert.match(requests[0].url, /gemini-4-hydrogen/);
   assert.match(requests[1].url, /gemini-3\.5-flash-lite/);
 });
 
@@ -474,24 +474,24 @@ test("skips a model during its per-instance quota cooldown", async (t) => {
   const requests = installGeminiMock(t, []);
   global.fetch = async (url, options) => {
     requests.push({ url, options });
-    if (url.includes("gemini-3-flash-preview")) return geminiResponse(429);
+    if (url.includes("gemini-4-hydrogen")) return geminiResponse(429);
     return geminiResponse(200, { allowed: true, category: "clean", confidence: 99 });
   };
 
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
   assert.equal(requests.length, 3);
-  assert.match(requests[0].url, /gemini-3-flash-preview/);
+  assert.match(requests[0].url, /gemini-4-hydrogen/);
   assert.match(requests[1].url, /gemini-3\.5-flash-lite/);
   assert.match(requests[2].url, /gemini-3\.5-flash-lite/);
 });
 
 test("fails closed without retrying models that are already rate-limited", async (t) => {
-  const requests = installGeminiMock(t, Array(6).fill(geminiResponse(429)));
+  const requests = installGeminiMock(t, Array(4).fill(geminiResponse(429)));
 
   await assert.rejects(moderateUserText("Góp ý kiểm thử", "feedback"), ModerationUnavailableError);
   await assert.rejects(moderateUserText("Góp ý kiểm thử", "feedback"), ModerationUnavailableError);
-  assert.equal(requests.length, 6);
+  assert.equal(requests.length, 4);
 });
 
 test("switches keys immediately after a network timeout", async (t) => {
