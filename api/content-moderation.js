@@ -130,9 +130,10 @@ async function moderateUserText(text, contentType) {
         const upstreamMessage = payload?.error?.message;
         const isHighDemand = typeof upstreamMessage === "string"
           && /high demand|overload|temporarily unavailable/i.test(upstreamMessage);
-        if ([429, 503].includes(status) && keyIndex < apiKeys.length - 1) {
+        if (([429, 500, 502, 503, 504].includes(status) || isHighDemand)
+          && keyIndex < apiKeys.length - 1) {
           lastFailure = { status };
-          console.warn("Gemini is rate-limited or overloaded; switching moderation API key:", status);
+          console.warn("Gemini moderation is temporarily unavailable; switching API key:", status);
           break;
         }
         if (![404, 429, 500, 502, 503, 504].includes(status) && !isHighDemand) {

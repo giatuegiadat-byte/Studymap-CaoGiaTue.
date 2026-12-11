@@ -3632,7 +3632,7 @@ function batDauGhiAmLuyenNoi() {
       phanHoiNoi.replaceChildren(taoThongBao(
         "ket-qua-phat-am dang-cham-ai",
         "Gemini đang phân tích bản ghi...",
-        "Hệ thống sẽ tự chuyển model nếu model chính quá tải. Bạn cứ chờ kết quả ở đây nhé."
+        "Hệ thống sẽ tự thử model và key dự phòng nếu dịch vụ bận. Bạn cứ chờ kết quả ở đây nhé."
       ));
       try {
         await chamDiemPhatAmGemini(blob, cauHoi.speaking, chiSoCau, maPhien);

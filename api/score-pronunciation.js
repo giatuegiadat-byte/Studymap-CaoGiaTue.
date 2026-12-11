@@ -192,9 +192,10 @@ module.exports = async function handler(req, res) {
         console.warn("Gemini rejected a pronunciation API key; trying the next key:", status);
         break;
       }
-      if ([429, 503].includes(status) && keyIndex < apiKeys.length - 1) {
+      if (([429, 500, 502, 503, 504].includes(status) || isHighDemand)
+        && keyIndex < apiKeys.length - 1) {
         lastFailure = { status };
-        console.warn("Gemini pronunciation is rate-limited or overloaded; switching API key:", status);
+        console.warn("Gemini pronunciation is temporarily unavailable; switching API key:", status);
         break;
       }
       if (!isTransient) {
