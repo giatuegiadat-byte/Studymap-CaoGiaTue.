@@ -2,11 +2,11 @@ const { createHash } = require("node:crypto");
 const { rotateApiKeys } = require("./gemini-key-pool");
 
 const GEMINI_MODELS = [
+  "gemini-3-flash-preview",
   "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
   "gemini-3.7-flash",
   "gemini-3.6-flash",
-  "gemini-3-flash-preview",
   "gemini-3.5-flash"
 ];
 const MODERATION_TIMEOUT_MS = 3000;
@@ -60,8 +60,12 @@ function makePrompt(text, contentType) {
   ].join("\n");
 }
 
-function isInQuotaCooldown(apiKey, now = Date.now()) {
-  const keyId = createHash("sha256").update(apiKey).digest("hex");
+function getQuotaCooldownId(apiKey, model) {
+  return createHash("sha256").update(`${apiKey}\0${model}`).digest("hex");
+}
+
+function isInQuotaCooldown(apiKey, model, now = Date.now()) {
+  const keyId = getQuotaCooldownId(apiKey, model);
   const cooldownUntil = moderationQuotaCooldowns.get(keyId);
   if (!cooldownUntil) return false;
   if (cooldownUntil <= now) {
@@ -71,8 +75,8 @@ function isInQuotaCooldown(apiKey, now = Date.now()) {
   return true;
 }
 
-function startQuotaCooldown(apiKey, now = Date.now()) {
-  const keyId = createHash("sha256").update(apiKey).digest("hex");
+function startQuotaCooldown(apiKey, model, now = Date.now()) {
+  const keyId = getQuotaCooldownId(apiKey, model);
   moderationQuotaCooldowns.set(keyId, now + MODERATION_QUOTA_COOLDOWN_MS);
 }
 
@@ -98,12 +102,9 @@ async function moderateUserText(text, contentType) {
     console.error("No Gemini API keys are configured; AI content moderation is unavailable.");
     throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
   }
-  const availableApiKeys = rotateApiKeys(
-    apiKeys.filter((apiKey) => !isInQuotaCooldown(apiKey)),
-    "moderation"
-  );
+  const availableApiKeys = rotateApiKeys(apiKeys, "moderation");
   if (!availableApiKeys.length) {
-    console.warn("All Gemini moderation keys are in a per-instance quota cooldown.");
+    console.warn("No Gemini moderation keys are configured.");
     throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
   }
 
@@ -117,10 +118,13 @@ async function moderateUserText(text, contentType) {
     }
   });
   let lastFailure = null;
+  let attemptedModels = 0;
   const deadline = Date.now() + MODERATION_TOTAL_TIMEOUT_MS;
 
   for (const [keyIndex, apiKey] of availableApiKeys.entries()) {
     for (const model of GEMINI_MODELS) {
+      if (isInQuotaCooldown(apiKey, model)) continue;
+      attemptedModels += 1;
       const remainingTime = deadline - Date.now();
       if (remainingTime <= 0) break;
       const controller = new AbortController();
@@ -172,13 +176,9 @@ async function moderateUserText(text, contentType) {
           && /high demand|overload|temporarily unavailable/i.test(upstreamMessage);
         if (status === 429) {
           lastFailure = { status };
-          startQuotaCooldown(apiKey);
-          if (keyIndex < availableApiKeys.length - 1) {
-            console.warn("Gemini moderation quota was exceeded; switching API key:", status);
-            break;
-          }
-          console.error("Gemini moderation quota was exceeded for all configured keys:", status);
-          throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
+          startQuotaCooldown(apiKey, model);
+          console.warn("Gemini moderation model quota was exceeded; trying another model:", model);
+          continue;
         }
         if (([500, 502, 503, 504].includes(status) || isHighDemand)
           && keyIndex < availableApiKeys.length - 1) {
@@ -218,6 +218,9 @@ async function moderateUserText(text, contentType) {
     }
   }
 
+  if (!attemptedModels) {
+    console.warn("All Gemini moderation key/model combinations are in a per-instance quota cooldown.");
+  }
   console.error("All Gemini content moderation keys and models failed.", lastFailure?.name || lastFailure?.status || "unknown");
   throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
 }

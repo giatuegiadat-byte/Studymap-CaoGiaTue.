@@ -186,7 +186,7 @@ test("switches keys immediately when Gemini rate-limits the moderation key", asy
   const requestKeys = [];
   global.fetch = async (_url, options) => {
     requestKeys.push(options.headers["x-goog-api-key"]);
-    if (requestKeys.length === 1) {
+    if (options.headers["x-goog-api-key"] === "rejected-moderation-key") {
       return {
         ok: false,
         status: 429,
@@ -204,25 +204,46 @@ test("switches keys immediately when Gemini rate-limits the moderation key", asy
   });
 
   assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
-  assert.deepEqual(requestKeys, ["rejected-moderation-key", "working-speech-key"]);
+  assert.deepEqual(requestKeys, [
+    ...Array(6).fill("rejected-moderation-key"),
+    "working-speech-key"
+  ]);
 });
 
-test("stops model retries immediately when the only moderation key is rate-limited", async (t) => {
+test("tries another model when the moderation model is rate-limited", async (t) => {
   const requests = installGeminiMock(t, [
     geminiResponse(429),
-    ...Array(4).fill(geminiResponse(200, { allowed: true, category: "clean", confidence: 99 }))
+    geminiResponse(200, { allowed: true, category: "clean", confidence: 99 })
   ]);
 
-  await assert.rejects(moderateUserText("Góp ý kiểm thử", "feedback"), ModerationUnavailableError);
-  assert.equal(requests.length, 1);
+  assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
+  assert.equal(requests.length, 2);
+  assert.match(requests[0].url, /gemini-3-flash-preview/);
+  assert.match(requests[1].url, /gemini-3\.5-flash-lite/);
 });
 
-test("skips a moderation key during its per-instance quota cooldown", async (t) => {
-  const requests = installGeminiMock(t, [geminiResponse(429)]);
+test("skips a model during its per-instance quota cooldown", async (t) => {
+  const requests = installGeminiMock(t, []);
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (url.includes("gemini-3-flash-preview")) return geminiResponse(429);
+    return geminiResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  };
+
+  assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
+  assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
+  assert.equal(requests.length, 3);
+  assert.match(requests[0].url, /gemini-3-flash-preview/);
+  assert.match(requests[1].url, /gemini-3\.5-flash-lite/);
+  assert.match(requests[2].url, /gemini-3\.5-flash-lite/);
+});
+
+test("fails closed without retrying models that are already rate-limited", async (t) => {
+  const requests = installGeminiMock(t, Array(6).fill(geminiResponse(429)));
 
   await assert.rejects(moderateUserText("Góp ý kiểm thử", "feedback"), ModerationUnavailableError);
   await assert.rejects(moderateUserText("Góp ý kiểm thử", "feedback"), ModerationUnavailableError);
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 6);
 });
 
 test("switches keys immediately after a network timeout", async (t) => {
