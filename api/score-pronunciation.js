@@ -12,6 +12,10 @@ const GEMINI_MODELS = [
 ];
 const GEMINI_TIMEOUT_MS = 10000;
 const GEMINI_TOTAL_TIMEOUT_MS = 50000;
+const SPEECH_TRANSCRIPTION_TIMEOUT_MS = 2500;
+const GROQ_TRANSCRIPTION_MODEL = "whisper-large-v3-turbo";
+const CLOUDFLARE_TRANSCRIPTION_MODEL = "@cf/openai/whisper-large-v3-turbo";
+let transcriptionProviderStartIndex = 0;
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -69,6 +73,99 @@ function isSameOrigin(req) {
   } catch {
     return false;
   }
+}
+
+async function transcribeWithGroq(audioBuffer, referenceText, apiKey) {
+  const formData = new FormData();
+  formData.append("file", new Blob([audioBuffer], { type: "audio/wav" }), "speech.wav");
+  formData.append("model", GROQ_TRANSCRIPTION_MODEL);
+  formData.append("language", "en");
+  formData.append("response_format", "json");
+  formData.append("prompt", referenceText);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SPEECH_TRANSCRIPTION_TIMEOUT_MS);
+  try {
+    const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+      method: "POST",
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: formData
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      console.warn("Groq speech transcription fallback failed:", response.status);
+      return "";
+    }
+    return typeof payload.text === "string" ? payload.text.trim() : "";
+  } catch (error) {
+    console.warn("Groq speech transcription fallback failed:", error.name);
+    return "";
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function transcribeWithCloudflare(audio, referenceText) {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+  if (!accountId || !apiToken) return "";
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SPEECH_TRANSCRIPTION_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${CLOUDFLARE_TRANSCRIPTION_MODEL}`,
+      {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiToken}`
+        },
+        body: JSON.stringify({
+          audio,
+          task: "transcribe",
+          language: "en",
+          initial_prompt: referenceText
+        })
+      }
+    );
+    const payload = await response.json();
+    if (!response.ok || payload?.success === false) {
+      console.warn("Cloudflare speech transcription fallback failed:", response.status);
+      return "";
+    }
+    const transcript = payload?.result?.text || payload?.result?.transcription_info?.text;
+    return typeof transcript === "string" ? transcript.trim() : "";
+  } catch (error) {
+    console.warn("Cloudflare speech transcription fallback failed:", error.name);
+    return "";
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function transcribeWithFallback(audioBuffer, audio, referenceText) {
+  const groqKeys = [
+    process.env.GROQ_API_KEY_1,
+    process.env.GROQ_API_KEY_2,
+    process.env.GROQ_API_KEY
+  ].filter(Boolean);
+  const providers = groqKeys.map((apiKey) => () =>
+    transcribeWithGroq(audioBuffer, referenceText, apiKey));
+  if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
+    providers.push(() => transcribeWithCloudflare(audio, referenceText));
+  }
+  if (!providers.length) return "";
+
+  const startIndex = transcriptionProviderStartIndex % providers.length;
+  transcriptionProviderStartIndex = (transcriptionProviderStartIndex + 1) % providers.length;
+  for (let offset = 0; offset < providers.length; offset += 1) {
+    const transcript = await providers[(startIndex + offset) % providers.length]();
+    if (transcript) return transcript;
+  }
+  return "";
 }
 
 module.exports = async function handler(req, res) {
@@ -265,6 +362,10 @@ module.exports = async function handler(req, res) {
       && isValidText(item.heardAs, 100)
       && isValidText(item.tip, 500))) {
     return sendJson(res, 502, { error: "Gemini trả về dữ liệu chấm không hợp lệ. Hãy thử lại." });
+  }
+
+  if (!result.transcript.trim()) {
+    result.transcript = await transcribeWithFallback(audioBuffer, audio, referenceText.trim());
   }
 
   return sendJson(res, 200, {

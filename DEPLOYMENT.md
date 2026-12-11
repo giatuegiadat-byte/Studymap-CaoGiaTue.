@@ -161,9 +161,12 @@ fallback chain:
    never add it to browser JavaScript or commit it to the repository. See the
    [Workers AI model documentation](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/).
 4. If both Groq models and Cloudflare are unavailable, Gemini remains the final
-   fallback. It tries `GEMINI_MODERATION_API_KEY` first, then `GEMINI_API_KEY`
-   followed by `GEMINI_API_KEY_2` through `GEMINI_API_KEY_5`. Speech scoring
-   uses the `GEMINI_API_KEY` pool. Only `GEMINI_API_KEY` is required for Gemini;
+   moderation fallback. It tries `GEMINI_MODERATION_API_KEY` first, then
+   `GEMINI_API_KEY` followed by `GEMINI_API_KEY_2` through `GEMINI_API_KEY_5`.
+   Gemini still scores pronunciation from the actual audio. If Gemini omits its transcript, the
+   server uses the configured Groq Whisper or Cloudflare Whisper provider to
+   recover the transcript; this transcription fallback does not calculate or
+   change the pronunciation scores. Only `GEMINI_API_KEY` is required for Gemini;
    the other keys are optional fallbacks. Add only keys configured in Google
    AI Studio. Requests rotate their starting key on each warm serverless
    instance and try the next key if one is rate-limited, temporarily
@@ -174,6 +177,10 @@ instance rotates the starting provider across those tiers between moderation
 requests, then tries the remaining configured tiers if the selected one fails.
 The profile-name and public-feedback moderation prompt supports Vietnamese and
 English (including mixed-language content) at every provider tier.
+For speech transcription fallback, Groq and Cloudflare are also rotated as the
+starting provider when both are configured. They are called only if Gemini
+returns an empty transcript, so normal pronunciation scoring does not incur an
+extra transcription request or delay.
 
 The Cloudflare tier is optional until both Cloudflare variables are configured.
 The moderation chain fails closed with a retry message if every configured
