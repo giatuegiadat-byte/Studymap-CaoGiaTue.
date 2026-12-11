@@ -56,10 +56,14 @@ function makePrompt(text, contentType) {
 async function moderateUserText(text, contentType) {
   const apiKeys = [...new Set([
     process.env.GEMINI_MODERATION_API_KEY,
-    process.env.GEMINI_API_KEY
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY_3,
+    process.env.GEMINI_API_KEY_4,
+    process.env.GEMINI_API_KEY_5
   ].filter(Boolean))];
   if (!apiKeys.length) {
-    console.error("GEMINI_MODERATION_API_KEY and GEMINI_API_KEY are missing; AI content moderation is unavailable.");
+    console.error("No Gemini API keys are configured; AI content moderation is unavailable.");
     throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
   }
   if (typeof text !== "string" || !text.trim() || text.length > 600
@@ -76,9 +80,9 @@ async function moderateUserText(text, contentType) {
     }
   });
   let lastFailure = null;
+  const deadline = Date.now() + MODERATION_TOTAL_TIMEOUT_MS;
 
   for (const [keyIndex, apiKey] of apiKeys.entries()) {
-    const deadline = Date.now() + MODERATION_TOTAL_TIMEOUT_MS;
     for (const model of GEMINI_MODELS) {
       const remainingTime = deadline - Date.now();
       if (remainingTime <= 0) break;
@@ -103,6 +107,10 @@ async function moderateUserText(text, contentType) {
       } catch (error) {
         lastFailure = error;
         console.warn("Gemini content moderation request failed; trying fallback:", model, error.name);
+        if (keyIndex < apiKeys.length - 1) {
+          console.warn("Switching moderation API key after a network timeout.");
+          break;
+        }
         continue;
       } finally {
         clearTimeout(timeout);
@@ -122,6 +130,11 @@ async function moderateUserText(text, contentType) {
         const upstreamMessage = payload?.error?.message;
         const isHighDemand = typeof upstreamMessage === "string"
           && /high demand|overload|temporarily unavailable/i.test(upstreamMessage);
+        if ([429, 503].includes(status) && keyIndex < apiKeys.length - 1) {
+          lastFailure = { status };
+          console.warn("Gemini is rate-limited or overloaded; switching moderation API key:", status);
+          break;
+        }
         if (![404, 429, 500, 502, 503, 504].includes(status) && !isHighDemand) {
           console.error("Gemini content moderation returned a non-retryable status:", status);
           throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);

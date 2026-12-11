@@ -141,7 +141,12 @@ JavaScript (HTTP 200), not a Vercel 404 page.
 
 Set `GEMINI_MODERATION_API_KEY` in Vercel Project Settings → Environment
 Variables for server-side AI moderation of profile display names and public
-feedback. If it is not set, moderation falls back to `GEMINI_API_KEY`. These
-submissions fail closed with a retry message if Gemini is unavailable; new
-profiles use a generic public name until their name can be checked. The
-speech-scoring endpoint continues to use `GEMINI_API_KEY`.
+feedback. If it is not set, moderation tries `GEMINI_API_KEY` followed by
+`GEMINI_API_KEY_2` through `GEMINI_API_KEY_5`. The speech-scoring endpoint uses
+the same ordered key pool. Add only the keys you have configured in Google AI
+Studio; when a key is rate-limited or times out, the API tries the next key.
+Submissions fail closed with a retry message if Gemini remains unavailable; new
+profiles use a generic public name until their name can be checked. Multiple
+keys from the same Google Cloud project may share quota and will not necessarily
+increase throughput. Run `npm run test:gemini` to test the Gemini key fallback
+logic without making real API calls.

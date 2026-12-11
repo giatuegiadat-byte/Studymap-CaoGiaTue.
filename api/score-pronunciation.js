@@ -8,6 +8,7 @@ const GEMINI_MODELS = [
   "gemini-3.5-flash"
 ];
 const GEMINI_TIMEOUT_MS = 10000;
+const GEMINI_TOTAL_TIMEOUT_MS = 50000;
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -81,7 +82,14 @@ module.exports = async function handler(req, res) {
   if (!req.headers["content-type"]?.startsWith("application/json")) {
     return sendJson(res, 415, { error: "Yêu cầu phải sử dụng application/json." });
   }
-  if (!process.env.GEMINI_API_KEY) {
+  const apiKeys = [...new Set([
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY_3,
+    process.env.GEMINI_API_KEY_4,
+    process.env.GEMINI_API_KEY_5
+  ].filter(Boolean))];
+  if (!apiKeys.length) {
     return sendJson(res, 503, { error: "Dịch vụ chấm phát âm chưa được cấu hình trên máy chủ." });
   }
 
@@ -136,55 +144,69 @@ module.exports = async function handler(req, res) {
   let payload = null;
   let modelUsed = "";
   let lastFailure = null;
-  for (const model of GEMINI_MODELS) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
-    try {
-      geminiResponse = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: "POST",
-          signal: controller.signal,
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": process.env.GEMINI_API_KEY
-          },
-          body: requestBody
+  const deadline = Date.now() + GEMINI_TOTAL_TIMEOUT_MS;
+  for (const [keyIndex, apiKey] of apiKeys.entries()) {
+    for (const model of GEMINI_MODELS) {
+      const remainingTime = deadline - Date.now();
+      if (remainingTime <= 0) break;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), Math.min(GEMINI_TIMEOUT_MS, remainingTime));
+      try {
+        geminiResponse = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            signal: controller.signal,
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey
+            },
+            body: requestBody
+          }
+        );
+        payload = await geminiResponse.json();
+      } catch (error) {
+        lastFailure = error;
+        console.warn("Gemini pronunciation model request failed; trying fallback:", model, error.name);
+        if (keyIndex < apiKeys.length - 1) {
+          console.warn("Switching pronunciation API key after a network failure.");
+          break;
         }
-      );
-      payload = await geminiResponse.json();
-    } catch (error) {
-      lastFailure = error;
-      console.warn("Gemini pronunciation model request failed; trying fallback:", model, error.name);
-      continue;
-    } finally {
-      clearTimeout(timeout);
-    }
+        continue;
+      } finally {
+        clearTimeout(timeout);
+      }
 
-    if (geminiResponse.ok) {
-      modelUsed = model;
-      break;
-    }
+      if (geminiResponse.ok) {
+        modelUsed = model;
+        break;
+      }
 
-    const status = geminiResponse.status;
-    const upstreamMessage = payload?.error?.message;
-    const isHighDemand = typeof upstreamMessage === "string"
-      && /high demand|overload|temporarily unavailable/i.test(upstreamMessage);
-    const isTransient = [404, 429, 500, 502, 503, 504].includes(status) || isHighDemand;
-    if (status === 401 || status === 403) {
-      console.error("Gemini rejected pronunciation API credentials:", status);
-      return sendJson(res, 502, {
-        error: "Gemini từ chối API key hoặc quyền truy cập model. Hãy kiểm tra lại GEMINI_API_KEY trong cấu hình máy chủ."
-      });
+      const status = geminiResponse.status;
+      const upstreamMessage = payload?.error?.message;
+      const isHighDemand = typeof upstreamMessage === "string"
+        && /high demand|overload|temporarily unavailable/i.test(upstreamMessage);
+      const isTransient = [404, 429, 500, 502, 503, 504].includes(status) || isHighDemand;
+      if (status === 401 || status === 403) {
+        lastFailure = { status };
+        console.warn("Gemini rejected a pronunciation API key; trying the next key:", status);
+        break;
+      }
+      if ([429, 503].includes(status) && keyIndex < apiKeys.length - 1) {
+        lastFailure = { status };
+        console.warn("Gemini pronunciation is rate-limited or overloaded; switching API key:", status);
+        break;
+      }
+      if (!isTransient) {
+        console.error("Gemini pronunciation API returned a non-retryable status:", status);
+        return sendJson(res, 502, {
+          error: "Gemini từ chối bản ghi. Hãy thử ghi âm lại; nếu lỗi tiếp diễn, kiểm tra cấu hình API."
+        });
+      }
+      lastFailure = { status };
+      console.warn("Gemini pronunciation model unavailable; trying fallback:", model, status);
     }
-    if (!isTransient) {
-      console.error("Gemini pronunciation API returned a non-retryable status:", status);
-      return sendJson(res, 502, {
-        error: "Gemini từ chối bản ghi. Hãy thử ghi âm lại; nếu lỗi tiếp diễn, kiểm tra cấu hình API."
-      });
-    }
-    lastFailure = { status };
-    console.warn("Gemini pronunciation model unavailable; trying fallback:", model, status);
+    if (modelUsed) break;
   }
 
   if (!modelUsed) {

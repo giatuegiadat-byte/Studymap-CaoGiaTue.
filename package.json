@@ -11,6 +11,7 @@
   "scripts": {
     "check": "node --check script.js && node --check study-features.js && node --check api/study.js && node --check api/content-moderation.js && node --check api/score-pronunciation.js",
     "check:deploy": "node scripts/check-deploy.js",
-    "test:moderation": "node --test tests/content-moderation.test.js"
+    "test:moderation": "node --test tests/content-moderation.test.js",
+    "test:gemini": "node --test tests/content-moderation.test.js tests/score-pronunciation.test.js"
   }
 }
