@@ -191,8 +191,8 @@ question bank; the client cannot claim a reward by choosing an event ID or
 setting a `correct` flag. The regular and generated quiz banks are shared with
 the server, and curriculum answers are checked by canonical exercise ID.
 Answers are limited to 35 submissions per user per minute and 60 per client IP
-per minute. Each canonical question can be rewarded once per user per day, up
-to the existing 30-answer daily cap; Firestore transactions enforce deduplication
+per minute. There is no daily answer-count cap: each canonical question can be
+rewarded once per user per day, and Firestore transactions enforce deduplication
 and balance updates. The first verified correct answer of the day also triggers
 the existing daily study/streak reward and farm seed, replacing the former
 client-supplied lesson event ID. Answer milestones (5/10/20/30 verified answers)

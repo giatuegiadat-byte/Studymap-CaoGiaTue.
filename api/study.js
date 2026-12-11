@@ -52,7 +52,7 @@ const WEEKLY_REWARD_ROTATION = [
   { topSeed: "mango", otherSeed: "tomato", egg: "divine-egg" }
 ];
 const WEEKLY_MYSTERY_PETS = ["top-dragon", "owl", "fox", "moon-cat", "season-pet"];
-const DAILY_REWARD_LIMITS = { answer: { gems: 1, points: 2, max: 30 }, lesson: { gems: 5, points: 10, max: 3 } };
+const DAILY_REWARD_LIMITS = { answer: { gems: 1, points: 2 }, lesson: { gems: 5, points: 10, max: 3 } };
 const DEFAULT_FARM = {
   plots: Array(6).fill(null),
   animals: [],
@@ -694,13 +694,6 @@ async function handler(req, res) {
           };
         }
         const answerRule = DAILY_REWARD_LIMITS.answer;
-        if ((Number(usageData.answer) || 0) >= answerRule.max) {
-          return {
-            capped: true,
-            answerCount: Number(usageData.answer) || 0,
-            profile: current.exists ? current.data() : profile
-          };
-        }
         const source = current.exists ? current.data() : profile;
         const answerCount = (Number(usageData.answer) || 0) + 1;
         const milestoneBonus = answerMilestoneBonus(answerCount);
@@ -771,7 +764,6 @@ async function handler(req, res) {
         transaction.set(weeklyAllRef, weeklyRow(weeklyAll));
         return {
           duplicate: false,
-          capped: false,
           profile: updated,
           farm: updatedFarm,
           seedGranted,
@@ -780,10 +772,10 @@ async function handler(req, res) {
           lessonRewardClaimed: earnsDailyStudyReward
         };
       });
-      if (!result.capped && !result.duplicate) await updateLeaderboard(db, uid, result.profile);
+      if (!result.duplicate) await updateLeaderboard(db, uid, result.profile);
       return json(res, 200, {
-        claimed: !result.capped && !result.duplicate,
-        capped: Boolean(result.capped),
+        claimed: !result.duplicate,
+        capped: false,
         gems: Math.max(0, Number(result.profile.gems) || 0),
         points: Math.max(0, Number(result.profile.points) || 0),
         answerCount: Number.isInteger(result.answerCount) ? result.answerCount : null,

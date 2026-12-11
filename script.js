@@ -113,7 +113,7 @@ function mocTiepTheoMucTieu(dailyCorrect) {
 }
 
 function thuongMocMucTieu(milestone) {
-  return milestone === 5 ? 5 : milestone === 10 ? 8 : milestone === 20 ? 12 : 15;
+  return milestone === 5 ? 5 : milestone === 10 ? 8 : milestone === 20 ? 12 : milestone === 30 ? 15 : 0;
 }
 
 function taoPhaoHoa() {
@@ -286,26 +286,24 @@ function renderChuoiHoc(state = readChuoiHoc()) {
         ? "Đã đạt cấp tối đa · Huyền thoại!"
         : `${petProgress.current}/${petProgress.required} XP tới cấp tiếp`;
     const dailyCorrect = Math.max(0, Number(state.dailyCorrect) || 0);
-    const dailyRewardCapped = Boolean(taiKhoanDangNhap && dailyCorrect >= 30);
-    const displayedDailyCorrect = dailyRewardCapped ? 30 : dailyCorrect;
-    const nextMilestone = dailyRewardCapped ? 30 : mocTiepTheoMucTieu(displayedDailyCorrect);
+    const nextMilestone = mocTiepTheoMucTieu(dailyCorrect);
     const previousMilestone = nextMilestone === 5 ? 0 : nextMilestone === 10 ? 5 : nextMilestone - 10;
     const nextReward = thuongMocMucTieu(nextMilestone);
     const dailyGoal = document.getElementById("pet-muc-tieu-ngay");
-    const justReachedMilestone = !dailyRewardCapped && dailyCorrect > 0 && dailyCorrect === previousMilestone;
-    document.getElementById("pet-muc-tieu-label").textContent = dailyRewardCapped
-      ? "Đã đạt giới hạn nhận thưởng hôm nay · 30/30 câu"
-      : justReachedMilestone
-        ? `Mốc ${dailyCorrect} đạt! · +${nextReward} 💎`
-        : `${dailyCorrect}/${nextMilestone} câu · +${nextReward} 💎`;
-    const progressPercent = dailyRewardCapped
-      ? 100
-      : Math.min(100, (dailyCorrect - previousMilestone) / (nextMilestone - previousMilestone) * 100);
+    const justReachedMilestone = dailyCorrect > 0
+      && dailyCorrect === previousMilestone
+      && thuongMocMucTieu(dailyCorrect) > 0;
+    document.getElementById("pet-muc-tieu-label").textContent = justReachedMilestone
+      ? `Mốc ${dailyCorrect} đạt! · +${thuongMocMucTieu(dailyCorrect)} 💎`
+      : nextReward
+        ? `${dailyCorrect}/${nextMilestone} câu · +${nextReward} 💎`
+        : `${dailyCorrect} câu đúng hôm nay · tiếp tục nhận +1 💎/câu`;
+    const progressPercent = Math.min(100, (dailyCorrect - previousMilestone) / (nextMilestone - previousMilestone) * 100);
     document.getElementById("pet-tien-do-ngay").style.width = `${progressPercent}%`;
-    dailyGoal.classList.toggle("hoan-thanh", justReachedMilestone || dailyRewardCapped);
+    dailyGoal.classList.toggle("hoan-thanh", justReachedMilestone);
     const progressBar = dailyGoal.querySelector('[role="progressbar"]');
-    progressBar.setAttribute("aria-valuemax", dailyRewardCapped ? 30 : nextMilestone - previousMilestone);
-    progressBar.setAttribute("aria-valuenow", dailyRewardCapped ? 30 : Math.max(0, dailyCorrect - previousMilestone));
+    progressBar.setAttribute("aria-valuemax", nextMilestone - previousMilestone);
+    progressBar.setAttribute("aria-valuenow", Math.max(0, dailyCorrect - previousMilestone));
     document.getElementById("pet-doc").classList.toggle("pet-dang-len-cap", petProgress.current === 0 && petProgress.level > 1);
     setPetCompanion(state, "ready", state.hunger <= 20
       ? "Mình đang đói nè… làm đúng để kiếm đồ ăn nhé!"
@@ -367,15 +365,17 @@ function congKimCuong(amount, source, answerProof) {
     tienTrinhCapPet(state.petXp || 0).level - Math.min(2, Math.max(0, Number(state.petLevelPenalty) || 0))
   );
   const previousDailyCorrect = Math.max(0, Number(state.dailyCorrect) || 0);
-  const canEarnAnswerGems = !taiKhoanDangNhap || previousDailyCorrect < 30;
+  const canEarnAnswerGems = !taiKhoanDangNhap || Boolean(answerProof);
   if (!taiKhoanDangNhap && canEarnAnswerGems) state.gems += amount;
   state.dailyCorrect = previousDailyCorrect + amount;
-  const rewardProgress = taiKhoanDangNhap ? Math.min(state.dailyCorrect, 30) : state.dailyCorrect;
   const completedMilestones = [];
-  let nextMilestone = mocTiepTheoMucTieu(taiKhoanDangNhap ? Math.min(previousDailyCorrect, 30) : previousDailyCorrect);
-  while (nextMilestone <= rewardProgress) {
-    completedMilestones.push({ count: nextMilestone, reward: thuongMocMucTieu(nextMilestone) });
-    if (!taiKhoanDangNhap) state.gems += thuongMocMucTieu(nextMilestone);
+  let nextMilestone = mocTiepTheoMucTieu(previousDailyCorrect);
+  while (nextMilestone <= state.dailyCorrect) {
+    const reward = thuongMocMucTieu(nextMilestone);
+    if (reward > 0) {
+      completedMilestones.push({ count: nextMilestone, reward });
+      if (!taiKhoanDangNhap) state.gems += reward;
+    }
     nextMilestone = mocTiepTheoMucTieu(nextMilestone);
   }
   const milestoneReward = completedMilestones.reduce((total, milestone) => total + milestone.reward, 0);
@@ -429,12 +429,9 @@ function congKimCuong(amount, source, answerProof) {
       completedMilestones.length ? `HỒI CẤP · +${milestoneReward} 💎` : "HỒI CẤP"
     );
   } else if (completedMilestones.length) {
-    const nextMilestoneMessage = taiKhoanDangNhap && state.dailyCorrect >= 30
-      ? "Bạn đã đạt giới hạn nhận thưởng trong ngày. Ngày mai mình tiếp tục nhé!"
-      : `Mốc kế tiếp là ${mocTiepTheoMucTieu(state.dailyCorrect)} câu đúng!`;
     popupChuoi(
       `Đạt mốc ${completedMilestones[completedMilestones.length - 1].count} câu đúng!`,
-      `Bạn nhận thêm ${milestoneReward} kim cương. ${nextMilestoneMessage}`,
+      `Bạn nhận thêm ${milestoneReward} kim cương. Mỗi câu đúng vẫn tiếp tục nhận thưởng nhé!`,
       `THƯỞNG HẰNG NGÀY · +${milestoneReward} 💎`
     );
   }
@@ -445,9 +442,7 @@ function xuLyTraLoiDungSai(dung, source, answerProof) {
   const state = readChuoiHoc();
   if (dung) {
     const updatedState = congKimCuong(1, source, answerProof);
-    const rewardMessage = taiKhoanDangNhap && updatedState.dailyCorrect > 30
-      ? "Chính xác! Đã đủ lượt nhận thưởng hôm nay · +1 🍎 · +10 XP"
-      : "Chính xác! +1 💎 · +1 🍎 · +10 XP";
+    const rewardMessage = "Chính xác! +1 💎 · +1 🍎 · +10 XP";
     setPetCompanion(updatedState, "vui", rewardMessage);
     source?.classList?.remove("cau-dung-bay");
     void source?.offsetWidth;

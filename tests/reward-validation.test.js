@@ -9,6 +9,8 @@ test("awards the existing answer milestone bonuses exactly once at each threshol
   assert.equal(answerMilestoneBonus(20), 12);
   assert.equal(answerMilestoneBonus(30), 15);
   assert.equal(answerMilestoneBonus(31), 0);
+  assert.equal(answerMilestoneBonus(40), 0);
+  assert.equal(answerMilestoneBonus(100), 0);
 });
 
 test("preserves the existing daily lesson streak rewards", () => {
