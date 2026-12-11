@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const FARM_CATALOG = require("../farm-catalog");
-const { consumeAiRateLimit } = require("./rate-limit");
+const { consumeAiRateLimit, consumeRateLimit, clientIp } = require("./rate-limit");
+const { isValidRewardEventId } = require("./reward-validation");
 const {
   moderateUserText,
   ModerationUnavailableError,
@@ -631,7 +632,27 @@ async function handler(req, res) {
       const kind = req.body.kind;
       const eventId = req.body.eventId;
       const rule = DAILY_REWARD_LIMITS[kind];
-      if (!rule || !validDocumentId(eventId, 120)) return json(res, 400, { error: "Phần thưởng hoặc mã sự kiện không hợp lệ." });
+      if (!rule || !isValidRewardEventId(kind, eventId)) {
+        return json(res, 400, { error: "Phần thưởng hoặc mã sự kiện không hợp lệ." });
+      }
+      const userRewardLimit = kind === "answer" ? 35 : 5;
+      const userAllowed = await consumeRateLimit(
+        db,
+        `user:${uid}`,
+        `reward-${kind}`,
+        userRewardLimit,
+        60_000
+      );
+      if (!userAllowed) {
+        return json(res, 429, { error: "Bạn nhận thưởng quá nhanh. Hãy đợi một phút rồi thử lại nhé." });
+      }
+      const ip = clientIp(req);
+      if (ip) {
+        const ipAllowed = await consumeRateLimit(db, `ip:${ip}`, "reward", 60, 60_000);
+        if (!ipAllowed) {
+          return json(res, 429, { error: "Thiết bị này gửi yêu cầu nhận thưởng quá nhanh. Hãy thử lại sau nhé." });
+        }
+      }
       const day = dateKey();
       const claimRef = db.collection("studyRewardClaims").doc(`${uid}_${eventId}`);
       const usageRef = db.collection("studyRewardUsage").doc(`${uid}_${day}`);

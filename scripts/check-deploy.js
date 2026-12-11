@@ -12,6 +12,7 @@ const requiredFiles = [
   "vercel.json",
   "api/study.js",
   "api/rate-limit.js",
+  "api/reward-validation.js",
   "api/content-moderation.js",
   "api/score-pronunciation.js"
 ];

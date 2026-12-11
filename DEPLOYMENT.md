@@ -186,6 +186,11 @@ requires a signed-in user; moderation and Speaking requests are limited to five
 calls per user per minute and 20 AI calls per client IP per minute using
 Firestore-backed counters. IP extraction uses the Vercel `x-real-ip` header,
 then the rightmost valid `x-forwarded-for` address, then the socket address.
+Reward claims also validate the generated answer/lesson event ID format and
+are limited to 35 answer or 5 lesson claims per user per minute and 60 claims
+per client IP per minute. Reusing an event ID remains idempotently rejected
+inside the Firestore transaction, while the existing daily reward caps remain
+unchanged.
 Provider responses
 are normalized to the same `{ allowed: boolean }` moderation result or the same
 Speaking `result` JSON shape. Secret keys are read only by serverless functions
