@@ -1507,7 +1507,7 @@ function capNhatChuoiHoc() {
       state.gems += reward;
     }
   });
-  if (reward === 0) state.gems += 1;
+  if (!taiKhoanDangNhap) state.gems += reward || 1;
   saveChuoiHoc(state);
   renderChuoiHoc(state);
   popupChuoi(
@@ -1712,7 +1712,7 @@ function congKimCuong(amount, source) {
   let nextMilestone = mocTiepTheoMucTieu(previousDailyCorrect);
   while (nextMilestone <= state.dailyCorrect) {
     completedMilestones.push({ count: nextMilestone, reward: thuongMocMucTieu(nextMilestone) });
-    state.gems += thuongMocMucTieu(nextMilestone);
+    if (!taiKhoanDangNhap) state.gems += thuongMocMucTieu(nextMilestone);
     nextMilestone = mocTiepTheoMucTieu(nextMilestone);
   }
   const milestoneReward = completedMilestones.reduce((total, milestone) => total + milestone.reward, 0);

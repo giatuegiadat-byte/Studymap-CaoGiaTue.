@@ -108,18 +108,19 @@
   let farmWeatherTimer = null;
   let farmMarketOpen = false;
   let userGeneration = 0;
-let leaderboardRank = null;
-let leaderboardScope = "";
-let leaderboardPage = 0;
-const LEADERBOARD_PAGE_SIZE = 8;
-let leaderboardUnsubscribe = null;
-let leaderboardListenerKey = "";
-let leaderboardSnapshotCache = null;
-let feedbackUnsubscribe = null;
-let publicFeedbackSnapshot = null;
-let publicFeedbackWarning = "";
-let profileUnsubscribe = null;
-let initialized = false;
+  let leaderboardRank = null;
+  let leaderboardScope = "";
+  let leaderboardPage = 0;
+  const LEADERBOARD_PAGE_SIZE = 8;
+  let leaderboardUnsubscribe = null;
+  let leaderboardListenerKey = "";
+  let leaderboardSnapshotCache = null;
+  let rewardQueue = Promise.resolve();
+  let feedbackUnsubscribe = null;
+  let publicFeedbackSnapshot = null;
+  let publicFeedbackWarning = "";
+  let profileUnsubscribe = null;
+  let initialized = false;
 
   function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -1130,8 +1131,12 @@ let initialized = false;
     }
     const generation = userGeneration;
     try {
-      const result = await api("reward", { kind, eventId });
-      if (generation !== userGeneration) return;
+      const request = rewardQueue.then(() => generation === userGeneration
+        ? api("reward", { kind, eventId })
+        : null);
+      rewardQueue = request.catch(() => null);
+      const result = await request;
+      if (!result || generation !== userGeneration) return;
       if (profile) {
         profile.points = Number(result.points) || 0;
         profile.gems = Number(result.gems) || 0;

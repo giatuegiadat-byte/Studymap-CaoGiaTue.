@@ -1,7 +1,11 @@
 const crypto = require("node:crypto");
 const FARM_CATALOG = require("../farm-catalog");
 const { consumeAiRateLimit, consumeRateLimit, clientIp } = require("./rate-limit");
-const { isValidRewardEventId } = require("./reward-validation");
+const {
+  answerMilestoneBonus,
+  isValidRewardEventId,
+  lessonStreakBonus
+} = require("./reward-validation");
 const {
   moderateUserText,
   ModerationUnavailableError,
@@ -231,7 +235,20 @@ function isCivilFeedback(value) {
 }
 
 function dateKey() {
-  return new Date().toISOString().slice(0, 10);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function previousDateKey(day) {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
 }
 
 function weekKey(date = new Date()) {
@@ -635,6 +652,10 @@ async function handler(req, res) {
       if (!rule || !isValidRewardEventId(kind, eventId)) {
         return json(res, 400, { error: "Phần thưởng hoặc mã sự kiện không hợp lệ." });
       }
+      const day = dateKey();
+      if (kind === "lesson" && eventId !== `streak-${day}`) {
+        return json(res, 400, { error: "Mã sự kiện học tập không thuộc ngày hiện tại." });
+      }
       const userRewardLimit = kind === "answer" ? 35 : 5;
       const userAllowed = await consumeRateLimit(
         db,
@@ -653,18 +674,29 @@ async function handler(req, res) {
           return json(res, 429, { error: "Thiết bị này gửi yêu cầu nhận thưởng quá nhanh. Hãy thử lại sau nhé." });
         }
       }
-      const day = dateKey();
       const claimRef = db.collection("studyRewardClaims").doc(`${uid}_${eventId}`);
       const usageRef = db.collection("studyRewardUsage").doc(`${uid}_${day}`);
+      const previousUsageRef = db.collection("studyRewardUsage").doc(`${uid}_${previousDateKey(day)}`);
       const farmRef = db.collection("studyFarms").doc(uid);
       const result = await db.runTransaction(async (transaction) => {
-        const [claim, usage, current, farmSnapshot] = await Promise.all([
-          transaction.get(claimRef), transaction.get(usageRef), transaction.get(profileRef), transaction.get(farmRef)
+        const [claim, usage, current, farmSnapshot, previousUsage] = await Promise.all([
+          transaction.get(claimRef),
+          transaction.get(usageRef),
+          transaction.get(profileRef),
+          transaction.get(farmRef),
+          kind === "lesson" ? transaction.get(previousUsageRef) : Promise.resolve({ exists: false, data: () => ({}) })
         ]);
         if (claim.exists) return { duplicate: true, profile: current.exists ? current.data() : profile };
         const usageData = usage.exists ? usage.data() : { answer: 0, lesson: 0 };
         if ((Number(usageData[kind]) || 0) >= rule.max) return { capped: true, profile: current.exists ? current.data() : profile };
         const source = current.exists ? current.data() : profile;
+        const answerCount = (Number(usageData.answer) || 0) + (kind === "answer" ? 1 : 0);
+        const lessonStreak = kind === "lesson"
+          ? (Number(previousUsage.data()?.lessonStreak) || 0) + 1
+          : 0;
+        const milestoneBonus = kind === "answer"
+          ? answerMilestoneBonus(answerCount)
+          : kind === "lesson" ? lessonStreakBonus(lessonStreak) : 0;
         const week = weekKey();
         const weeklyGradeRef = db.collection("studyWeeklyLeaderboards").doc(`${week}_${source.grade}`)
           .collection("entries").doc(uid);
@@ -675,7 +707,7 @@ async function handler(req, res) {
         ]);
         const updated = {
           ...source,
-          gems: Math.max(0, Number(source.gems) || 0) + rule.gems,
+          gems: Math.max(0, Number(source.gems) || 0) + rule.gems + milestoneBonus,
           points: Math.max(0, Number(source.points) || 0) + rule.points,
           updatedAt: FieldValue.serverTimestamp()
         };
@@ -688,7 +720,12 @@ async function handler(req, res) {
         }
         transaction.set(profileRef, updated, { merge: true });
         if (updatedFarm) transaction.set(farmRef, updatedFarm, { merge: true });
-        transaction.set(usageRef, { ...usageData, [kind]: (Number(usageData[kind]) || 0) + 1, updatedAt: FieldValue.serverTimestamp() });
+        transaction.set(usageRef, {
+          ...usageData,
+          [kind]: (Number(usageData[kind]) || 0) + 1,
+          ...(kind === "lesson" ? { lessonStreak } : {}),
+          updatedAt: FieldValue.serverTimestamp()
+        });
         transaction.create(claimRef, { uid, kind, createdAt: FieldValue.serverTimestamp() });
         const weeklyRow = (snapshot) => ({
           uid,

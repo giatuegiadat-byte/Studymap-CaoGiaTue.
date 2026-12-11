@@ -190,7 +190,9 @@ Reward claims also validate the generated answer/lesson event ID format and
 are limited to 35 answer or 5 lesson claims per user per minute and 60 claims
 per client IP per minute. Reusing an event ID remains idempotently rejected
 inside the Firestore transaction, while the existing daily reward caps remain
-unchanged.
+unchanged. Answer milestones (5/10/20/30 correct answers) and consecutive-day
+lesson streak bonuses are calculated by the server, then synchronized back to
+the client so local display updates do not overwrite the account balance.
 Provider responses
 are normalized to the same `{ allowed: boolean }` moderation result or the same
 Speaking `result` JSON shape. Secret keys are read only by serverless functions
