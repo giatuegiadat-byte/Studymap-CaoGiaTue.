@@ -2941,6 +2941,7 @@ body {
 .sf-incubator-claim { grid-column: 3; grid-row: 1 / span 2; min-width: 135px; }
 .sf-incubator-pets { display: flex; gap: 5px; font-size: 1rem; }
 .sf-incubator-selection { display: grid; gap: 7px; }
+.sf-incubator-selection .sf-incubator-claim { grid-column: 1; grid-row: auto; min-width: 0; width: 100%; }
 .sf-incubator-egg-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 9px; border: 1px solid rgba(222,224,193,.8); border-radius: 12px; background: rgba(255,255,255,.68); }
 .sf-incubator-egg-identity { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .sf-incubator-egg-small { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 10px; background: #fff3cc; font-size: 1.15rem; }
@@ -2980,7 +2981,7 @@ body {
 .sf-incubator-details, .sf-incubator-progress { grid-column: 2; }
 .sf-incubator-claim { grid-column: 1 / -1; grid-row: auto; width: 100%; }
 .sf-barn { position: relative; z-index: 1; display: grid; gap: 14px; margin: 2px 17px 0; padding: 17px 0 0; border-top: 1px dashed rgba(89,132,73,.3); }
-.sf-animals { display: grid; grid-template-columns: repeat(auto-fit,minmax(190px,1fr)); gap: 11px; margin: 0; padding: 0; }
+.sf-animals { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 0; padding: 0; }
 .sf-animals h4 { display: none; }
 .sf-animals > p { grid-column: 1/-1; padding: 15px; border: 1px dashed #c9dcbf; border-radius: 13px; background: rgba(255,255,255,.58); }
 .sf-pet-sell { grid-column: span 2; min-height: 36px; border: 1px solid #f0c7d0; border-radius: 10px; background: linear-gradient(135deg,#fff5f6,#fff); color: #a13c58; font: inherit; font-size: .73rem; font-weight: 850; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease; }
@@ -2995,7 +2996,9 @@ body {
 .sf-animal > strong { color: #486244; font-size: .85rem; }
 .sf-animal > small { color: #779071; font-size: .7rem; }
 .sf-animals > .sf-animal-hint { grid-column: 1/-1; margin: -4px 0 0; padding: 0 2px; border: 0; background: transparent; color: #74856a; font-size: .7rem; }
-.sf-animal-actions { grid-column: 1/-1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+.sf-feed-herd { flex: 1 1 180px; min-height: 42px; }
+.sf-animal-care-status { flex: 1 1 220px; color: #74856a; font-size: .72rem; }
+.sf-animal-actions { grid-column: 1/-1; display: grid; grid-template-columns: minmax(0,1fr); gap: 7px; }
 .sf-animal-actions button { min-width: 0; min-height: 44px; padding-inline: 10px; white-space: normal; font-size: .82rem; }
 .sf-companion-banner { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; margin: 0 17px; padding: 11px 13px; border: 1px solid #e2d9f4; border-radius: 13px; background: rgba(255,255,255,.76); color: #65549b; font-size: .77rem; }
 .sf-companion-banner > span:first-child { font-size: 1.4rem; }

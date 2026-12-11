@@ -16,6 +16,7 @@ const BASIC_PETS = new Set(["cat", "dog", "rabbit", "dragon", "robot"]);
 const COLLECTIBLE_PETS = new Set(["owl", "fox", "moon-cat", "season-pet", "top-dragon"]);
 const PET_COLLECTION_LIMIT = 10;
 const FARM_ANIMAL_LIMIT = 10;
+const ANIMAL_CARE_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 const POLL_OPTIONS = new Set(["design", "motion", "lessons", "practice", "farm", "companion", "achievements"]);
 const SHOP_ITEMS = {
   "avatar-sunrise": { cost: 35, kind: "avatar", value: "sunrise" },
@@ -1219,13 +1220,14 @@ async function handler(req, res) {
           }
           state.produce[config.product] = Math.min(99, (Number(state.produce[config.product]) || 0) + 1);
           state.animals = state.animals.map((item) => item.id === animal.id ? { ...item, lastCollectedAt: now } : item);
-        } else if (operation === "care") {
-          const animal = state.animals.find((item) => item.id === req.body.animalId);
-          if (!animal) return { error: "Không tìm thấy vật nuôi này." };
-          if (now - Number(animal.lastCareAt || 0) < 12 * 60 * 60 * 1000) {
-            return { error: "Vật nuôi đã được chăm sóc hôm nay; mình quay lại sau nhé." };
-          }
-          state.animals = state.animals.map((item) => item.id === animal.id
+        } else if (operation === "care-all") {
+          if (!state.animals.length) return { error: "Bạn chưa có vật nuôi để cho ăn." };
+          const readyAnimals = state.animals.filter((item) =>
+            now - Number(item.lastCareAt || 0) >= ANIMAL_CARE_COOLDOWN_MS
+          );
+          if (!readyAnimals.length) return { error: "Đàn vật nuôi đã được cho ăn; hãy quay lại sau nhé." };
+          const readyIds = new Set(readyAnimals.map((item) => item.id));
+          state.animals = state.animals.map((item) => readyIds.has(item.id)
             ? { ...item, happiness: Math.min(5, (Number(item.happiness) || 0) + 1), lastCareAt: now }
             : item);
         } else {
