@@ -3030,31 +3030,8 @@ function laCauHoiDapAnSo(cauHoi) {
   return /\d/.test(cauHoi.options[cauHoi.answer]) && asksForNumber.test(prompt);
 }
 
-function chuanHoaDapAn(value) {
-  return String(value ?? "")
-    .replace(/\\frac\s*{([^{}]+)}{([^{}]+)}/g, "$1/$2")
-    .replace(/\\text\s*{([^{}]*)}/g, "$1")
-    .replace(/\\sqrt\s*{([^{}]+)}/g, "sqrt($1)")
-    .replace(/\\pi/g, "pi")
-    .replace(/\\(?:times|cdot)/g, "*")
-    .replace(/\\(?:,|;|:|!)/g, "")
-    .replace(/{,}/g, ".")
-    .replace(/(\d),(\d)/g, "$1.$2")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[đĐ]/g, "d")
-    .replace(/[−–]/g, "-")
-    .toLocaleLowerCase("vi")
-    .replace(/[${}\s\\]/g, "")
-    .replace(/[^a-z0-9.+*/^=-]/g, "");
-}
-
 function soSanhDapAnTuLuan(dapAn, dapAnMau) {
-  const dapAnChuan = chuanHoaDapAn(dapAnMau);
-  const dapAnNguoiHoc = chuanHoaDapAn(dapAn);
-  if (dapAnNguoiHoc === dapAnChuan) return true;
-  const soVaDonVi = dapAnChuan.match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+))[a-z].*$/);
-  return Boolean(soVaDonVi && dapAnNguoiHoc === soVaDonVi[1]);
+  return window.studyMapGrading.compare(dapAn, dapAnMau);
 }
 
 function diemBaiTuLuanNhieuY(cauHoi, dapAn) {
