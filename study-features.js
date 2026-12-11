@@ -2670,7 +2670,7 @@ let initialized = false;
     const summary = node("summary", "Góp ý cải thiện");
     const form = node("div", undefined, "sf-feedback-form");
     const textarea = document.createElement("textarea");
-    textarea.maxLength = 600;
+    textarea.maxLength = 500;
     textarea.rows = 3;
     textarea.setAttribute("aria-label", "Nội dung góp ý");
     textarea.placeholder = "Chia sẻ mong muốn hoặc ý tưởng của bạn…";

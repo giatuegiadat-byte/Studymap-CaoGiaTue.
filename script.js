@@ -1393,7 +1393,6 @@ function trangThaiChuoiMacDinh() {
   };
 }
 
-let dongBoChuoiHẹnGio = null;
 function layNgayHomNay() {
   const now = new Date();
   const offset = now.getTimezoneOffset() * 60000;
@@ -1442,20 +1441,6 @@ function saveChuoiHoc(state) {
   } catch (error) {
     console.error("Không lưu được trạng thái học tập trên trình duyệt:", error);
     hienTrangThaiLuu("Không lưu được trạng thái học tập trên thiết bị này.", true);
-  }
-  if (taiKhoanDangNhap && firebaseDb) {
-    const uid = taiKhoanDangNhap.uid;
-    clearTimeout(dongBoChuoiHẹnGio);
-    dongBoChuoiHẹnGio = window.setTimeout(() => {
-      if (taiKhoanDangNhap?.uid !== uid) return;
-      firebaseDb.collection("users").doc(uid).set({
-        gameState: state,
-        capNhatLuc: new Date().toISOString()
-      }, { merge: true }).catch((error) => {
-        console.error("Không đồng bộ được trạng thái học tập lên Firebase:", error);
-        capNhatTrangThaiTaiKhoan(`Không đồng bộ được dữ liệu học tập: ${error.message}`, true);
-      });
-    }, 350);
   }
 }
 
@@ -2304,7 +2289,7 @@ async function napTienDoFirebase(user) {
     baiLamCaNhan = snapshots.docs.map((snapshot) => snapshot.data());
     ghiLuuTru(khoaBaiLamHienTai(), baiLamCaNhan);
     moPopupPetNeuCan(user);
-    capNhatTrangThaiTaiKhoan(`Đã đăng nhập: ${user.displayName || user.email}. Tiến độ đang đồng bộ riêng cho tài khoản này.`);
+    capNhatTrangThaiTaiKhoan(`Đã đăng nhập: ${user.displayName || user.email}. Hồ sơ và phần thưởng được quản lý an toàn; lịch sử bài làm lưu trên thiết bị này.`);
     veLoTrinhCaNhan(baiLamCaNhan);
     window.studyMapFeatures?.setUser(user);
   } catch (error) {
@@ -3601,11 +3586,17 @@ async function chuyenSangWav16k(blob) {
 }
 
 async function chamDiemPhatAmGemini(blob, cauMau, chiSoCau, maPhien) {
+  const user = firebaseAuth?.currentUser;
+  if (!user) throw new Error("Hãy đăng nhập để sử dụng tính năng chấm phát âm.");
   const audioWav = await chuyenSangWav16k(blob);
   const base64Audio = await docBase64(audioWav);
+  const idToken = await user.getIdToken();
   const response = await fetch("/api/score-pronunciation", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${idToken}`
+    },
     body: JSON.stringify({
       referenceText: cauMau,
       audio: base64Audio,
@@ -4224,22 +4215,8 @@ function luuBaiLam(dung, diem, phanTich) {
   cacBaiLam.unshift(baiLam);
   const danhSachMoi = cacBaiLam.slice(0, 500);
   ghiLuuTru(key, danhSachMoi);
-  if (taiKhoanDangNhap && firebaseDb) {
-    firebaseDb.collection("users").doc(taiKhoanDangNhap.uid).collection("attempts")
-      .add(baiLam)
-      .then(() => {
-        baiLamCaNhan = danhSachMoi;
-        capNhatTrangThaiTaiKhoan(`Đã lưu và đồng bộ kết quả cho ${taiKhoanDangNhap.displayName || taiKhoanDangNhap.email}.`);
-        veLoTrinhCaNhan(baiLamCaNhan);
-      })
-      .catch((error) => {
-        console.error("Không đồng bộ được kết quả bài làm lên Firebase:", error);
-        capNhatTrangThaiTaiKhoan(`Kết quả đã lưu trên thiết bị nhưng chưa đồng bộ được: ${error.message}`, true);
-      });
-  } else {
-    baiLamCaNhan = danhSachMoi;
-    veLoTrinhCaNhan(baiLamCaNhan);
-  }
+  baiLamCaNhan = danhSachMoi;
+  veLoTrinhCaNhan(baiLamCaNhan);
 }
 
 function hienThiBaiLam() {

@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const FARM_CATALOG = require("../farm-catalog");
+const { consumeAiRateLimit } = require("./rate-limit");
 const {
   moderateUserText,
   ModerationUnavailableError,
@@ -477,6 +478,24 @@ async function handler(req, res) {
     }
     const uid = user?.uid;
 
+    const aiRateLimits = {
+      "profile-update": 5,
+      "feedback-submit": 5
+    };
+    if (uid && Object.hasOwn(aiRateLimits, action)) {
+      const allowed = await consumeAiRateLimit(
+        db,
+        req,
+        uid,
+        action,
+        aiRateLimits[action],
+        60_000
+      );
+      if (!allowed) {
+        return json(res, 429, { error: "Bạn thao tác quá nhanh. Hãy đợi một phút rồi thử lại nhé." });
+      }
+    }
+
     if (action === "leaderboard") {
       const scope = req.body.scope;
       if (scope !== "all" && !GRADES.has(String(scope))) return json(res, 400, { error: "Khối học không hợp lệ." });
@@ -569,11 +588,12 @@ async function handler(req, res) {
     }
 
     if (action === "profile-update") {
-      const displayName = cleanText(req.body.displayName, 40);
+      const displayName = typeof req.body.displayName === "string" ? req.body.displayName.trim() : "";
       const grade = String(req.body.grade || "");
       const avatar = String(req.body.avatar || "default");
       const pet = String(req.body.pet || "");
-      if (!displayName || !GRADES.has(grade) || !AVATARS.has(avatar) || !PETS.has(pet)) {
+      if (!displayName || displayName.length > 40
+        || !GRADES.has(grade) || !AVATARS.has(avatar) || !PETS.has(pet)) {
         return json(res, 400, { error: "Tên, khối hoặc vật phẩm hồ sơ không hợp lệ." });
       }
       if (!isAppropriateDisplayName(displayName)) {
@@ -970,8 +990,10 @@ async function handler(req, res) {
     }
 
     if (action === "feedback-submit") {
-      const text = cleanText(req.body.text, 600);
-      if (!text) return json(res, 400, { error: "Góp ý không được để trống." });
+      const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
+      if (!text || text.length > 500) {
+        return json(res, 400, { error: "Góp ý phải có từ 1 đến 500 ký tự." });
+      }
       if (!isCivilFeedback(text)) return json(res, 422, { error: "Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé." });
       let moderation;
       try {
@@ -1292,5 +1314,11 @@ async function handler(req, res) {
     return json(res, 500, { error: "Không thể hoàn tất yêu cầu lúc này. Vui lòng thử lại sau." });
   }
 }
+
+handler.authenticate = async (req) => {
+  const app = await firebase();
+  const user = await authenticatedUser(req, app);
+  return user ? { user, db: getFirestore(app) } : null;
+};
 
 module.exports = handler;

@@ -1,4 +1,7 @@
 const { rotateApiKeys } = require("./gemini-key-pool");
+const { randomInt } = require("node:crypto");
+const studyApi = require("./study");
+const { consumeAiRateLimit } = require("./rate-limit");
 
 const MAX_AUDIO_BYTES = 2.8 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["audio/wav"]);
@@ -9,15 +12,15 @@ const GEMINI_MODELS = [
   "gemini-4-carbon"
 ];
 const GEMINI_TIMEOUT_MS = 10000;
-const GEMINI_TOTAL_TIMEOUT_MS = 50000;
+const GEMINI_TOTAL_TIMEOUT_MS = 35000;
 const SPEECH_TRANSCRIPTION_TIMEOUT_MS = 2500;
 const SPEECH_TEXT_SCORE_TIMEOUT_MS = 4000;
 const GROQ_TRANSCRIPTION_MODEL = "whisper-large-v3-turbo";
 const GROQ_TEXT_SCORE_MODEL = "openai/gpt-oss-20b";
 const CLOUDFLARE_TRANSCRIPTION_MODEL = "@cf/openai/whisper-large-v3-turbo";
 const CLOUDFLARE_TEXT_SCORE_MODEL = "@cf/qwen/qwen3.8-27b";
-let transcriptionStartIndex = 0;
-let transcriptScoringStartIndex = 0;
+let transcriptionStartIndex = randomInt(2);
+let transcriptScoringStartIndex = randomInt(2);
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -59,6 +62,35 @@ function sendJson(res, status, body) {
 
 function isValidScore(value) {
   return Number.isInteger(value) && value >= 0 && value <= 100;
+}
+
+function isValidWavBuffer(buffer) {
+  if (buffer.length < 44
+    || buffer.toString("ascii", 0, 4) !== "RIFF"
+    || buffer.toString("ascii", 8, 12) !== "WAVE") {
+    return false;
+  }
+
+  const riffEnd = buffer.readUInt32LE(4) + 8;
+  if (riffEnd > buffer.length || riffEnd < 12) return false;
+
+  let hasFormat = false;
+  let hasAudioData = false;
+  let offset = 12;
+  while (offset + 8 <= riffEnd) {
+    const chunkSize = buffer.readUInt32LE(offset + 4);
+    const chunkEnd = offset + 8 + chunkSize;
+    if (chunkEnd > riffEnd) return false;
+
+    const chunkName = buffer.toString("ascii", offset, offset + 4);
+    if (chunkName === "fmt " && chunkSize >= 16) hasFormat = true;
+    if (chunkName === "data" && chunkSize > 0) hasAudioData = true;
+
+    offset = chunkEnd + (chunkSize % 2);
+    if (offset > riffEnd) return false;
+  }
+
+  return hasFormat && hasAudioData;
 }
 
 function isSameOrigin(req) {
@@ -358,9 +390,42 @@ module.exports = async function handler(req, res) {
   }
 
   const audioBuffer = Buffer.from(audio, "base64");
-  if (!audioBuffer.length || audioBuffer.length > MAX_AUDIO_BYTES
-    || audioBuffer.toString("base64") !== audio) {
+  if (!audioBuffer.length
+    || audioBuffer.toString("base64") !== audio
+    || !isValidWavBuffer(audioBuffer)) {
+    return sendJson(res, 400, { error: "Bản ghi không đúng định dạng WAV hợp lệ." });
+  }
+  if (audioBuffer.length > MAX_AUDIO_BYTES) {
     return sendJson(res, 413, { error: "Bản ghi không hợp lệ hoặc vượt quá giới hạn dung lượng." });
+  }
+
+  let session;
+  try {
+    session = await studyApi.authenticate(req);
+  } catch (error) {
+    console.error("Không xác thực được phiên chấm phát âm:", error);
+    return sendJson(res, 503, { error: "Dịch vụ xác thực tạm thời không khả dụng." });
+  }
+  if (!session) {
+    return sendJson(res, 401, { error: "Hãy đăng nhập để sử dụng tính năng chấm phát âm." });
+  }
+
+  let rateLimitAllowed;
+  try {
+    rateLimitAllowed = await consumeAiRateLimit(
+      session.db,
+      req,
+      session.user.uid,
+      "score-pronunciation",
+      5,
+      60_000
+    );
+  } catch (error) {
+    console.error("Không kiểm tra được giới hạn chấm phát âm:", error);
+    return sendJson(res, 503, { error: "Không thể kiểm tra giới hạn yêu cầu. Vui lòng thử lại sau." });
+  }
+  if (!rateLimitAllowed) {
+    return sendJson(res, 429, { error: "Bạn đã chấm quá nhiều lần trong một phút. Hãy thử lại sau nhé." });
   }
 
   const respondWithTranscriptFallback = async () => {

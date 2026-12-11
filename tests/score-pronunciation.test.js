@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const handler = require("../api/score-pronunciation");
+const studyApi = require("../api/study");
 
 function installEnvironment(t, values) {
   const keys = [
@@ -17,17 +18,47 @@ function installEnvironment(t, values) {
   ];
   const originalEnvironment = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   const originalFetch = global.fetch;
+  const originalAuthenticate = studyApi.authenticate;
   for (const key of keys) {
     if (values[key]) process.env[key] = values[key];
     else delete process.env[key];
   }
+  studyApi.authenticate = async (req) => req.headers.authorization === "Bearer valid-test-token"
+    ? { user: { uid: "test-user" }, db: createRateLimitDatabase() }
+    : null;
   t.after(() => {
     for (const key of keys) {
       if (originalEnvironment[key] === undefined) delete process.env[key];
       else process.env[key] = originalEnvironment[key];
     }
     global.fetch = originalFetch;
+    studyApi.authenticate = originalAuthenticate;
   });
+}
+
+function createRateLimitDatabase() {
+  const records = new Map();
+  return {
+    collection() {
+      return {
+        doc(id) {
+          return { id };
+        }
+      };
+    },
+    async runTransaction(callback) {
+      const updates = new Map();
+      const result = await callback({
+        get: async (reference) => ({
+          exists: records.has(reference.id),
+          data: () => records.get(reference.id)
+        }),
+        set: (reference, value) => updates.set(reference.id, value)
+      });
+      updates.forEach((value, key) => records.set(key, value));
+      return result;
+    }
+  };
 }
 
 function scoreResponse() {
@@ -43,6 +74,24 @@ function scoreResponse() {
   };
 }
 
+function createWavAudio() {
+  const audio = Buffer.alloc(46);
+  audio.write("RIFF", 0);
+  audio.writeUInt32LE(38, 4);
+  audio.write("WAVE", 8);
+  audio.write("fmt ", 12);
+  audio.writeUInt32LE(16, 16);
+  audio.writeUInt16LE(1, 20);
+  audio.writeUInt16LE(1, 22);
+  audio.writeUInt32LE(16000, 24);
+  audio.writeUInt32LE(32000, 28);
+  audio.writeUInt16LE(2, 32);
+  audio.writeUInt16LE(16, 34);
+  audio.write("data", 36);
+  audio.writeUInt32LE(2, 40);
+  return audio.toString("base64");
+}
+
 function createRequest() {
   return {
     method: "POST",
@@ -50,15 +99,41 @@ function createRequest() {
       origin: "https://studymap.example",
       host: "studymap.example",
       "content-type": "application/json",
-      "content-length": "200"
+      "content-length": "200",
+      authorization: "Bearer valid-test-token"
     },
     body: {
       referenceText: "Hello world",
-      audio: "AQ==",
+      audio: createWavAudio(),
       mimeType: "audio/wav"
     }
   };
 }
+
+test("rejects non-WAV audio even when the request labels it as audio/wav", async (t) => {
+  installEnvironment(t, {});
+  const request = createRequest();
+  request.body.audio = Buffer.from("not audio").toString("base64");
+  global.fetch = async () => assert.fail("Invalid audio must not call AI providers.");
+
+  const response = createResponse();
+  await handler(request, response);
+
+  assert.equal(response.statusCode, 400);
+});
+
+test("rejects speaking requests without a verified Firebase session", async (t) => {
+  installEnvironment(t, {});
+  const request = createRequest();
+  delete request.headers.authorization;
+  global.fetch = async () => assert.fail("Unauthenticated requests must not call AI providers.");
+
+  const response = createResponse();
+  await handler(request, response);
+
+  assert.equal(response.statusCode, 401);
+  assert.match(response.body.error, /đăng nhập/);
+});
 
 function createResponse() {
   return {

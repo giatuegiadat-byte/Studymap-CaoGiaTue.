@@ -147,35 +147,28 @@ JavaScript (HTTP 200), not a Vercel 404 page.
 Configure these Vercel Production environment variables for the AI providers:
 
 1. `GROQ_API_KEY_1` and `GROQ_API_KEY_2` are separate server-side Groq keys.
-   Create keys at <https://console.groq.com/keys>. Moderation starts with one
-   key and alternates the starting key between requests; if it fails or is
-   rate-limited, it tries the other key before Cloudflare. The old
-   `GROQ_API_KEY` remains a compatibility fallback when neither numbered key
-   is configured. Use a separate Groq account for independent account quota;
-   adding a character to an existing key makes it invalid.
+   Create keys at <https://console.groq.com/keys>. Text moderation uses exactly
+   one Groq key per request, randomly choosing the initial key with equal
+   probability on each serverless instance and alternating on warm instances.
+   On provider failure it tries the other key, then Cloudflare. It never fans
+   out to multiple AI providers and does not use Gemini for comment moderation.
+   The old `GROQ_API_KEY` remains a compatibility fallback when neither
+   numbered key is configured.
 2. `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` enable Cloudflare Workers
    AI. Moderation and transcript scoring use `@cf/qwen/qwen3.8-27b`, while
    speech transcription uses `@cf/openai/whisper-large-v3-turbo`. Create an API
    token with permission to run Workers AI models. Keep the token server-side
    in Vercel; never add it to browser JavaScript or commit it to the repository.
    See the [Workers AI model documentation](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/).
-3. If both Groq moderation keys and Cloudflare are unavailable, Gemini remains
-   the final moderation fallback. It tries `GEMINI_MODERATION_API_KEY` first,
-   then `GEMINI_API_KEY` followed by `GEMINI_API_KEY_2` through
-   `GEMINI_API_KEY_5`. Only `GEMINI_API_KEY` is required for speech scoring;
-   the other keys are optional fallbacks. Add only keys configured in Google
-   AI Studio. Speech-scoring requests rotate their starting Gemini key on each
-   warm serverless instance and try other keys/models after quota or service
-   errors.
-   Providers are a failover chain, not a voting system: the first valid
-   moderation decision is used, and later providers are called only if earlier
-   providers fail or return unusable data. Unauthenticated local profile saves
-   use the browser's local filter and do not call AI. The server applies a
-   fast profanity/obfuscation filter before contacting any AI provider.
+3. Configure `GEMINI_API_KEY` for direct audio assessment. Optional numbered
+   Gemini keys can be added for server-side key fallback. Add only keys created
+   in Google AI Studio. Speaking must first authenticate a Firebase ID token;
+   the audio is limited to 2.8 MiB of valid WAV data and each user is limited to five
+   scoring requests per minute. Gemini is always tried first for audio. Only
+   if it fails or reaches quota does the API call Groq Whisper (choosing the
+   first of `GROQ_API_KEY_1` and `GROQ_API_KEY_2` evenly, then trying the other
+   key on failure), and then Cloudflare Whisper.
 
-Gemini remains the primary provider for assessing speaking audio directly.
-If it cannot return a valid audio assessment, the server tries Groq Whisper
-with `GROQ_API_KEY_1`, then `GROQ_API_KEY_2`, and then Cloudflare Whisper.
 When a transcript is available, Groq text scoring is attempted with balanced
 starting-key selection, followed by Cloudflare Qwen. Transcript-only responses
 keep the same JSON fields as audio responses, but set `pronunciation`,
@@ -186,21 +179,30 @@ use `assessmentMode: "audio"` and retain numeric audio scores. If transcript
 transcription or scoring also fails, the API reports an error instead of
 inventing pronunciation scores.
 
-The profile-name and public-feedback moderation prompt supports Vietnamese
-and English (including mixed-language content) at every provider tier. API
-tokens are read only from server environment variables and are never included
-in browser requests or JSON responses.
+Text moderation applies a backend profanity/teencode/obfuscation filter before
+calling AI, uses a strict Vietnamese/English prompt, and fails closed if
+Groq/Cloudflare are unavailable. Feedback is limited to 500 characters and
+requires a signed-in user; moderation and Speaking requests are limited to five
+calls per user per minute and 20 AI calls per client IP per minute using
+Firestore-backed counters. IP extraction uses the Vercel `x-real-ip` header,
+then the rightmost valid `x-forwarded-for` address, then the socket address.
+Provider responses
+are normalized to the same `{ allowed: boolean }` moderation result or the same
+Speaking `result` JSON shape. Secret keys are read only by serverless functions
+and never included in browser code, requests, or responses. Firebase Web
+configuration is public by design; it is not an AI provider secret.
 
-The Cloudflare tier is optional until both Cloudflare variables are configured.
-The moderation chain fails closed with a retry message if every configured
-provider is unavailable; new profiles use a generic public name until their
-name can be checked.
-After a moderation key receives HTTP 429, that key is skipped for up to one minute
-on the same warm serverless instance to avoid repeating requests that cannot
-succeed. This cooldown is best-effort and is not shared across instances.
-After changing Vercel environment variables, create a new deployment so the
-serverless functions receive the updated values; pushing a commit to the
-connected production branch also triggers a deployment. Multiple
-keys from the same Google Cloud project may share quota and will not necessarily
-increase throughput. Run `npm run test:gemini` to test the Gemini key fallback
-logic without making real API calls.
+Publish Firestore Rules after deploying with `firebase deploy --only firestore:rules`.
+Client writes to profiles, farms, scores, reward ledgers, feedback and rate-limit
+records are denied; privileged updates use the Admin API. Learning streak/game
+state and practice history are saved locally because client-submitted values
+cannot securely establish a score or reward. Existing private attempt records
+remain owner-readable but are no longer writable from clients. Public
+leaderboards, feedback and poll totals remain readable.
+
+Vercel applies `nosniff`, frame denial, strict referrer policy, and a
+Permissions-Policy allowing microphone access only to the same origin while
+disabling camera and geolocation. After changing environment variables or
+Firestore Rules, redeploy the Vercel app and publish the Rules respectively.
+Run `npm run test:moderation`, `node --test tests/score-pronunciation.test.js`,
+and `npm run check` to verify the API fallback, limits, and syntax locally.
