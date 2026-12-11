@@ -16,18 +16,24 @@
     ["Ứng xử khi gặp sự cố","Khi máy lỗi hoặc mất dữ liệu, giữ bình tĩnh, ghi lại hiện tượng, khởi động lại hoặc hỏi người lớn/người có thẩm quyền.",["khởi động lại","báo sự cố","sao lưu","kiểm tra kết nối"]]
   ];
   function make(unitIndex, unit, index) {
-    const n = index + 1, stage = Math.floor(index / 5), v = index % 5;
+    const n = index + 1, v = index % 5;
     const base = unit[2][v % unit[2].length];
+    const unitTerms = new Set(unit[2]);
+    const distractors = units.flatMap((otherUnit, otherIndex) =>
+      otherIndex === unitIndex ? [] : otherUnit[2]
+    ).filter((term) => !unitTerms.has(term));
+    const choices = [base];
+    for (let offset = index; choices.length < 4; offset += 1) {
+      const distractor = distractors[offset % distractors.length];
+      if (!choices.includes(distractor)) choices.push(distractor);
+    }
     const stems = [
-      `Trong bài “${unit[0]}”, khái niệm nào phù hợp với: ${base}?`,
-      `Trong khi làm việc với ${base}, cần lưu ý điều gì?`,
-      `Tình huống nào thể hiện cách sử dụng đúng ${base}?`,
-      `Chọn cách xử lí hợp lí nhất liên quan đến ${base}.`
+      `Trong bài “${unit[0]}”, từ khóa nào dưới đây thuộc nhóm kiến thức trọng tâm?`,
+      `Từ khóa nào được xếp vào nội dung bài “${unit[0]}”?`,
+      `Khi ôn bài “${unit[0]}”, cần nhớ thuật ngữ nào dưới đây?`,
+      `Thuật ngữ nào dưới đây gắn trực tiếp với bài “${unit[0]}”?`
     ];
-    const answer = base;
-    const choices = [base, unit[2][(v + 1) % unit[2].length], unit[2][(v + 2) % unit[2].length], unit[2][(v + 3) % unit[2].length]];
-    const explanation = unit[1];
-    return q(`t6-b${String(unitIndex + 1).padStart(2,"0")}-q${String(n).padStart(2,"0")}`, levels[index], stems[stage], choices, 0, explanation);
+    return q(`t6-b${String(unitIndex + 1).padStart(2,"0")}-q${String(n).padStart(2,"0")}`, levels[index], stems[Math.floor(index / 5)], choices, 0, unit[1]);
   }
   const lessons = units.map((unit, i) => ({id:`tinhoc6-bai-${i+1}`, title:`Bài ${i+1}: ${unit[0]}`, area:unit[0], theory:unit[1], exercises:Array.from({length:20},(_,j)=>make(i,unit,j))}));
   register(6,"tinhoc",{title:"Tin học 6 · Định hướng tin học",lessons,exams:[

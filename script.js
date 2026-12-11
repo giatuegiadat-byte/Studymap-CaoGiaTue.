@@ -2881,7 +2881,8 @@ function taoDeHonHop(bank, soLuong, soCauDienDapAn, uuTienCauKho = false) {
   const candidates = xaoTron(questions
     .map((question, index) => ({ question, index }))
     .filter(({ question }) => question.skill !== "noi" && Array.isArray(question.options)
-      && Number.isInteger(question.answer) && question.options[question.answer])
+      && Number.isInteger(question.answer) && question.options[question.answer]
+      && laCauHoiDapAnSo(question))
   ).slice(0, soCauDienDapAn);
   const answerIndices = new Set(candidates.map(({ index }) => index));
   return questions.map((question, index) => {
@@ -2898,11 +2899,19 @@ function taoDeHonHop(bank, soLuong, soCauDienDapAn, uuTienCauKho = false) {
   return answerIndices.has(index)
     ? {
       ...randomizedQuestion,
-      question: question.question.replace(/\bchọn\b/gi, "ghi"),
       loaiCauHoi: "dien-dap-an"
     }
     : randomizedQuestion;
   });
+}
+
+function laCauHoiDapAnSo(cauHoi) {
+  const prompt = cauHoi.question.normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLocaleLowerCase("vi");
+  const asksForNumber = /^(?:\s*(?:hay\s+)?(?:tinh|tim|giai)\b|.*\b(?:bao nhieu|calculate|solve|how many|how much)\b)/i;
+  return /\d/.test(cauHoi.options[cauHoi.answer]) && asksForNumber.test(prompt);
 }
 
 function chuanHoaDapAn(value) {
@@ -3088,13 +3097,13 @@ function hienThiCauHoi() {
   } else if (cauHoi.loaiCauHoi === "dien-dap-an") {
     const huongDan = document.createElement("p");
     huongDan.className = "huong-dan-tu-luan";
-    huongDan.textContent = "Tự luận ngắn · Ghi đáp án vào ô bên dưới; với bài tính, có thể nhập số kèm đơn vị.";
+    huongDan.textContent = "Đáp án ngắn · Nhập chính xác kết quả số; có thể kèm đơn vị.";
     const input = document.createElement("textarea");
     input.className = "dap-an-tu-luan";
     input.rows = 2;
     input.maxLength = 500;
-    input.placeholder = "Nhập đáp án của bạn";
-    input.setAttribute("aria-label", "Đáp án tự luận");
+    input.placeholder = "Nhập kết quả số";
+    input.setAttribute("aria-label", "Đáp án số");
     input.disabled = daTraLoiCau;
     const button = document.createElement("button");
     button.type = "button";
