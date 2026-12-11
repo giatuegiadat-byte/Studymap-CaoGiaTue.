@@ -188,6 +188,13 @@
     return monday.toISOString().slice(0, 10);
   }
 
+  function compareLeaderboardEntries(left, right) {
+    const pointsDifference = (Number(right.points) || 0) - (Number(left.points) || 0);
+    if (pointsDifference) return pointsDifference;
+    return (Number(left.updatedAt) || 0) - (Number(right.updatedAt) || 0)
+      || left.uid.localeCompare(right.uid);
+  }
+
   function dateKey() {
     return new Date().toISOString().slice(0, 10);
   }
@@ -212,6 +219,7 @@
     const serverManagedActions = new Set([
       "profile-get",
       "profile-update",
+      "leaderboard",
       "answer-submit",
       "shop-redeem",
       "pet-sell",
@@ -271,7 +279,6 @@
       const snap = await db.collection("studyWeeklyLeaderboards").doc(`${currentWeek}_${scope}`)
         .collection("entries")
         .orderBy("points", "desc")
-        .orderBy("updatedAt", "asc")
         .limit(30)
         .get();
       const entries = snap.docs.map((doc) => {
@@ -283,9 +290,10 @@
           avatar: value.avatar || "default",
           pet: value.pet || "",
           frame: value.frame === "rainbow" ? "rainbow" : "",
-          points: Math.max(0, Number(value.points) || 0)
+          points: Math.max(0, Number(value.points) || 0),
+          updatedAt: value.updatedAt?.toMillis?.() || 0
         };
-      });
+      }).sort(compareLeaderboardEntries);
       const weekEnd = new Date(`${currentWeek}T00:00:00.000Z`);
       weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
       return { entries, week: currentWeek, weekEndsAt: weekEnd.toISOString() };
@@ -1173,9 +1181,10 @@
           avatar: value.avatar || "default",
           pet: value.pet || "",
           frame: value.frame === "rainbow" ? "rainbow" : "",
-          points: Math.max(0, Number(value.points) || 0)
+          points: Math.max(0, Number(value.points) || 0),
+          updatedAt: value.updatedAt?.toMillis?.() || 0
         };
-      });
+      }).sort(compareLeaderboardEntries);
       leaderboardSnapshotCache = { key: listenerKey, result: { entries, week: currentWeek } };
       leaderboardRequestSequence += 1;
       renderLeaderboard({ entries, week: currentWeek }, scope);
@@ -1195,7 +1204,6 @@
       .doc(`${week}_${scope}`)
       .collection("entries")
       .orderBy("points", "desc")
-      .orderBy("updatedAt", "asc")
       .limit(30)
       .onSnapshot(showSnapshot, onError);
     return true;
