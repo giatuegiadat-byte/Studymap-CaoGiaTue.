@@ -1038,6 +1038,15 @@ main {
   box-shadow: 0 10px 24px rgba(62,49,135,.07);
   animation: sf-unlock .32s ease both;
 }
+.sf-poll-public {
+  margin: 28px 0 34px;
+  scroll-margin-top: 20px;
+  box-shadow: 0 16px 38px rgba(62,49,135,.1);
+}
+.sf-poll-public > .sf-poll-head h3 { font-size: 1.15rem; }
+.sf-poll-public > .sf-poll-ballot { grid-row: 4; }
+.sf-poll-public > .sf-poll-results { grid-row: 5; }
+.sf-poll-public > .sf-feedback-details { grid-row: 4; }
 .sf-poll-anchor { display: none; }
 body.sf-poll-open { overflow: hidden; }
 .sf-poll-overlay {
@@ -1124,6 +1133,9 @@ body.sf-poll-open { overflow: hidden; }
   .sf-poll-ballot { grid-column: 1; grid-row: 4; }
   .sf-feedback-details { grid-column: 1; grid-row: 5; }
   .sf-poll-results { grid-column: 1; grid-row: 6; }
+  .sf-poll-public > .sf-poll-ballot { grid-row: 4; }
+  .sf-poll-public > .sf-feedback-details { grid-row: 5; }
+  .sf-poll-public > .sf-poll-results { grid-row: 6; }
   .sf-poll-choices { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 600px) {

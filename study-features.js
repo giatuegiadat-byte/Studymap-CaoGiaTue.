@@ -88,9 +88,11 @@
   const LOCAL_PROFILE_KEY = "studymap-profile-local-v1";
   const LOCAL_FEEDBACK_KEY = "studymap-feedback-local-v1";
   const LOCAL_POLLS_KEY = "studymap-polls-local-v1";
+  const ANONYMOUS_VOTER_KEY = "studymap-anonymous-voter-v1";
   const FARM_WEATHER_INTERVAL_MS = 30 * 60 * 1000;
   const pollStatsWarnings = new Set();
   const pollStatsSubscriptions = new Map();
+  const pollVoteSyncs = new Set();
   let app = null;
   let user = null;
   let auth = null;
@@ -112,6 +114,8 @@ let leaderboardUnsubscribe = null;
 let leaderboardListenerKey = "";
 let leaderboardSnapshotCache = null;
 let feedbackUnsubscribe = null;
+let publicFeedbackSnapshot = null;
+let publicFeedbackWarning = "";
 let profileUnsubscribe = null;
 let initialized = false;
 
@@ -2498,7 +2502,7 @@ let initialized = false;
       : "Pet đồng hành sẽ dạo chơi và cổ vũ bên nhân vật khi bạn trang bị một bạn trong hồ sơ.";
   }
 
-  async function createPoll(root, lessonId, title, insertAfter = null, revealWhenReady = false) {
+  async function createPoll(root, lessonId, title, insertAfter = null, revealWhenReady = false, publicSection = false) {
     lessonId = normalizePollId(lessonId);
     if (!root?.isConnected || [...document.querySelectorAll(".sf-poll")].some((poll) => poll.dataset.lessonId === lessonId)) return;
     const anchor = node("span", undefined, "sf-poll-anchor");
@@ -2506,25 +2510,35 @@ let initialized = false;
     anchor.setAttribute("aria-hidden", "true");
     if (insertAfter?.parentElement === root) insertAfter.after(anchor);
     else root.append(anchor);
-    const overlay = node("div", undefined, "sf-poll-overlay");
-    overlay.setAttribute("role", "presentation");
+    const overlay = publicSection ? null : node("div", undefined, "sf-poll-overlay");
+    overlay?.setAttribute("role", "presentation");
     const panel = node("section", undefined, "sf-poll");
-    panel.classList.add("sf-poll-dialog");
+    panel.classList.add(publicSection ? "sf-poll-public" : "sf-poll-dialog");
     panel.tabIndex = -1;
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("role", publicSection ? "region" : "dialog");
+    if (!publicSection) panel.setAttribute("aria-modal", "true");
     panel.dataset.lessonId = lessonId;
     const header = node("div", undefined, "sf-poll-head");
     const heading = node("h3", "💬 Chia sẻ cảm nhận");
     heading.id = `sf-poll-title-${lessonId}`;
     panel.setAttribute("aria-labelledby", heading.id);
-    const collapseButton = node("button", "Để sau", "sf-poll-toggle");
-    collapseButton.type = "button";
-    collapseButton.setAttribute("aria-expanded", "true");
-    header.append(heading, collapseButton);
+    const collapseButton = publicSection ? null : node("button", "Để sau", "sf-poll-toggle");
+    if (collapseButton) {
+      collapseButton.type = "button";
+      collapseButton.setAttribute("aria-expanded", "true");
+      header.append(heading, collapseButton);
+    } else {
+      heading.textContent = "💬 Góp ý & đánh giá StudyMap";
+      panel.setAttribute("aria-label", "Góp ý và đánh giá công khai StudyMap");
+      header.append(heading);
+    }
     panel.append(header);
-    panel.append(node("p", `Sau "${title}", bạn yêu thích điểm nào? Có thể bỏ qua hoặc thu gọn.`));
-    panel.append(node("small", "Không bắt buộc · Có thể chọn nhiều điểm yêu thích", "sf-poll-hint"));
+    panel.append(node("p", publicSection
+      ? "Bạn thấy StudyMap thế nào? Bình chọn và xem kết quả chung của mọi người."
+      : `Sau "${title}", bạn yêu thích điểm nào? Có thể bỏ qua hoặc thu gọn.`));
+    panel.append(node("small", publicSection
+      ? "Không cần đăng nhập để bình chọn. Mỗi trình duyệt được ghi nhận một lượt."
+      : "Không bắt buộc · Có thể chọn nhiều điểm yêu thích", "sf-poll-hint"));
     const choices = node("div", undefined, "sf-poll-choices");
     Object.entries(OPTION_LABELS).forEach(([key, label]) => {
       const wrapper = node("label", undefined, "sf-poll-option");
@@ -2552,8 +2566,10 @@ let initialized = false;
     satisfactionLabel.append(satisfaction);
     const voteButton = node("button", "Gửi bình chọn", "nut-chinh");
     voteButton.type = "button";
-    const skipButton = node("button", "Bỏ qua", "nut-phu");
-    skipButton.type = "button";
+    const skipButton = publicSection ? null : node("button", "Bỏ qua", "nut-phu");
+    if (skipButton) {
+      skipButton.type = "button";
+    }
     const voteStatus = node("p", "", "sf-status");
     voteStatus.setAttribute("role", "status");
     voteStatus.setAttribute("aria-live", "polite");
@@ -2585,15 +2601,20 @@ let initialized = false;
     details.append(summary, form, feedbackSection);
     const ballot = node("div", undefined, "sf-poll-ballot");
     const actions = node("div", undefined, "sf-poll-actions");
-    actions.append(voteButton, skipButton);
+    actions.append(voteButton);
+    if (skipButton) actions.append(skipButton);
     ballot.append(choices, satisfactionLabel, actions, voteStatus);
     panel.append(ballot, stats, details);
     stats.append(node("strong", "Đang tải thống kê bình chọn…"));
     feedbackList.append(node("li", "Đang tải góp ý…"));
-    overlay.append(panel);
-    document.body.append(overlay);
+    if (publicSection) {
+      root.append(panel);
+    } else {
+      overlay.append(panel);
+      document.body.append(overlay);
+    }
     const openDialog = () => {
-      if (!panel.isConnected) return;
+      if (publicSection || !panel.isConnected) return;
       if (panel.parentElement !== overlay) overlay.append(panel);
       panel.classList.remove("sf-collapsed");
       collapseButton.textContent = "Để sau";
@@ -2603,6 +2624,7 @@ let initialized = false;
       window.requestAnimationFrame(() => panel.focus({ preventScroll: true }));
     };
     const deferDialog = () => {
+      if (publicSection) return;
       if (panel.parentElement === overlay && anchor.isConnected) anchor.after(panel);
       panel.classList.add("sf-collapsed");
       collapseButton.textContent = "Mở đánh giá";
@@ -2616,33 +2638,35 @@ let initialized = false;
       if (panel.parentElement === overlay) deferDialog();
       else openDialog();
     };
-    overlay.addEventListener("click", (event) => {
+    overlay?.addEventListener("click", (event) => {
       if (event.target === overlay) deferDialog();
     });
-    panel.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        deferDialog();
-        return;
-      }
-      if (event.key === "Tab") {
-        const focusable = [...panel.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary")]
-          .filter((element) => element.getClientRects().length > 0);
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (!first || !last) {
+    if (!publicSection) {
+      panel.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
           event.preventDefault();
-        } else if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
+          deferDialog();
+          return;
         }
-      }
-    });
-    collapseButton.addEventListener("click", toggleDialog);
-    skipButton.addEventListener("click", deferDialog);
+        if (event.key === "Tab") {
+          const focusable = [...panel.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary")]
+            .filter((element) => element.getClientRects().length > 0);
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (!first || !last) {
+            event.preventDefault();
+          } else if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+      });
+    }
+    collapseButton?.addEventListener("click", toggleDialog);
+    skipButton?.addEventListener("click", deferDialog);
     voteButton.addEventListener("click", async () => {
       const selected = [...choices.querySelectorAll("input:checked")].map((input) => input.value);
       if (!selected.length) {
@@ -2657,33 +2681,37 @@ let initialized = false;
       }
       voteButton.disabled = true;
       try {
-        let savedLocally = !user;
-        if (user) {
-          try {
-            await api("poll-vote", { lessonId, choices: selected, satisfaction: rating });
-          } catch (error) {
-            if (error.status === 409) throw error;
-            console.error("Không gửi được bình chọn lên máy chủ; sẽ lưu trên thiết bị này:", error);
-            savedLocally = true;
-          }
+        let savedLocally = false;
+        try {
+          const anonymousId = user ? undefined : getAnonymousVoterId();
+          await api("poll-vote", {
+            lessonId,
+            choices: selected,
+            satisfaction: rating,
+            ...(anonymousId ? { anonymousId } : {})
+          }, !user);
+        } catch (error) {
+          if (error.status === 409) throw error;
+          console.error("Không gửi được bình chọn lên máy chủ; sẽ lưu trên thiết bị này:", error);
+          savedLocally = true;
+          saveLocalPollVote(lessonId, selected, rating);
         }
-        if (savedLocally) saveLocalPollVote(lessonId, selected, rating);
         void renderPollStats(stats, lessonId, pollStatsSubscriptions.get(lessonId)?.stats || null);
         choices.classList.add("an");
         satisfactionLabel.classList.add("an");
         voteButton.classList.add("an");
-        skipButton.classList.add("an");
+        skipButton?.classList.add("an");
         showNotice(savedLocally
           ? user
             ? "Cảm ơn bạn! Máy chủ chưa nhận được bình chọn; bình chọn đã lưu trên thiết bị này và chưa được tính vào thống kê chung."
-            : "Cảm ơn bạn! Bình chọn đã lưu trên thiết bị này. Đăng nhập Google để đóng góp vào thống kê chung."
+            : "Cảm ơn bạn! Bình chọn đã lưu trên thiết bị này và sẽ được đồng bộ lên thống kê chung khi kết nối lại."
           : "Cảm ơn bạn đã bình chọn. Thống kê chung đã được cập nhật.", false, voteStatus);
       } catch (error) {
         if (error.status === 409) {
           choices.classList.add("an");
           satisfactionLabel.classList.add("an");
           voteButton.classList.add("an");
-          skipButton.classList.add("an");
+          skipButton?.classList.add("an");
           showNotice("Bạn đã bình chọn cho bài học này rồi. Thống kê đã được cập nhật.", false, voteStatus);
           void renderPollStats(stats, lessonId, pollStatsSubscriptions.get(lessonId)?.stats || null);
           return;
@@ -2701,9 +2729,12 @@ let initialized = false;
         submit.disabled = false;
       }
     });
-    if (revealWhenReady) openDialog();
-    else deferDialog();
+    if (!publicSection) {
+      if (revealWhenReady) openDialog();
+      else deferDialog();
+    }
     setupPollStatsRealtime(stats, lessonId);
+    void syncPendingLocalPollVote(lessonId, stats);
     await loadFeedback(feedbackList);
   }
 
@@ -2728,10 +2759,58 @@ let initialized = false;
     poll.satisfactionCounts[satisfaction] = (Number(poll.satisfactionCounts[satisfaction]) || 0) + 1;
     choices.forEach((key) => { poll.options[key] = (poll.options[key] || 0) + 1; });
     poll.voted = true;
+    poll.pendingVote = { choices, satisfaction };
     all[lessonId] = poll;
     if (!writeLocal(LOCAL_POLLS_KEY, all)) {
       throw new Error("Không lưu được bình chọn trên thiết bị. Hãy kiểm tra dung lượng trình duyệt rồi thử lại.");
     }
+  }
+
+  function getAnonymousVoterId() {
+    try {
+      const existing = localStorage.getItem(ANONYMOUS_VOTER_KEY);
+      if (validDocumentId(existing, 80)) return existing;
+      const generated = window.crypto?.randomUUID?.().replace(/-/g, "");
+      if (!generated) throw new Error("Trình duyệt không hỗ trợ tạo mã bình chọn an toàn.");
+      localStorage.setItem(ANONYMOUS_VOTER_KEY, generated);
+      return generated;
+    } catch (error) {
+      console.error("Không tạo được mã bình chọn trên thiết bị:", error);
+      throw new Error("Không lưu được mã bình chọn trên thiết bị. Hãy bật bộ nhớ trình duyệt rồi thử lại.");
+    }
+  }
+
+  async function syncPendingLocalPollVote(lessonId, container) {
+    if (pollVoteSyncs.has(lessonId)) return;
+    const all = readLocal(LOCAL_POLLS_KEY, {});
+    const local = all[lessonId];
+    if (!local?.voted || Number(local.votes) !== 1) return;
+    const pending = local.pendingVote || {
+      choices: Object.keys(local.options || {}).filter((key) => Number(local.options[key]) > 0),
+      satisfaction: Object.keys(local.satisfactionCounts || {})
+        .find((rating) => Number(local.satisfactionCounts[rating]) > 0)
+    };
+    if (!pending.choices?.length || !Number.isInteger(Number(pending.satisfaction))) return;
+    pollVoteSyncs.add(lessonId);
+    try {
+      const anonymousId = user ? undefined : getAnonymousVoterId();
+      await api("poll-vote", {
+        lessonId,
+        choices: pending.choices,
+        satisfaction: Number(pending.satisfaction),
+        ...(anonymousId ? { anonymousId } : {})
+      }, !user);
+    } catch (error) {
+      if (error.status !== 409) {
+        console.warn("Chưa đồng bộ được bình chọn đã lưu trên thiết bị:", error.message);
+        return;
+      }
+    } finally {
+      pollVoteSyncs.delete(lessonId);
+    }
+    const latest = readLocal(LOCAL_POLLS_KEY, {});
+    delete latest[lessonId];
+    if (writeLocal(LOCAL_POLLS_KEY, latest)) void renderPollStats(container, lessonId);
   }
 
   function isBackendUnavailable(error) {
@@ -2782,9 +2861,10 @@ let initialized = false;
         ]))
       };
     }
+    const sharedStatsLabel = lessonId === "general" ? "Thống kê chung StudyMap" : "Thống kê chung";
     const statsLabel = local.votes
-        ? remoteAvailable ? "Thống kê chung + lượt trên thiết bị này" : "Thống kê trên thiết bị này"
-        : remoteAvailable ? "Thống kê chung" : "Chưa kết nối được thống kê chung";
+        ? remoteAvailable ? `${sharedStatsLabel} + lượt trên thiết bị này` : "Thống kê trên thiết bị này"
+        : remoteAvailable ? sharedStatsLabel : "Chưa kết nối được thống kê chung";
     container.replaceChildren(node("strong", `${statsLabel} · ${stats.votes || 0} lượt bình chọn`));
     const satisfactionCounts = stats.satisfactionCounts || {};
     const ratedVotes = [1, 2, 3, 4, 5].reduce((total, rating) => total + (Number(satisfactionCounts[rating]) || 0), 0);
@@ -2792,7 +2872,7 @@ let initialized = false;
     satisfactionHeading.append(
       node("strong", "Mức độ hài lòng"),
       node("span", stats.votes
-          ? `Trung bình ${Number(stats.satisfaction) || 0}/5 · ${ratedVotes} lượt có phân loại`
+          ? `Trung bình ${Number(stats.satisfaction) || 0}/5 · ${ratedVotes} lượt đánh giá`
           : "Chưa có lượt đánh giá")
     );
     container.append(satisfactionHeading);
@@ -2906,7 +2986,10 @@ let initialized = false;
       if (!subscription.baseLoaded || !subscription.shardsLoaded) return;
       subscription.stats = combinePollStats(subscription.base, subscription.shards);
       for (const target of subscription.containers) {
-        if (target.isConnected) void renderPollStats(target, lessonId, subscription.stats);
+        if (target.isConnected) {
+          void renderPollStats(target, lessonId, subscription.stats);
+          void syncPendingLocalPollVote(lessonId, target);
+        }
         else subscription.containers.delete(target);
       }
       if (subscription.base.votes > 0 && !subscription.base.satisfactionCounts && !subscription.migrationStarted) {
@@ -3101,7 +3184,12 @@ let initialized = false;
     const stored = readLocal(LOCAL_FEEDBACK_KEY, []);
     const localItems = Array.isArray(stored) ? stored : [];
     renderFeedbackList(list, localItems, "Đang kết nối góp ý công khai…");
-    if (feedbackUnsubscribe) return;
+    if (feedbackUnsubscribe) {
+      if (publicFeedbackSnapshot) {
+        renderFeedbackList(list, publicFeedbackSnapshot, publicFeedbackWarning);
+      }
+      return;
+    }
     if (!window.firebase?.firestore) {
       renderFeedbackList(list, localItems, "Firebase chưa sẵn sàng; chỉ hiển thị góp ý trên thiết bị này.");
       return;
@@ -3115,6 +3203,8 @@ let initialized = false;
       const merged = [...publicItems, ...currentLocalItems]
         .filter((item) => item && typeof item.text === "string" && isCivilFeedback(item.text))
         .slice(0, 20);
+      publicFeedbackSnapshot = merged;
+      publicFeedbackWarning = warning;
       document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
         renderFeedbackList(feedbackList, merged, warning);
       });
@@ -3238,6 +3328,10 @@ let initialized = false;
     auth = currentAuth();
     createHub();
     createHeartModal();
+    const publicFeedbackRoot = document.querySelector("#trang-chu main.container");
+    if (publicFeedbackRoot) {
+      void createPoll(publicFeedbackRoot, "general", "StudyMap", null, false, true);
+    }
     watchLessonCompletion();
     window.setInterval(refreshVisiblePolls, 30_000);
     document.addEventListener("visibilitychange", refreshVisiblePolls);

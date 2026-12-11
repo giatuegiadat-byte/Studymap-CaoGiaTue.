@@ -429,13 +429,19 @@ async function handler(req, res) {
     return json(res, 400, { error: "Nội dung yêu cầu JSON không hợp lệ." });
   }
   const { action } = req.body;
-  const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list"]);
+  const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list", "poll-vote"]);
   let app;
   try {
     app = await firebase();
     const db = getFirestore(app);
-    const user = publicActions.has(action) ? null : await authenticatedUser(req, app);
+    const hasAuthorization = String(headers.authorization || "").startsWith("Bearer ");
+    const user = publicActions.has(action) && !(action === "poll-vote" && hasAuthorization)
+      ? null
+      : await authenticatedUser(req, app);
     if (!publicActions.has(action) && !user) return json(res, 401, { error: "Vui lòng đăng nhập lại bằng Google." });
+    if (action === "poll-vote" && !user && !validDocumentId(req.body.anonymousId, 80)) {
+      return json(res, 400, { error: "Không xác định được thiết bị bình chọn. Hãy tải lại trang rồi thử lại." });
+    }
     const uid = user?.uid;
 
     if (action === "leaderboard") {
@@ -836,16 +842,18 @@ async function handler(req, res) {
         return json(res, 400, { error: "Chọn ít nhất một điểm yêu thích và mức độ hài lòng từ 1 đến 5." });
       }
       const pollRef = db.collection("studyPolls").doc(lessonId);
-      const voterRef = db.collection("studyPollVoters").doc(`${uid}_${lessonId}`);
-      const legacyVoteRef = db.collection("studyPollVotes").doc(`${uid}_${lessonId}`);
+      const anonymousVote = !uid && validDocumentId(req.body.anonymousId, 80);
+      const voterId = anonymousVote ? `anonymous-${req.body.anonymousId}` : `user-${uid}`;
+      const voterRef = db.collection("studyPollVoters").doc(`${voterId}_${lessonId}`);
+      const legacyVoteRef = uid && !anonymousVote
+        ? db.collection("studyPollVotes").doc(`${uid}_${lessonId}`)
+        : null;
       const shardRef = pollRef.collection("shards").doc(String(crypto.randomInt(POLL_SHARD_COUNT)));
       const result = await db.runTransaction(async (transaction) => {
-        const [voter, legacyVote, shard] = await Promise.all([
-          transaction.get(voterRef),
-          transaction.get(legacyVoteRef),
-          transaction.get(shardRef)
-        ]);
-        if (voter.exists || legacyVote.exists) return { duplicate: true };
+        const reads = [transaction.get(voterRef), transaction.get(shardRef)];
+        if (legacyVoteRef) reads.push(transaction.get(legacyVoteRef));
+        const [voter, shard, legacyVote] = await Promise.all(reads);
+        if (voter.exists || legacyVote?.exists) return { duplicate: true };
         const data = shard.exists ? shard.data() : { counts: {}, votes: 0, satisfactionTotal: 0, satisfactionCounts: {} };
         const counts = { ...(data.counts || {}) };
         choices.forEach((choice) => { counts[choice] = (Number(counts[choice]) || 0) + 1; });
@@ -859,7 +867,8 @@ async function handler(req, res) {
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
         transaction.create(voterRef, {
-          uid, lessonId, choices, satisfaction, shardId: shardRef.id, createdAt: FieldValue.serverTimestamp()
+          ...(anonymousVote ? { anonymous: true } : { uid }),
+          lessonId, choices, satisfaction, shardId: shardRef.id, createdAt: FieldValue.serverTimestamp()
         });
         return { duplicate: false };
       });
