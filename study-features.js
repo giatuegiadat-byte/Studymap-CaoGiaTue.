@@ -3362,14 +3362,10 @@
 
   function setupQuickNavigation() {
     const scrollToTarget = (target) => {
-      const nav = document.querySelector(".home-quick-nav");
-      const topOffset = (nav?.getBoundingClientRect().height || 0) + 16;
-      const top = target.getBoundingClientRect().top + window.scrollY - topOffset;
-      const root = document.documentElement;
-      const scrollBehavior = root.style.scrollBehavior;
-      root.style.scrollBehavior = "auto";
-      window.scrollTo(0, Math.max(0, top));
-      root.style.scrollBehavior = scrollBehavior;
+      target.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start"
+      });
     };
     const targetIds = new Set(["sf-open-farm", "sf-board-card"]);
     document.addEventListener("click", (event) => {
