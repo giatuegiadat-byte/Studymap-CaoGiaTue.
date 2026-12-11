@@ -53,15 +53,20 @@ leaderboard writes. If `/api/study` returns a Vercel
 project uses Node.js 22, and confirm the Firebase Admin environment variables
 above are set for the Production environment before redeploying.
 
-After a curriculum lesson or practice test is completed, its optional poll
-appears at the end of that activity. Signed-in learning rewards, votes, and
-learning feedback are recorded in Firestore; leaderboard, feedback lists, and
-poll totals update from Firestore changes without periodic API polling. Each
-poll vote is protected by a per-user transaction and written to one of 32
-counter shards, avoiding a single shared-counter write bottleneck. Votes
-made while signed out or while the API is unavailable are explicitly kept on
-that browser only and are not represented as shared cloud votes. On wider
-screens, the ballot and feedback form sit
+The public StudyMap feedback poll appears on the home page; optional lesson
+polls appear after a curriculum lesson or practice test. Signed-in learning
+rewards, votes, and learning feedback are recorded in Firestore; leaderboard,
+feedback lists, and poll totals update from Firestore changes without periodic
+API polling. Each
+poll vote is protected by a transaction and written to one of 32 counter
+shards, avoiding a single shared-counter write bottleneck. Signed-in votes are
+deduplicated by Firebase user ID. Signed-out votes are accepted by the Admin
+API and deduplicated by a random browser ID stored in local storage; this is a
+best-effort duplicate check, not strong abuse prevention, because clearing
+browser storage or switching browsers can create another ID. If the API is
+unavailable, a pending vote is kept on that browser and retried when the poll
+loads again; it is not shown as a shared vote until the API accepts it. On
+wider screens, the ballot and feedback form sit
 side by side above the poll statistics; narrow screens stack them for easier
 touch use. Feedback text and display names are checked in the browser and
 again by the Admin API; direct browser writes to `studyFeedback` are denied by

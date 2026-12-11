@@ -439,6 +439,9 @@ async function handler(req, res) {
       ? null
       : await authenticatedUser(req, app);
     if (!publicActions.has(action) && !user) return json(res, 401, { error: "Vui lòng đăng nhập lại bằng Google." });
+    if (action === "poll-vote" && hasAuthorization && !user) {
+      return json(res, 401, { error: "Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại rồi thử bình chọn." });
+    }
     if (action === "poll-vote" && !user && !validDocumentId(req.body.anonymousId, 80)) {
       return json(res, 400, { error: "Không xác định được thiết bị bình chọn. Hãy tải lại trang rồi thử lại." });
     }
@@ -843,7 +846,7 @@ async function handler(req, res) {
       }
       const pollRef = db.collection("studyPolls").doc(lessonId);
       const anonymousVote = !uid && validDocumentId(req.body.anonymousId, 80);
-      const voterId = anonymousVote ? `anonymous-${req.body.anonymousId}` : `user-${uid}`;
+      const voterId = anonymousVote ? `anonymous-${req.body.anonymousId}` : uid;
       const voterRef = db.collection("studyPollVoters").doc(`${voterId}_${lessonId}`);
       const legacyVoteRef = uid && !anonymousVote
         ? db.collection("studyPollVotes").doc(`${uid}_${lessonId}`)
