@@ -535,7 +535,7 @@ let initialized = false;
       if (!seed || !Number.isInteger(slot) || slot < 0 || slot >= 6 || state.plots[slot]) throw new Error("Ô đất hoặc hạt giống chưa sẵn sàng.");
       if ((Number(state.seeds[seedId]) || 0) <= 0) throw new Error("Bạn chưa có hạt giống phù hợp.");
       state.seeds[seedId] -= 1;
-      state.plots[slot] = { seedId, kind: seed.rarity === "common" ? "common" : "rare", plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
+      state.plots[slot] = { seedId, kind: seed.rarity === "common" ? "common" : "rare", plantedAt: now, wateredAt: 0, lastSeedAt: now };
     } else if (operation === "water") {
       const slot = Number(extra.slot);
       if (!Number.isInteger(slot) || slot < 0 || slot >= 6) throw new Error("Ô đất này không hợp lệ.");
@@ -549,11 +549,11 @@ let initialized = false;
       const seed = FARM_CATALOG.seeds.find((item) => item.id === crop?.seedId);
       const growTime = seed?.growMs || (crop?.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000);
       if (!crop || now - crop.plantedAt < growTime) throw new Error("Cây vẫn đang lớn.");
-      if (!crop.wateredAt && state.weather !== "rain") throw new Error("Cây cần được tưới trước khi thu hoạch.");
+      if (!crop.wateredAt) throw new Error("Cây cần được tưới trước khi thu hoạch.");
       const produce = seed?.id || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
       state.produce[produce] = Math.min(999, (Number(state.produce[produce]) || 0) + 1);
       state.plots[slot] = seed?.harvest === "multiple"
-        ? { ...crop, plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastHarvestAt: now }
+        ? { ...crop, plantedAt: now, wateredAt: 0, lastHarvestAt: now }
         : null;
     } else if (operation === "buy-animal") {
       const costs = { chicken: 12, cow: 35, sheep: 28, bee: 24, rabbit: 20 };
@@ -1791,7 +1791,7 @@ let initialized = false;
       if (!seed || !Number.isInteger(slot) || slot < 0 || slot >= 6 || state.plots[slot]) throw new Error("Ô đất hoặc hạt giống chưa sẵn sàng.");
       if ((Number(state.seeds[seedId]) || 0) <= 0) throw new Error("Bạn chưa có hạt giống phù hợp.");
       state.seeds[seedId] -= 1;
-      state.plots[slot] = { seedId, kind: seed.rarity === "common" ? "common" : "rare", plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
+      state.plots[slot] = { seedId, kind: seed.rarity === "common" ? "common" : "rare", plantedAt: now, wateredAt: 0, lastSeedAt: now };
     } else if (operation === "water") {
       const slot = Number(extra.slot);
       if (!Number.isInteger(slot) || slot < 0 || slot >= 6) throw new Error("Ô đất này không hợp lệ.");
@@ -1805,11 +1805,11 @@ let initialized = false;
       const seed = FARM_CATALOG.seeds.find((item) => item.id === crop?.seedId);
       const growTime = seed?.growMs || (crop?.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000);
       if (!crop || now - crop.plantedAt < growTime) throw new Error("Cây vẫn đang lớn.");
-      if (!crop.wateredAt && state.weather !== "rain") throw new Error("Cây cần được tưới trước khi thu hoạch.");
+      if (!crop.wateredAt) throw new Error("Cây cần được tưới trước khi thu hoạch.");
       const produce = seed?.id || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
       state.produce[produce] = Math.min(999, (Number(state.produce[produce]) || 0) + 1);
       state.plots[slot] = seed?.harvest === "multiple"
-        ? { ...crop, plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastHarvestAt: now }
+        ? { ...crop, plantedAt: now, wateredAt: 0, lastHarvestAt: now }
         : null;
     } else if (operation === "remove-crop") {
       const slot = Number(extra.slot);
@@ -2050,6 +2050,7 @@ let initialized = false;
         const percent = Math.min(100, Math.floor((Date.now() - crop.plantedAt) / growth * 100));
         plot.dataset.plantedAt = String(crop.plantedAt);
         plot.dataset.growthMs = String(growth);
+        plot.dataset.watered = crop.wateredAt ? "true" : "false";
         plot.dataset.cropName = cropSeed?.name || "Cây trồng";
         const progress = node("div", undefined, "sf-crop-progress");
         progress.setAttribute("role", "progressbar");
@@ -2061,7 +2062,7 @@ let initialized = false;
         fill.style.width = `${percent}%`;
         progress.append(fill);
         plot.append(node("small", `${cropSeed?.name || "Cây trồng"} · ${percent >= 100 ? "Trưởng thành" : `Đang lớn · ${percent}%`}`, "sf-crop-label"), progress);
-        if (!crop.wateredAt && farm.weather !== "rain") {
+        if (!crop.wateredAt) {
           const water = node("button", "💧 Tưới nước", "sf-game-action");
           water.type = "button";
           water.addEventListener("click", () => farmAction("water", { slot }));
@@ -2071,12 +2072,38 @@ let initialized = false;
         harvest.textContent = cropSeed?.harvest === "multiple" ? "🧺 Thu hoạch quả" : "🧺 Thu hoạch cây";
         harvest.type = "button";
         harvest.dataset.action = "harvest";
-        harvest.disabled = percent < 100;
-        harvest.addEventListener("click", () => farmAction("harvest", { slot }));
+        harvest.disabled = percent < 100 || !crop.wateredAt;
+        const harvestLabel = harvest.textContent;
+        harvest.addEventListener("click", async () => {
+          if (harvest.disabled || harvest.getAttribute("aria-busy") === "true") return;
+          harvest.disabled = true;
+          harvest.setAttribute("aria-busy", "true");
+          harvest.textContent = "⏳ Đang thu hoạch…";
+          await farmAction("harvest", { slot });
+          if (harvest.isConnected) {
+            harvest.removeAttribute("aria-busy");
+            harvest.textContent = harvestLabel;
+            harvest.disabled = percent < 100 || !crop.wateredAt;
+          }
+        });
         plot.append(harvest);
-        const shovel = node("button", "🪏 Nhổ cây", "sf-game-action sf-shovel-action");
+        const shovel = node("button", "Nhổ cây", "sf-game-action sf-shovel-action");
         shovel.type = "button";
         shovel.title = "Mỗi khu vườn có một chiếc xẻng dùng mãi mãi. Nhổ cây sẽ không hoàn lại hạt giống.";
+        const shovelIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        shovelIcon.setAttribute("viewBox", "0 0 24 24");
+        shovelIcon.setAttribute("aria-hidden", "true");
+        shovelIcon.classList.add("sf-shovel-icon");
+        const shovelBlade = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        shovelBlade.setAttribute("d", "M6.2 3.2a4 4 0 0 1 5.7 0l1.7 1.7-7 7-1.7-1.7a4 4 0 0 1 1.3-7Z");
+        const shovelHandle = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        shovelHandle.setAttribute("d", "m11.2 7.6 8.6 8.6m-2.7 3.1 3.8-3.8");
+        shovelHandle.setAttribute("fill", "none");
+        shovelHandle.setAttribute("stroke", "currentColor");
+        shovelHandle.setAttribute("stroke-width", "2.4");
+        shovelHandle.setAttribute("stroke-linecap", "round");
+        shovelIcon.append(shovelBlade, shovelHandle);
+        shovel.prepend(shovelIcon);
         shovel.addEventListener("click", () => {
           if (!window.confirm(`Nhổ ${cropSeed?.name || "cây này"} khỏi ô ${slot + 1}? Cây sẽ bị bỏ và không hoàn lại hạt giống.`)) return;
           void farmAction("remove-crop", { slot });
@@ -2148,7 +2175,9 @@ let initialized = false;
       if (label) label.textContent = `${plot.dataset.cropName || "Cây trồng"} · ${percent >= 100 ? "Trưởng thành" : `Đang lớn · ${percent}%`}`;
       if (progress) progress.setAttribute("aria-valuenow", String(percent));
       if (fill) fill.style.width = `${percent}%`;
-      if (harvest) harvest.disabled = percent < 100;
+      if (harvest && harvest.getAttribute("aria-busy") !== "true") {
+        harvest.disabled = percent < 100 || plot.dataset.watered !== "true";
+      }
     });
     updateEggIncubationProgress();
     updateFarmAnimalActions();

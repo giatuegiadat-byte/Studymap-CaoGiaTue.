@@ -2969,6 +2969,9 @@ body {
 .sf-game-action { padding: 7px 10px; border: 1px solid #d5e6ca; border-radius: 10px; background: #fff; color: #4c7846; font: inherit; font-size: .73rem; font-weight: 800; cursor: pointer; transition: transform .15s ease,background .15s ease; }
 .sf-game-action:hover:not(:disabled) { transform: translateY(-1px); background: #f2faeb; }
 .sf-game-action:disabled { opacity: .46; cursor: not-allowed; }
+.sf-game-action[aria-busy="true"] { opacity: .82; cursor: progress; }
+.sf-shovel-action { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.sf-shovel-icon { width: 1.15em; height: 1.15em; flex: 0 0 1.15em; fill: currentColor; }
 .sf-farm-note { position: relative; z-index: 1; margin: -4px 17px -5px; color: #607955; font-size: .73rem; line-height: 1.5; }
 .sf-farm-toolbar, .sf-animal-toolbar { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: end; gap: 9px; margin: 0 17px; }
 .sf-farm-toolbar label, .sf-animal-toolbar label { display: grid; flex: 1 1 200px; gap: 5px; color: #597151; font-size: .75rem; font-weight: 800; }

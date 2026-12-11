@@ -1176,7 +1176,7 @@ async function handler(req, res) {
           }
           if ((Number(state.seeds[seedId]) || 0) <= 0) return { error: "Bạn chưa có hạt giống phù hợp." };
           state.seeds[seedId] -= 1;
-          state.plots[slot] = { seedId, kind: seed.rarity === "common" ? "common" : "rare", plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastSeedAt: now };
+          state.plots[slot] = { seedId, kind: seed.rarity === "common" ? "common" : "rare", plantedAt: now, wateredAt: 0, lastSeedAt: now };
         } else if (operation === "water") {
           const slot = Math.floor(Number(req.body.slot));
           if (!Number.isInteger(Number(req.body.slot)) || slot < 0 || slot >= 6 || !state.plots[slot]) {
@@ -1193,11 +1193,11 @@ async function handler(req, res) {
           const seed = SEEDS_BY_ID.get(crop.seedId);
           const growTime = seed?.growMs || (crop.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000);
           if (now - crop.plantedAt < growTime) return { error: "Cây vẫn đang lớn, mình chờ thêm một chút nhé." };
-          if (!crop.wateredAt && state.weather !== "rain") return { error: "Cây cần được tưới trước khi thu hoạch." };
+          if (!crop.wateredAt) return { error: "Cây cần được tưới trước khi thu hoạch." };
           const produceId = seed?.id || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
           state.produce[produceId] = Math.min(999, (Number(state.produce[produceId]) || 0) + 1);
           state.plots[slot] = seed?.harvest === "multiple"
-            ? { ...crop, plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastHarvestAt: now }
+            ? { ...crop, plantedAt: now, wateredAt: 0, lastHarvestAt: now }
             : null;
         } else if (operation === "buy-animal") {
           const kind = String(req.body.kind || "");
