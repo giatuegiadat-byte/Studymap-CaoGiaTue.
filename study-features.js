@@ -1868,6 +1868,30 @@ let initialized = false;
     return state;
   }
 
+  function createRoamingFarmAnimal(icon, label, index, speed, kind) {
+    const roamingAnimal = node("span", undefined, "sf-roaming-animal");
+    const body = node("span", undefined, "sf-roaming-animal-body");
+    const gaitLegs = node("span", undefined, "sf-animal-legs");
+    gaitLegs.setAttribute("aria-hidden", "true");
+    for (let leg = 0; leg < 4; leg += 1) {
+      gaitLegs.append(node("i", undefined, "sf-animal-leg"));
+    }
+    body.append(node("span", icon, "sf-roaming-animal-icon"), gaitLegs);
+    roamingAnimal.append(body);
+    roamingAnimal.dataset.kind = kind;
+    roamingAnimal.title = label;
+    roamingAnimal.setAttribute("aria-label", `${label} đang đi lại trên đồng cỏ`);
+    roamingAnimal.style.setProperty("--animal-delay", `${index * -2.7}s`);
+    roamingAnimal.style.setProperty("--animal-speed", `${speed}s`);
+    const home = (index * 13) % 70;
+    const destination = Math.min(86, home + Math.max(12, 86 - home));
+    roamingAnimal.style.setProperty("--animal-home", `${home}%`);
+    roamingAnimal.style.setProperty("--animal-destination", `${destination}%`);
+    roamingAnimal.style.setProperty("--animal-midpoint", `${home + (destination - home) * 0.34}%`);
+    roamingAnimal.style.setProperty("--animal-return-point", `${home + (destination - home) * 0.48}%`);
+    return roamingAnimal;
+  }
+
   function renderFarm() {
     if (!farm) return;
     const weather = WEATHER[farm.weather] || WEATHER.sunny;
@@ -1971,34 +1995,20 @@ let initialized = false;
       (farm.animals || []).forEach((animal, index) => {
         const config = ANIMALS[animal.kind];
         if (!config) return;
-        const roamingAnimal = node("span", config.icon, "sf-roaming-animal");
-        roamingAnimal.title = `${config.name} dạo chơi`;
-        roamingAnimal.setAttribute("aria-label", `${config.name} đang đi lại trên đồng cỏ`);
-        roamingAnimal.style.setProperty("--animal-delay", `${index * -2.7}s`);
-        roamingAnimal.style.setProperty("--animal-speed", `${16 + index * 2.5}s`);
-        const home = (index * 13) % 70;
-        roamingAnimal.style.setProperty("--animal-home", `${home}%`);
-        const destination = Math.min(86, home + Math.max(12, 86 - home));
-        roamingAnimal.style.setProperty("--animal-destination", `${destination}%`);
-        roamingAnimal.style.setProperty("--animal-midpoint", `${home + (destination - home) * 0.34}%`);
-        roamingAnimal.style.setProperty("--animal-return-point", `${home + (destination - home) * 0.48}%`);
-        pasture.append(roamingAnimal);
+        pasture.append(createRoamingFarmAnimal(config.icon, `${config.name} dạo chơi`, index, 16 + index * 2.5, animal.kind));
       });
       (farm.pets || []).slice(0, 20).forEach((instance, index) => {
         const config = FARM_CATALOG.pets.find((pet) => pet.id === instance.kind);
         if (!config) return;
-        const roamingPet = node("span", config.icon, "sf-roaming-animal sf-roaming-farm-pet");
+        const roamingPet = createRoamingFarmAnimal(
+          config.icon,
+          `${config.name} · Pet trong vườn`,
+          index + (farm.animals || []).length,
+          17 + index * 1.8,
+          `farm-pet-${config.rarity}`
+        );
+        roamingPet.classList.add("sf-roaming-farm-pet");
         roamingPet.dataset.kind = `farm-pet-${config.rarity}`;
-        roamingPet.title = `${config.name} · Pet trong vườn`;
-        roamingPet.setAttribute("aria-label", `${config.name} đang dạo chơi trong vườn`);
-        roamingPet.style.setProperty("--animal-delay", `${(index + (farm.animals || []).length) * -2.7}s`);
-        roamingPet.style.setProperty("--animal-speed", `${17 + index * 1.8}s`);
-        const home = ((index + (farm.animals || []).length) * 13) % 70;
-        roamingPet.style.setProperty("--animal-home", `${home}%`);
-        const destination = Math.min(86, home + Math.max(12, 86 - home));
-        roamingPet.style.setProperty("--animal-destination", `${destination}%`);
-        roamingPet.style.setProperty("--animal-midpoint", `${home + (destination - home) * 0.34}%`);
-        roamingPet.style.setProperty("--animal-return-point", `${home + (destination - home) * 0.48}%`);
         pasture.append(roamingPet);
       });
     }
