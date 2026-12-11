@@ -139,14 +139,20 @@ root. `npm run check:deploy` verifies the required files and local scripts
 before deployment. After deployment, `/farm-catalog.js` should return
 JavaScript (HTTP 200), not a Vercel 404 page.
 
-Set `GEMINI_MODERATION_API_KEY` in Vercel Project Settings → Environment
-Variables for server-side AI moderation of profile display names and public
-feedback. If it is not set, moderation tries `GEMINI_API_KEY` followed by
-`GEMINI_API_KEY_2` through `GEMINI_API_KEY_5`. Speech scoring uses that same
-ordered pool. Only `GEMINI_API_KEY` is required; the numbered keys are optional
-fallbacks. Add only keys you have configured in Google AI Studio. Requests rotate
-their starting key on each warm serverless instance and try the next key if one
-is rate-limited, temporarily unavailable, or times out.
+Set `GROQ_API_KEY` in Vercel Project Settings → Environment Variables to use
+Groq's `openai/gpt-oss-safeguard-20b` for text moderation first. If Groq is
+unavailable or rate-limited, moderation falls back to Gemini. Create a Groq API
+key at <https://console.groq.com/keys> and check the account's current limits at
+<https://console.groq.com/settings/limits>; limits depend on the organization
+and model and are not unlimited.
+
+If Groq is unavailable, Gemini moderation tries `GEMINI_MODERATION_API_KEY`
+first, then `GEMINI_API_KEY` followed by `GEMINI_API_KEY_2` through
+`GEMINI_API_KEY_5`. Speech scoring uses the `GEMINI_API_KEY` pool. Only
+`GEMINI_API_KEY` is required for Gemini; the other keys are optional fallbacks.
+Add only keys you have configured in Google AI Studio. Requests rotate their
+starting key on each warm serverless instance and try the next key if one is
+rate-limited, temporarily unavailable, or times out.
 After a moderation key receives HTTP 429, that key is skipped for up to one minute
 on the same warm serverless instance to avoid repeating requests that cannot
 succeed. This cooldown is best-effort and is not shared across instances.

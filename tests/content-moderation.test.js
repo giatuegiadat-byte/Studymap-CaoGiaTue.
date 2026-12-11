@@ -6,10 +6,12 @@ let mockKeySequence = 0;
 function installGeminiMock(t, responses) {
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
+  const originalGroqKey = process.env.GROQ_API_KEY;
   const originalFallbackKeys = [2, 3, 4, 5].map((index) => process.env[`GEMINI_API_KEY_${index}`]);
   const originalFetch = global.fetch;
   process.env.GEMINI_API_KEY = `test-key-not-a-real-credential-${++mockKeySequence}`;
   delete process.env.GEMINI_MODERATION_API_KEY;
+  delete process.env.GROQ_API_KEY;
   for (let index = 2; index <= 5; index += 1) delete process.env[`GEMINI_API_KEY_${index}`];
   const requests = [];
   global.fetch = async (url, options) => {
@@ -23,6 +25,8 @@ function installGeminiMock(t, responses) {
     else process.env.GEMINI_API_KEY = originalKey;
     if (originalModerationKey === undefined) delete process.env.GEMINI_MODERATION_API_KEY;
     else process.env.GEMINI_MODERATION_API_KEY = originalModerationKey;
+    if (originalGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = originalGroqKey;
     originalFallbackKeys.forEach((key, index) => {
       if (key === undefined) delete process.env[`GEMINI_API_KEY_${index + 2}`];
       else process.env[`GEMINI_API_KEY_${index + 2}`] = key;
@@ -40,6 +44,16 @@ function geminiResponse(status, result) {
     ok: status >= 200 && status < 300,
     status,
     json: async () => payload
+  };
+}
+
+function groqResponse(status, result) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => ({
+      choices: [{ message: { content: JSON.stringify(result) } }]
+    })
   };
 }
 
@@ -86,15 +100,19 @@ test("uses a fallback model and fails closed on malformed responses", async (t) 
 test("does not call Gemini when the server key is missing", async (t) => {
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
+  const originalGroqKey = process.env.GROQ_API_KEY;
   const originalFetch = global.fetch;
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_MODERATION_API_KEY;
+  delete process.env.GROQ_API_KEY;
   global.fetch = async () => assert.fail("fetch must not be called");
   t.after(() => {
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
     if (originalModerationKey === undefined) delete process.env.GEMINI_MODERATION_API_KEY;
     else process.env.GEMINI_MODERATION_API_KEY = originalModerationKey;
+    if (originalGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = originalGroqKey;
     global.fetch = originalFetch;
   });
 
@@ -104,20 +122,58 @@ test("does not call Gemini when the server key is missing", async (t) => {
 test("allows an exact harmless feedback reaction without Gemini", async (t) => {
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
+  const originalGroqKey = process.env.GROQ_API_KEY;
   const originalFetch = global.fetch;
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_MODERATION_API_KEY;
+  delete process.env.GROQ_API_KEY;
   global.fetch = async () => assert.fail("known-safe reactions must not call Gemini");
   t.after(() => {
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
     if (originalModerationKey === undefined) delete process.env.GEMINI_MODERATION_API_KEY;
     else process.env.GEMINI_MODERATION_API_KEY = originalModerationKey;
+    if (originalGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = originalGroqKey;
     global.fetch = originalFetch;
   });
 
   assert.deepEqual(await moderateUserText("=))", "feedback"), { allowed: true });
   await assert.rejects(moderateUserText("Góp ý cần AI", "feedback"), ModerationUnavailableError);
+});
+
+test("uses Groq moderation as primary provider without calling Gemini", async (t) => {
+  const requests = installGeminiMock(t, []);
+  process.env.GROQ_API_KEY = "test-groq-key";
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return groqResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  };
+
+  assert.deepEqual(await moderateUserText("Tên kiểm thử", "displayName"), { allowed: true });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://api.groq.com/openai/v1/chat/completions");
+  assert.equal(requests[0].options.headers.Authorization, "Bearer test-groq-key");
+  assert.equal(JSON.parse(requests[0].options.body).model, "openai/gpt-oss-safeguard-20b");
+});
+
+test("falls back to Gemini when Groq is rate-limited", async (t) => {
+  installGeminiMock(t, []);
+  const requests = [];
+  process.env.GROQ_API_KEY = "test-groq-key";
+  global.fetch = async (url, options) => {
+    if (url.startsWith("https://api.groq.com/")) {
+      requests.push({ url, options });
+      return { ok: false, status: 429, json: async () => ({ error: { message: "rate limited" } }) };
+    }
+    requests.push({ url, options });
+    return geminiResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  };
+
+  assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
+  assert.equal(requests.length, 2);
+  assert.match(requests[0].url, /api\.groq\.com/);
+  assert.match(requests[1].url, /generativelanguage\.googleapis\.com/);
 });
 
 test("prefers the dedicated moderation key over the speech-scoring key", async (t) => {
