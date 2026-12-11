@@ -139,5 +139,8 @@ root. `npm run check:deploy` verifies the required files and local scripts
 before deployment. After deployment, `/farm-catalog.js` should return
 JavaScript (HTTP 200), not a Vercel 404 page.
 
-The optional speech-scoring endpoint also needs `GEMINI_API_KEY` in Vercel
-Project Settings → Environment Variables, as before.
+Set `GEMINI_API_KEY` in Vercel Project Settings → Environment Variables for
+server-side AI moderation of profile display names and public feedback. These
+submissions fail closed with a retry message if Gemini is unavailable; new
+profiles use a generic public name until their name can be checked. The optional
+speech-scoring endpoint uses the same key.

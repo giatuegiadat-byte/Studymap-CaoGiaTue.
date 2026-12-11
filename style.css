@@ -2772,6 +2772,7 @@ body {
 .sf-profile-edit-title > span { font-size: 1.45rem; }
 .sf-profile { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
 .sf-profile label { gap: 6px; }
+.sf-moderation-hint { grid-column: 1 / -1; color: #85849a; font-size: .73rem; line-height: 1.45; }
 .sf-profile input, .sf-profile select { min-height: 44px; border-radius: 12px; }
 .sf-profile button { min-height: 44px; align-self: end; }
 .sf-stat-row { gap: 9px; }

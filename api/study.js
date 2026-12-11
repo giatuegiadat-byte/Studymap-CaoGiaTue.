@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const FARM_CATALOG = require("../farm-catalog");
+const { moderateUserText, ModerationUnavailableError } = require("./content-moderation");
 
 let firebaseAdmin;
 let firebaseAdminPromise;
@@ -9,6 +10,8 @@ let getFirestore;
 
 const FIREBASE_PROJECT_ID = "studymap-caogiatue-160413";
 const POLL_SHARD_COUNT = 32;
+const DISPLAY_NAME_MODERATION_VERSION = 1;
+const SAFE_DEFAULT_DISPLAY_NAME = "Học sinh StudyMap";
 const GRADES = new Set(["6", "7", "8", "9"]);
 const AVATARS = new Set(["default", "sunrise", "comet", "lotus", "phoenix"]);
 const PETS = new Set(["", "cat", "dog", "rabbit", "dragon", "robot", "owl", "fox", "moon-cat", "season-pet", "top-dragon"]);
@@ -187,6 +190,30 @@ async function authenticatedUser(req, app) {
   }
 }
 
+async function verifyProfileDisplayName(profile) {
+  const displayName = cleanText(profile.displayName, 40);
+  if (!displayName || !isCivilFeedback(displayName)) {
+    return {
+      ...profile,
+      displayName: SAFE_DEFAULT_DISPLAY_NAME,
+      displayNameModerationVersion: DISPLAY_NAME_MODERATION_VERSION
+    };
+  }
+
+  try {
+    const result = await moderateUserText(displayName, "displayName");
+    return {
+      ...profile,
+      displayName: result.allowed ? displayName : SAFE_DEFAULT_DISPLAY_NAME,
+      displayNameModerationVersion: DISPLAY_NAME_MODERATION_VERSION
+    };
+  } catch (error) {
+    if (!(error instanceof ModerationUnavailableError)) throw error;
+    console.error("Could not verify a profile display name; using a safe public name.", error.message);
+    return { ...profile, displayName: SAFE_DEFAULT_DISPLAY_NAME };
+  }
+}
+
 function cleanText(value, maxLength) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
@@ -274,7 +301,8 @@ function publicLeaderboardRow(snapshot, profileSnapshot) {
   const displayName = currentProfile.displayName || value.displayName || "Học sinh StudyMap";
   return {
     uid: snapshot.id,
-    displayName: isCivilFeedback(displayName) ? displayName : "Học sinh StudyMap",
+    displayName: currentProfile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
+      && isCivilFeedback(displayName) ? displayName : SAFE_DEFAULT_DISPLAY_NAME,
     grade: currentProfile.grade || value.grade || "",
     avatar: currentProfile.avatar || value.avatar || "default",
     pet: currentProfile.pet || value.pet || "",
@@ -285,7 +313,8 @@ function publicLeaderboardRow(snapshot, profileSnapshot) {
 
 async function updateLeaderboard(db, uid, profile) {
   const row = {
-    displayName: profile.displayName,
+    displayName: profile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
+      && isCivilFeedback(profile.displayName) ? profile.displayName : SAFE_DEFAULT_DISPLAY_NAME,
     grade: profile.grade,
     avatar: profile.avatar,
     pet: profile.pet,
@@ -548,9 +577,14 @@ async function handler(req, res) {
       : defaultProfile(uid, user.name, req.body.grade, req.body.legacyGems);
 
     if (action === "profile-get") {
-      if (!profileSnapshot.exists) await profileRef.set(profile);
-      await updateLeaderboard(db, uid, profile);
-      return json(res, 200, { profile: { ...profile, createdAt: undefined, updatedAt: undefined } });
+      const verifiedProfile = profile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
+        ? profile
+        : await verifyProfileDisplayName(profile);
+      if (!profileSnapshot.exists || verifiedProfile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION) {
+        await profileRef.set(verifiedProfile, { merge: true });
+      }
+      await updateLeaderboard(db, uid, verifiedProfile);
+      return json(res, 200, { profile: { ...verifiedProfile, createdAt: undefined, updatedAt: undefined } });
     }
 
     if (action === "profile-update") {
@@ -564,11 +598,29 @@ async function handler(req, res) {
       if (!isCivilFeedback(displayName)) {
         return json(res, 422, { error: "Tên hiển thị chưa phù hợp, hãy chọn tên văn minh hơn nhé." });
       }
+      let moderation;
+      try {
+        moderation = await moderateUserText(displayName, "displayName");
+      } catch (error) {
+        if (!(error instanceof ModerationUnavailableError)) throw error;
+        return json(res, 503, { error: error.message });
+      }
+      if (!moderation.allowed) {
+        return json(res, 422, { error: "Tên hiển thị chưa phù hợp, hãy chọn tên văn minh hơn nhé." });
+      }
       if (!(profile.owned || ["default"]).includes(avatar)
         || (pet && !BASIC_PETS.has(pet) && !(profile.owned || []).includes(pet))) {
         return json(res, 403, { error: "Bạn chưa mở khóa vật phẩm này." });
       }
-      const updated = { ...profile, displayName, grade, avatar, pet, updatedAt: FieldValue.serverTimestamp() };
+      const updated = {
+        ...profile,
+        displayName,
+        displayNameModerationVersion: DISPLAY_NAME_MODERATION_VERSION,
+        grade,
+        avatar,
+        pet,
+        updatedAt: FieldValue.serverTimestamp()
+      };
       await profileRef.set(updated, { merge: true });
       await updateLeaderboard(db, uid, updated);
       return json(res, 200, { profile: { ...updated, createdAt: undefined, updatedAt: undefined } });
@@ -940,11 +992,24 @@ async function handler(req, res) {
       const text = cleanText(req.body.text, 600);
       if (!text) return json(res, 400, { error: "Góp ý không được để trống." });
       if (!isCivilFeedback(text)) return json(res, 422, { error: "Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé." });
+      let moderation;
+      try {
+        moderation = await moderateUserText(text, "feedback");
+      } catch (error) {
+        if (!(error instanceof ModerationUnavailableError)) throw error;
+        return json(res, 503, { error: error.message });
+      }
+      if (!moderation.allowed) {
+        return json(res, 422, { error: "Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé." });
+      }
+      const verifiedProfile = profile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
+        ? profile
+        : { ...profile, displayName: SAFE_DEFAULT_DISPLAY_NAME };
       const feedbackRef = db.collection("studyFeedback").doc(crypto.randomUUID());
       await feedbackRef.create({
         text,
         uid,
-        displayName: isCivilFeedback(profile.displayName) ? profile.displayName : "Học sinh StudyMap",
+        displayName: verifiedProfile.displayName,
         createdAt: FieldValue.serverTimestamp()
       });
       return json(res, 201, { saved: true });

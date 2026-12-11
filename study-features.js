@@ -611,6 +611,7 @@ let initialized = false;
             <div class="sf-profile-edit-title"><div><h4>Trang trí hồ sơ</h4><p>Chọn tên, khối lớp, avatar và bạn đồng hành của bạn.</p></div><span>✨</span></div>
             <div class="sf-profile">
               <label>Tên hiển thị<input id="sf-display-name" maxlength="40" autocomplete="nickname" placeholder="Tên bạn muốn mọi người nhìn thấy"></label>
+              <small class="sf-moderation-hint">Tên và góp ý công khai được AI kiểm tra trước khi đăng. Đừng nhập thông tin cá nhân.</small>
               <label>Khối học<select id="sf-grade"><option value="6">Lớp 6</option><option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option></select></label>
               <label>Avatar<select id="sf-avatar-choice"></select></label>
               <label>Pet đồng hành<select id="sf-pet-choice"></select></label>
@@ -944,8 +945,12 @@ let initialized = false;
       void loadWeeklyRewardStatus();
     } catch (error) {
       if (generation !== userGeneration) return;
+      if (error.status === 422 || (error.status === 503 && !error.message.includes("Không kết nối được API StudyMap"))) {
+        showNotice(error.message, true);
+        return;
+      }
       console.error("Không lưu được hồ sơ StudyMap:", error);
-      if (user && (error.message.includes("chưa được cấu hình") || error.message.includes("Không kết nối được"))) {
+      if (user && (!error.status || (error.status === 503 && error.message.includes("Không kết nối được API StudyMap")))) {
         profile = { ...localProfile(), displayName, grade, avatar, pet };
         writeLocal(LOCAL_PROFILE_KEY, profile);
         app?.setGrade?.(grade);
@@ -2611,7 +2616,7 @@ let initialized = false;
     textarea.rows = 3;
     textarea.setAttribute("aria-label", "Nội dung góp ý");
     textarea.placeholder = "Chia sẻ mong muốn hoặc ý tưởng của bạn…";
-    const moderationHint = node("small", "Góp ý được kiểm tra tự động; nội dung xúc phạm hoặc thiếu văn minh sẽ không được tiếp nhận.", "sf-feedback-hint");
+    const moderationHint = node("small", "Góp ý được AI kiểm tra trước khi công khai; nội dung xúc phạm, thiếu văn minh hoặc có thông tin cá nhân sẽ không được tiếp nhận.", "sf-feedback-hint");
     const submit = node("button", "Gửi góp ý", "nut-phu");
     submit.type = "button";
     const feedbackStatus = node("p", "", "sf-status");
@@ -3142,11 +3147,15 @@ let initialized = false;
       showNotice(user ? "Cảm ơn bạn! Góp ý đã được gửi." : "Đã lưu góp ý trên trình duyệt này. Đăng nhập để đồng bộ.", false, status);
       await loadFeedback(list);
     } catch (error) {
-      console.error("Không gửi được góp ý:", error);
       if (error.status === 422) {
         showNotice("Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé", false, status);
         return;
       }
+      if (error.status === 503) {
+        showNotice(error.message, true, status);
+        return;
+      }
+      console.error("Không gửi được góp ý:", error);
       showNotice(error.message, true, status);
     }
   }

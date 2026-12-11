@@ -11,6 +11,7 @@ const requiredFiles = [
   "package.json",
   "vercel.json",
   "api/study.js",
+  "api/content-moderation.js",
   "api/score-pronunciation.js"
 ];
 const missingFiles = requiredFiles.filter((file) => !fs.existsSync(path.join(root, file)));
@@ -38,5 +39,9 @@ if (missingScripts.length) {
 const api = fs.readFileSync(path.join(root, "api/study.js"), "utf8");
 if (!/require\(["']\.\.\/farm-catalog["']\)/.test(api)) {
   console.error("Không tìm thấy import farm-catalog.js trong api/study.js.");
+  process.exitCode = 1;
+}
+if (!/require\(["']\.\/content-moderation["']\)/.test(api)) {
+  console.error("Không tìm thấy import content-moderation.js trong api/study.js.");
   process.exitCode = 1;
 }
