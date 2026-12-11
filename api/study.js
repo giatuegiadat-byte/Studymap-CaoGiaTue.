@@ -192,7 +192,7 @@ function normalizedWords(value) {
 
 function isCivilFeedback(value) {
   const normalized = normalizedWords(value);
-  const folded = value.toLocaleLowerCase("vi")
+  const transliterated = value.toLocaleLowerCase("vi")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d")
@@ -201,9 +201,13 @@ function isCivilFeedback(value) {
     .replace(/[1!|]/g, "i")
     .replace(/3/g, "e")
     .replace(/5/g, "s")
-    .replace(/7/g, "t")
-    .replace(/[^a-z0-9]+/g, "");
+    .replace(/7/g, "t");
+  const compactWords = transliterated.split(/\s+/)
+    .map((word) => word.replace(/[^a-z0-9]+/g, ""))
+    .filter(Boolean);
+  const folded = transliterated.replace(/[^a-z0-9]+/g, "");
   return normalized.every((word) => !PROFANITY.has(word))
+    && compactWords.every((word) => !PROFANITY.has(word))
     && !BLOCKED_FEEDBACK_PHRASES.some((phrase) => folded.includes(phrase));
 }
 
@@ -239,9 +243,10 @@ function validDocumentId(value, maxLength = 100) {
 function publicLeaderboardRow(snapshot, profileSnapshot) {
   const value = snapshot.data();
   const currentProfile = profileSnapshot?.exists ? profileSnapshot.data() : value;
+  const displayName = currentProfile.displayName || value.displayName || "Học sinh StudyMap";
   return {
     uid: snapshot.id,
-    displayName: currentProfile.displayName || value.displayName || "Học sinh StudyMap",
+    displayName: isCivilFeedback(displayName) ? displayName : "Học sinh StudyMap",
     grade: currentProfile.grade || value.grade || "",
     avatar: currentProfile.avatar || value.avatar || "default",
     pet: currentProfile.pet || value.pet || "",
@@ -300,8 +305,9 @@ async function recoverSatisfactionCounts(db, lessonId) {
 }
 
 function defaultProfile(uid, displayName, grade, legacyGems) {
+  const name = cleanText(displayName, 40);
   return {
-    displayName: cleanText(displayName, 40) || "Học sinh StudyMap",
+    displayName: name && isCivilFeedback(name) ? name : "Học sinh StudyMap",
     grade: GRADES.has(grade) ? grade : "6",
     avatar: "default",
     pet: "",
@@ -332,20 +338,7 @@ function farmState(value) {
     egg.id,
     Math.max(0, Math.min(20, Math.floor(Number(value.eggs?.[egg.id]) || 0)))
   ]));
-  const incubatingEggConfig = EGGS_BY_ID.get(value.incubatingEgg?.eggId);
-  const incubatingPets = Array.isArray(value.incubatingEgg?.pets)
-    ? value.incubatingEgg.pets.filter((pet) => pet && typeof pet.instanceId === "string" && PETS_BY_ID.has(pet.petId)).slice(0, 3)
-    : value.incubatingEgg?.petId && PETS_BY_ID.has(value.incubatingEgg.petId)
-      ? [{ instanceId: value.incubatingEgg.instanceId, petId: value.incubatingEgg.petId }]
-      : [];
-  const incubatingEgg = value.incubatingEgg && typeof value.incubatingEgg === "object"
-    && incubatingEggConfig
-    && typeof value.incubatingEgg.instanceId === "string"
-    && [1, 3].includes(incubatingPets.length)
-    && Number.isFinite(Number(value.incubatingEgg.startedAt))
-    && Number.isFinite(Number(value.incubatingEgg.hatchAt))
-    && Number(value.incubatingEgg.hatchAt) === Number(value.incubatingEgg.startedAt) + incubatingEggConfig.hatchMs
-    ? { ...value.incubatingEgg, pets: incubatingPets } : null;
+  const incubatingEgg = FARM_CATALOG.normalizeIncubatingEgg(value.incubatingEgg);
   const plots = Array.from({ length: 6 }, (_, index) => {
     const crop = value.plots?.[index];
     if (!crop) return null;
@@ -498,7 +491,9 @@ async function handler(req, res) {
           text: item.data().text,
           displayName: item.data().displayName || "Học sinh StudyMap",
           createdAt: item.data().createdAt?.toDate?.().toISOString() || ""
-        })).filter((item) => typeof item.text === "string" && isCivilFeedback(item.text)).slice(0, 20)
+        })).filter((item) => typeof item.text === "string"
+          && isCivilFeedback(item.text)
+          && isCivilFeedback(item.displayName)).slice(0, 20)
       });
     }
 
@@ -521,6 +516,9 @@ async function handler(req, res) {
       const pet = String(req.body.pet || "");
       if (!displayName || !GRADES.has(grade) || !AVATARS.has(avatar) || !PETS.has(pet)) {
         return json(res, 400, { error: "Tên, khối hoặc vật phẩm hồ sơ không hợp lệ." });
+      }
+      if (!isCivilFeedback(displayName)) {
+        return json(res, 422, { error: "Tên hiển thị chưa phù hợp, hãy chọn tên văn minh hơn nhé." });
       }
       if (!(profile.owned || ["default"]).includes(avatar)
         || (pet && !BASIC_PETS.has(pet) && !(profile.owned || []).includes(pet))) {
@@ -862,7 +860,7 @@ async function handler(req, res) {
       await feedbackRef.create({
         text,
         uid,
-        displayName: profile.displayName || "Học sinh StudyMap",
+        displayName: isCivilFeedback(profile.displayName) ? profile.displayName : "Học sinh StudyMap",
         createdAt: FieldValue.serverTimestamp()
       });
       return json(res, 201, { saved: true });
@@ -971,27 +969,41 @@ async function handler(req, res) {
           transaction.set(profileRef, { gems: updatedGems }, { merge: true });
           state.eggs[egg.id] = Math.min(20, (Number(state.eggs[egg.id]) || 0) + 1);
         } else if (operation === "hatch-egg") {
-          const egg = EGGS_BY_ID.get(String(req.body.eggId || ""));
-          if (!egg || (Number(state.eggs[egg.id]) || 0) < 3) return { error: "Cần ít nhất 3 quả trứng cùng loại để bắt đầu ấp." };
+          const eggIds = Array.isArray(req.body.eggs)
+            ? req.body.eggs : Array(3).fill(String(req.body.eggId || ""));
+          if (eggIds.length < 1 || eggIds.length > 3) return { error: "Mỗi mẻ cần chọn từ 1 đến 3 quả trứng." };
+          const selectedEggs = eggIds.map((eggId) => EGGS_BY_ID.get(String(eggId)));
+          if (selectedEggs.some((egg) => !egg)) return { error: "Có loại trứng không hợp lệ trong mẻ ấp." };
           if (state.incubatingEgg) return { error: "Ổ ấp đang có một quả trứng. Hãy đợi trứng nở trước nhé." };
-          const pets = Array.from({ length: 3 }, () => ({
-            instanceId: crypto.randomUUID(),
-            petId: egg.petIds[Math.floor(Math.random() * egg.petIds.length)]
-          }));
-          if (pets.some((pet) => !PETS_BY_ID.has(pet.petId))) return { error: "Không thể ấp trứng lúc này." };
-          state.eggs[egg.id] -= 3;
-          state.incubatingEgg = {
+          const selectedCounts = new Map();
+          eggIds.forEach((eggId) => selectedCounts.set(eggId, (selectedCounts.get(eggId) || 0) + 1));
+          for (const [eggId, count] of selectedCounts) {
+            if ((Number(state.eggs[eggId]) || 0) < count) return { error: "Kho không đủ số trứng bạn đã chọn." };
+          }
+          const pets = selectedEggs.map((egg) => ({
             instanceId: crypto.randomUUID(),
             eggId: egg.id,
+            petId: egg.petIds[Math.floor(Math.random() * egg.petIds.length)]
+          }));
+          if (pets.some((pet) => !PETS_BY_ID.has(pet.petId)
+            || !EGGS_BY_ID.get(pet.eggId)?.petIds.includes(pet.petId))) {
+            return { error: "Không thể ấp trứng lúc này." };
+          }
+          selectedCounts.forEach((count, eggId) => { state.eggs[eggId] -= count; });
+          const hatchDuration = Math.max(...selectedEggs.map((egg) => egg.hatchMs));
+          state.incubatingEgg = {
+            instanceId: crypto.randomUUID(),
+            eggId: eggIds[0],
+            eggIds,
             pets,
             startedAt: now,
-            hatchAt: now + egg.hatchMs
+            hatchAt: now + hatchDuration
           };
         } else if (operation === "collect-hatched-egg") {
           const incubating = state.incubatingEgg;
           if (!incubating) return { error: "Ổ ấp hiện chưa có trứng." };
           if (now < Number(incubating.hatchAt)) return { error: "Trứng vẫn đang nở, hãy chờ thêm nhé." };
-          if (state.pets.length + incubating.pets.length > 100) return { error: "Bộ sưu tập không còn đủ chỗ nhận 3 pet. Hãy gỡ bớt pet rồi nhận trứng nhé." };
+          if (state.pets.length + incubating.pets.length > 100) return { error: `Bộ sưu tập không còn đủ chỗ nhận ${incubating.pets.length} pet. Hãy gỡ bớt pet rồi nhận trứng nhé.` };
           if (incubating.pets.some((pet) => !PETS_BY_ID.has(pet.petId))) return { error: "Không tìm thấy pet vừa nở; trứng vẫn được giữ trong ổ ấp." };
           state.pets.push(...incubating.pets.map((pet) => ({
             instanceId: `${pet.instanceId}-pet`,

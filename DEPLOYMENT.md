@@ -71,22 +71,28 @@ The leaderboard keeps the top-three podium visible and places remaining ranks
 in a scrollable, collapsible list.
 
 Farm actions, including egg incubation, collecting pets, and selling farm
-assets, are server-managed. Incubation consumes three eggs of the same type and
-stores all three hatch results and one shared deadline in the farm document, so
-the batch hatches together even while the player is away. Farm pets, standing
-crops, and harvested produce show fixed appraisal prices; the API determines
-the sale value and updates the farm and gem balance in one Firestore
-transaction. The sale counter is closed until the player opens it; it lists
-pets, growing crops, and harvested produce. Newly hatched pets roam the pasture
-alongside the farm animals. Farm animals reproduce automatically after a
-matching pair reaches the age, care, and breeding-cycle requirements; players
-only need to feed animals and collect products. The server checks and records
-automatic breeding in a Firestore transaction, and the farm page refreshes
-periodically while open. Publish the updated Firestore rules so browser clients
-cannot forge farm, incubation, breeding, or sale state.
+assets, are server-managed. Each incubation batch can use one to three eggs,
+including a mix of egg types; the batch hatches at the longest selected egg
+type's hatch time. The server stores each egg type and its corresponding hatch
+result with the shared deadline in the farm document, so the batch continues
+while the player is away. Farm pets, standing crops, and harvested produce show
+fixed appraisal prices; the API determines the sale value and updates the farm
+and gem balance in one Firestore transaction. The sale counter is closed until
+the player opens it; it lists pets, growing crops, and harvested produce. Newly
+hatched pets roam the pasture alongside the farm animals. Farm animals
+reproduce automatically after a matching pair reaches the age, care, and
+breeding-cycle requirements; players only need to feed animals and collect
+products. The server checks and records automatic breeding in a Firestore
+transaction, and the farm page refreshes periodically while open. Publish the
+updated Firestore rules so browser clients cannot forge farm, incubation,
+breeding, or sale state.
 
 The browser Firebase config currently targets project
 `studymap-caogiatue-160413` (matching its auth domain and the deployed app).
+Authenticated feedback submissions go through the Admin API, which rejects
+inappropriate text and display names. Firestore rules deny direct client writes
+to `studyFeedback`; publish the updated rules along with the frontend/API
+deployment so older clients cannot bypass the moderation checks.
 Do not change only `projectId` to `studymap-caogiatue`: if migrating projects,
 update the full Firebase Web config, Google authorized domains, Firestore
 database/rules, and Vercel Admin service-account environment variables together.

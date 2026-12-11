@@ -48,6 +48,10 @@
     const egg = FARM_CATALOG.eggs.find((item) => item.id === eggId);
     const buyButton = document.getElementById("sf-buy-egg");
     const hatchButton = document.getElementById("sf-hatch-egg");
+    const selection = [...document.querySelectorAll(".sf-incubator-quantity")]
+      .map((input) => ({ eggId: input.dataset.eggId, quantity: Number(input.textContent) || 0 }))
+      .filter((item) => item.quantity > 0);
+    const selectedCount = selection.reduce((sum, item) => sum + item.quantity, 0);
     if (buyButton) {
       buyButton.disabled = Boolean(egg?.leaderboardOnly);
       buyButton.title = egg?.leaderboardOnly ? "Chỉ Top 1 bảng xếp hạng tuần mới nhận được trứng này." : "";
@@ -56,14 +60,29 @@
     if (hatchButton) {
       const incubating = Boolean(farm?.incubatingEgg);
       const readyToClaim = incubating && Date.now() >= Number(farm.incubatingEgg.hatchAt);
-      hatchButton.disabled = incubating ? !readyToClaim : !egg || (Number(farm?.eggs?.[egg.id]) || 0) < 3;
+      hatchButton.disabled = incubating ? !readyToClaim : selectedCount < 1 || selectedCount > 3;
       hatchButton.textContent = incubating
-        ? readyToClaim ? "🐣 Nhận 3 pet vừa nở" : "🥚 Đang ấp trong vườn"
-        : "🥚 Ấp 3 quả cùng loại";
+        ? readyToClaim ? `🐣 Nhận ${farm.incubatingEgg.pets?.length || 1} pet vừa nở` : "🥚 Đang ấp trong vườn"
+        : selectedCount ? `🥚 Ấp ${selectedCount}/3 trứng` : "🥚 Chọn trứng để ấp";
       hatchButton.title = incubating ? readyToClaim ? "Trứng đã nở, nhận pet của bạn." : "Chờ trứng nở xong rồi quay lại nhận pet nhé." : "";
-      if (!incubating && egg && (Number(farm?.eggs?.[egg.id]) || 0) < 3) {
-        hatchButton.title = "Cần ít nhất 3 quả trứng cùng loại.";
-      }
+    }
+    document.querySelectorAll(".sf-incubator-egg-plus").forEach((button) => {
+      const input = button.parentElement?.querySelector(".sf-incubator-quantity");
+      const selectedEggId = input?.dataset.eggId;
+      button.disabled = Boolean(farm?.incubatingEgg)
+        || selectedCount >= 3
+        || !selectedEggId
+        || (Number(farm?.eggs?.[selectedEggId]) || 0) <= (Number(input?.textContent) || 0);
+    });
+    document.querySelectorAll(".sf-incubator-egg-minus").forEach((button) => {
+      const input = button.parentElement?.querySelector(".sf-incubator-quantity");
+      button.disabled = Boolean(farm?.incubatingEgg) || (Number(input?.textContent) || 0) <= 0;
+    });
+    const selectionCount = document.getElementById("sf-incubator-selection-count");
+    if (selectionCount) {
+      selectionCount.textContent = selectedCount
+        ? `Đã chọn ${selectedCount}/3 trứng · trứng lâu nở nhất quyết định thời gian mẻ`
+        : "Chọn từ 1 đến 3 trứng; có thể trộn nhiều loại.";
     }
   }
   const FEEDBACK_BLOCKLIST = new Set([
@@ -203,6 +222,7 @@ let initialized = false;
       "claim-weekly-reward",
       "poll-vote",
       "poll-stats",
+      "feedback-submit",
       "feedback-list"
     ]);
     if (serverManagedActions.has(action)) {
@@ -437,25 +457,13 @@ let initialized = false;
       return { farm: await runFarmActionFirestore(db, uid, data.operation, data) };
     }
 
-    if (action === "feedback-submit") {
-      const text = cleanText(data.text, 600);
-      if (!text) throw new Error("Góp ý không được để trống.");
-      if (!isCivilFeedback(text)) throw new Error("Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé.");
-      await db.collection("studyFeedback").add({
-        text,
-        uid: currentUser.uid,
-        displayName: currentUser.displayName || "Học sinh StudyMap",
-        createdAt: serverTimestamp()
-      });
-      return { ok: true };
-    }
-
     throw new Error("Hành động không hỗ trợ.");
   }
 
   function defaultProfile(uid, displayName, grade, legacyGems) {
+    const name = cleanText(displayName, 40);
     return {
-      displayName: cleanText(displayName, 40) || "Học sinh StudyMap",
+      displayName: name && isCivilFeedback(name) ? name : "Học sinh StudyMap",
       grade: ["6", "7", "8", "9"].includes(grade) ? grade : "6",
       avatar: "default",
       pet: "",
@@ -499,19 +507,7 @@ let initialized = false;
         "dragon-fruit": Math.min(99, (Number(value.seeds?.["dragon-fruit"]) || 0) + (Number(value.seeds?.rare) || 0))
       },
       eggs: value.eggs && typeof value.eggs === "object" ? value.eggs : {},
-      incubatingEgg: (() => {
-        const egg = value.incubatingEgg;
-        const eggConfig = FARM_CATALOG.eggs.find((item) => item.id === egg?.eggId);
-        const pets = Array.isArray(egg?.pets) ? egg.pets
-          : egg?.petId ? [{ instanceId: egg.instanceId, petId: egg.petId }] : [];
-        return eggConfig
-          && Number(egg.hatchAt) === Number(egg.startedAt) + eggConfig.hatchMs
-          && Number.isFinite(Number(egg.startedAt))
-          && Number.isFinite(Number(egg.hatchAt))
-          && [1, 3].includes(pets.length)
-          && pets.every((pet) => typeof pet.instanceId === "string" && FARM_CATALOG.pets.some((item) => item.id === pet.petId))
-          ? { ...egg, pets } : null;
-      })(),
+      incubatingEgg: FARM_CATALOG.normalizeIncubatingEgg(value.incubatingEgg),
       pets: Array.isArray(value.pets) ? value.pets : [],
       equippedPets: Array.isArray(value.equippedPets) ? value.equippedPets : [],
       produce: value.produce && typeof value.produce === "object" ? value.produce : {},
@@ -751,7 +747,12 @@ let initialized = false;
       const incubating = farm?.incubatingEgg;
       const action = incubating ? "collect-hatched-egg" : "hatch-egg";
       if (incubating && Date.now() < Number(incubating.hatchAt)) return;
-      void farmAction(action, { eggId: document.getElementById("sf-egg-kind").value });
+      const eggs = [...document.querySelectorAll(".sf-incubator-quantity")]
+        .flatMap((input) => Array.from(
+          { length: Number(input.textContent) || 0 },
+          () => input.dataset.eggId
+        ));
+      void farmAction(action, { eggs });
     });
     document.getElementById("sf-egg-kind")?.addEventListener("change", updateEggActions);
     document.getElementById("sf-buy-animal").addEventListener("click", () => farmAction("buy-animal", {
@@ -953,6 +954,10 @@ let initialized = false;
     const pet = document.getElementById("sf-pet-choice").value;
     if (!displayName) {
       showNotice("Hãy nhập tên hiển thị trước nhé.", true);
+      return;
+    }
+    if (hasInappropriateLanguage(displayName)) {
+      showNotice("Tên hiển thị chưa phù hợp, hãy chọn tên văn minh hơn nhé.", true);
       return;
     }
     button.disabled = true;
@@ -1285,6 +1290,13 @@ let initialized = false;
     const list = document.getElementById("sf-board");
     const podium = document.getElementById("sf-podium");
     if (!list || !podium) return;
+    result = {
+      ...result,
+      entries: result.entries.map((entry) => ({
+        ...entry,
+        displayName: isCivilFeedback(entry.displayName) ? entry.displayName : "Học sinh StudyMap"
+      }))
+    };
     list.replaceChildren();
     podium.replaceChildren();
     const moreLabel = document.getElementById("sf-board-more-label");
@@ -1749,23 +1761,32 @@ let initialized = false;
       writeLocal(LOCAL_PROFILE_KEY, localProfileData);
       state.eggs[egg.id] = (Number(state.eggs[egg.id]) || 0) + 1;
     } else if (operation === "hatch-egg") {
-      const egg = FARM_CATALOG.eggs.find((item) => item.id === extra.eggId);
-      if (!egg || (Number(state.eggs[egg.id]) || 0) < 3) throw new Error("Cần ít nhất 3 quả trứng cùng loại để bắt đầu ấp.");
+      const eggIds = Array.isArray(extra.eggs) ? extra.eggs : Array(3).fill(extra.eggId);
+      if (eggIds.length < 1 || eggIds.length > 3) throw new Error("Mỗi mẻ cần chọn từ 1 đến 3 quả trứng.");
+      const selectedEggs = eggIds.map((eggId) => FARM_CATALOG.eggs.find((item) => item.id === eggId));
+      if (selectedEggs.some((egg) => !egg)) throw new Error("Có loại trứng không hợp lệ trong mẻ ấp.");
       if (state.incubatingEgg) throw new Error("Ổ ấp đang có một quả trứng. Hãy đợi trứng nở trước nhé.");
-      const pets = Array.from({ length: 3 }, () => {
+      const selectedCounts = new Map();
+      eggIds.forEach((eggId) => selectedCounts.set(eggId, (selectedCounts.get(eggId) || 0) + 1));
+      for (const [eggId, count] of selectedCounts) {
+        if ((Number(state.eggs[eggId]) || 0) < count) throw new Error("Kho không đủ số trứng bạn đã chọn.");
+      }
+      const pets = selectedEggs.map((egg) => {
         const petId = egg.petIds[Math.floor(Math.random() * egg.petIds.length)];
-        return { instanceId: crypto.randomUUID(), petId };
+        return { instanceId: crypto.randomUUID(), eggId: egg.id, petId };
       });
       if (pets.some((pet) => !FARM_CATALOG.pets.some((item) => item.id === pet.petId))) throw new Error("Không thể ấp trứng lúc này.");
-      state.eggs[egg.id] -= 3;
+      selectedCounts.forEach((count, eggId) => { state.eggs[eggId] -= count; });
+      const hatchDuration = Math.max(...selectedEggs.map((egg) => egg.hatchMs));
       state.incubatingEgg = {
         instanceId: crypto.randomUUID(),
-        eggId: egg.id,
+        eggId: eggIds[0],
+        eggIds,
         pets,
         startedAt: now,
-        hatchAt: now + egg.hatchMs
+        hatchAt: now + hatchDuration
       };
-      showNotice(`🥚 Đã đặt 3 quả ${egg.name} vào ổ ấp. Cả mẻ sẽ nở cùng lúc!`);
+      showNotice(`🥚 Đã đặt ${eggIds.length} trứng (${getIncubatingEggSummary(eggIds)}) vào ổ ấp. Mẻ nở khi trứng lâu nhất hoàn tất!`);
     } else if (operation === "collect-hatched-egg") {
       const incubating = state.incubatingEgg;
       if (!incubating) throw new Error("Ổ ấp hiện chưa có trứng.");
@@ -1774,7 +1795,7 @@ let initialized = false;
         ? [{ instanceId: incubating.instanceId, petId: incubating.petId }]
         : []);
       if (pets.some((item) => !FARM_CATALOG.pets.some((pet) => pet.id === item.petId))) throw new Error("Không tìm thấy pet vừa nở. Trứng vẫn được giữ lại để thử lần nữa.");
-      if (state.pets.length + pets.length > 100) throw new Error("Bộ sưu tập không còn đủ chỗ nhận 3 pet. Hãy gỡ bớt pet rồi nhận trứng nhé.");
+      if (state.pets.length + pets.length > 100) throw new Error(`Bộ sưu tập không còn đủ chỗ nhận ${pets.length} pet. Hãy gỡ bớt pet rồi nhận trứng nhé.`);
       state.pets.push(...pets.map((item) => ({ instanceId: `${item.instanceId}-pet`, kind: item.petId, age: 1, happiness: 100 })));
       state.incubatingEgg = null;
       showNotice(`Mẻ trứng đã nở! Bạn nhận được ${pets.length} pet.`);
@@ -1871,12 +1892,7 @@ let initialized = false;
   function createRoamingFarmAnimal(icon, label, index, speed, kind) {
     const roamingAnimal = node("span", undefined, "sf-roaming-animal");
     const body = node("span", undefined, "sf-roaming-animal-body");
-    const gaitLegs = node("span", undefined, "sf-animal-legs");
-    gaitLegs.setAttribute("aria-hidden", "true");
-    for (let leg = 0; leg < 4; leg += 1) {
-      gaitLegs.append(node("i", undefined, "sf-animal-leg"));
-    }
-    body.append(node("span", icon, "sf-roaming-animal-icon"), gaitLegs);
+    body.append(node("span", icon, "sf-roaming-animal-icon"));
     roamingAnimal.append(body);
     roamingAnimal.dataset.kind = kind;
     roamingAnimal.title = label;
@@ -2095,6 +2111,15 @@ let initialized = false;
       : `${minutes.toString().padStart(2, "0")}:${remainder.toString().padStart(2, "0")}`;
   }
 
+  function getIncubatingEggSummary(eggIds) {
+    const counts = new Map();
+    eggIds.forEach((eggId) => counts.set(eggId, (counts.get(eggId) || 0) + 1));
+    return [...counts].map(([eggId, count]) => {
+      const egg = FARM_CATALOG.eggs.find((item) => item.id === eggId);
+      return `${count}× ${egg?.name || "Trứng"}`;
+    }).join(" · ");
+  }
+
   function renderEggIncubator() {
     const incubator = document.getElementById("sf-incubator");
     if (!incubator) return;
@@ -2109,18 +2134,23 @@ let initialized = false;
     const egg = farm?.incubatingEgg;
     if (!egg) {
       incubator.classList.add("sf-incubator-empty");
-      incubator.append(node("p", "Ổ đang trống · Chọn trứng trong kho rồi đưa vào ấp."));
+      incubator.append(node("p", "Ổ đang trống · Chọn 1–3 trứng trong kho; được phép trộn nhiều loại."));
+      renderIncubatorEggSelection(incubator);
+      updateEggActions();
       return;
     }
 
     incubator.classList.remove("sf-incubator-empty");
-    const config = FARM_CATALOG.eggs.find((item) => item.id === egg.eggId);
     const eggCount = Array.isArray(egg.pets) ? egg.pets.length : 1;
     const hatchCard = node("div", undefined, "sf-incubator-card");
-    const eggIcon = node("span", config?.icon || "🥚", "sf-incubator-egg");
+    const eggIds = egg.eggIds || Array(eggCount).fill(egg.eggId);
+    const eggIcons = [...new Set(eggIds)]
+      .map((eggId) => FARM_CATALOG.eggs.find((item) => item.id === eggId)?.icon || "🥚")
+      .join("");
+    const eggIcon = node("span", eggIcons || "🥚", "sf-incubator-egg");
     const details = node("div", undefined, "sf-incubator-details");
     details.append(
-      node("strong", `${config?.name || "Trứng đang ấp"} · ${eggCount} quả`, "sf-incubator-label"),
+      node("strong", getIncubatingEggSummary(eggIds), "sf-incubator-label"),
       node("small", "", "sf-incubator-countdown")
     );
     if (Array.isArray(egg.pets)) {
@@ -2149,6 +2179,52 @@ let initialized = false;
     updateEggIncubationProgress();
   }
 
+  function renderIncubatorEggSelection(incubator) {
+    const availableEggs = FARM_CATALOG.eggs.filter((egg) => (Number(farm?.eggs?.[egg.id]) || 0) > 0);
+    if (!availableEggs.length) return;
+    const selection = node("div", undefined, "sf-incubator-selection");
+    selection.id = "sf-incubator-egg-selection";
+    availableEggs.forEach((egg) => {
+      const row = node("div", undefined, "sf-incubator-egg-row");
+      const identity = node("span", undefined, "sf-incubator-egg-identity");
+      identity.append(
+        node("span", egg.icon, "sf-incubator-egg-small"),
+        node("span", undefined, "sf-incubator-details")
+      );
+      identity.lastElementChild.append(
+        node("strong", egg.name),
+        node("small", `Trong kho: ${farm.eggs[egg.id]}`)
+      );
+      const controls = node("span", undefined, "sf-incubator-egg-controls");
+      const minus = node("button", "−", "sf-game-action sf-incubator-egg-minus");
+      minus.type = "button";
+      minus.setAttribute("aria-label", `Bớt một quả ${egg.name}`);
+      const quantity = node("strong", "0", "sf-incubator-quantity");
+      quantity.dataset.eggId = egg.id;
+      quantity.setAttribute("aria-label", `Số ${egg.name} được chọn`);
+      const plus = node("button", "+", "sf-game-action sf-incubator-egg-plus");
+      plus.type = "button";
+      plus.setAttribute("aria-label", `Thêm một quả ${egg.name}`);
+      minus.addEventListener("click", () => {
+        quantity.textContent = String(Math.max(0, (Number(quantity.textContent) || 0) - 1));
+        updateEggActions();
+      });
+      plus.addEventListener("click", () => {
+        quantity.textContent = String(Math.min(
+          Number(farm?.eggs?.[egg.id]) || 0,
+          (Number(quantity.textContent) || 0) + 1
+        ));
+        updateEggActions();
+      });
+      controls.append(minus, quantity, plus);
+      row.append(identity, controls);
+      selection.append(row);
+    });
+    selection.append(node("small", "Chọn tối đa 3 quả cho mỗi mẻ.", "sf-incubator-selection-count"));
+    selection.lastElementChild.id = "sf-incubator-selection-count";
+    incubator.append(selection);
+  }
+
   function updateEggIncubationProgress() {
     const incubator = document.getElementById("sf-incubator");
     const egg = farm?.incubatingEgg;
@@ -2156,7 +2232,7 @@ let initialized = false;
       updateEggActions();
       return;
     }
-    const config = FARM_CATALOG.eggs.find((item) => item.id === egg.eggId);
+    const eggCount = Array.isArray(egg.pets) ? egg.pets.length : 1;
     const startedAt = Number(egg.startedAt);
     const hatchAt = Number(egg.hatchAt);
     const duration = Math.max(1, hatchAt - startedAt);
@@ -2181,7 +2257,7 @@ let initialized = false;
     const eggIcon = incubator.querySelector(".sf-incubator-egg");
     if (eggIcon) eggIcon.classList.toggle("sf-egg-ready", remaining === 0);
     const eggLabel = incubator.querySelector(".sf-incubator-label");
-    if (eggLabel && config) eggLabel.textContent = `${config.name} · ${Array.isArray(egg.pets) ? egg.pets.length : 1} quả`;
+    if (eggLabel) eggLabel.textContent = getIncubatingEggSummary(egg.eggIds || Array(eggCount).fill(egg.eggId));
     updateEggActions();
   }
 
@@ -2817,7 +2893,7 @@ let initialized = false;
 
   function hasInappropriateLanguage(text) {
     const words = normalizeWords(text);
-    const folded = text.toLocaleLowerCase("vi")
+    const transliterated = text.toLocaleLowerCase("vi")
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/đ/g, "d")
@@ -2826,15 +2902,19 @@ let initialized = false;
       .replace(/[1!|]/g, "i")
       .replace(/3/g, "e")
       .replace(/5/g, "s")
-      .replace(/7/g, "t")
-      .replace(/[^a-z0-9]+/g, "");
+      .replace(/7/g, "t");
+    const compactWords = transliterated.split(/\s+/)
+      .map((word) => word.replace(/[^a-z0-9]+/g, ""))
+      .filter(Boolean);
+    const folded = transliterated.replace(/[^a-z0-9]+/g, "");
     return words.some((word) => FEEDBACK_BLOCKLIST.has(word))
+      || compactWords.some((word) => FEEDBACK_BLOCKLIST.has(word))
       || FEEDBACK_BLOCKED_PHRASES.some((phrase) => folded.includes(phrase));
   }
 
   function isCivilFeedback(value) {
     const normalized = normalizeWords(value);
-    const folded = value.toLocaleLowerCase("vi")
+    const transliterated = value.toLocaleLowerCase("vi")
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/đ/g, "d")
@@ -2843,9 +2923,13 @@ let initialized = false;
       .replace(/[1!|]/g, "i")
       .replace(/3/g, "e")
       .replace(/5/g, "s")
-      .replace(/7/g, "t")
-      .replace(/[^a-z0-9]+/g, "");
+      .replace(/7/g, "t");
+    const compactWords = transliterated.split(/\s+/)
+      .map((word) => word.replace(/[^a-z0-9]+/g, ""))
+      .filter(Boolean);
+    const folded = transliterated.replace(/[^a-z0-9]+/g, "");
     return normalized.every((word) => !FEEDBACK_BLOCKLIST.has(word))
+      && compactWords.every((word) => !FEEDBACK_BLOCKLIST.has(word))
       && !FEEDBACK_BLOCKED_PHRASES.some((phrase) => folded.includes(phrase));
   }
 
@@ -2861,19 +2945,11 @@ let initialized = false;
     }
     try {
       if (user) {
-        const fb = getFirebase();
-        const currentUser = fb?.auth?.currentUser;
-        if (!fb?.db || !currentUser || currentUser.uid !== user.uid) {
+        const currentUser = auth?.currentUser;
+        if (!currentUser || currentUser.uid !== user.uid) {
           throw new Error("Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại rồi gửi góp ý.");
         }
-        const timestamp = serverTimestamp();
-        if (!timestamp) throw new Error("Firebase chưa sẵn sàng để ghi góp ý.");
-        await fb.db.collection("studyFeedback").add({
-          uid: user.uid,
-          text,
-          displayName: cleanText(profile?.displayName || currentUser.displayName, 40) || "Học sinh StudyMap",
-          createdAt: timestamp
-        });
+        await api("feedback-submit", { text });
       } else {
         saveLocalFeedback(text);
       }
@@ -2904,7 +2980,9 @@ let initialized = false;
 
   function renderFeedbackList(list, items, warning = "") {
     items = items
-      .filter((item) => item && typeof item.text === "string" && isCivilFeedback(item.text))
+      .filter((item) => item && typeof item.text === "string"
+        && isCivilFeedback(item.text)
+        && isCivilFeedback(item.displayName || "Học sinh StudyMap"))
       .sort((left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0))
       .slice(0, 20);
     list.replaceChildren();
@@ -2987,7 +3065,9 @@ let initialized = false;
             text: doc.data().text,
             displayName: doc.data().displayName || "Học sinh StudyMap",
             createdAt: doc.data().createdAt?.toDate?.().toISOString() || ""
-          })).filter((item) => typeof item.text === "string" && isCivilFeedback(item.text));
+          })).filter((item) => typeof item.text === "string"
+            && isCivilFeedback(item.text)
+            && isCivilFeedback(item.displayName));
           showItems(publicItems);
         }, (error) => {
           console.error("Không thiết lập được lắng nghe góp ý real-time:", error);

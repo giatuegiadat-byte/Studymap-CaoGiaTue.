@@ -186,5 +186,31 @@
     petIds: pets.filter((pet) => pet.rarity === "divine").map((pet) => pet.id)
   });
 
-  return Object.freeze({ rarities: RARITIES, seeds, pets, eggs });
+  function normalizeIncubatingEgg(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const pets = Array.isArray(value.pets) ? value.pets
+      : value.petId ? [{ instanceId: value.instanceId, petId: value.petId }] : [];
+    const eggIds = Array.isArray(value.eggIds) ? value.eggIds : Array(pets.length).fill(value.eggId);
+    if (eggIds.length < 1 || eggIds.length > 3
+      || pets.length !== eggIds.length
+      || typeof value.instanceId !== "string"
+      || !pets.every((pet) => pet && typeof pet === "object" && !Array.isArray(pet))) {
+      return null;
+    }
+    const eggConfigs = eggIds.map((eggId) => eggs.find((egg) => egg.id === eggId));
+    const petsWithEggs = pets.map((pet, index) => ({ ...pet, eggId: pet.eggId || eggIds[index] }));
+    const hatchDuration = Math.max(0, ...eggConfigs.map((egg) => egg?.hatchMs || 0));
+    if (eggConfigs.some((egg) => !egg)
+      || petsWithEggs.length !== eggIds.length
+      || !petsWithEggs.every((pet) => typeof pet.instanceId === "string"
+        && eggConfigs[eggIds.indexOf(pet.eggId)]?.petIds.includes(pet.petId))
+      || !Number.isFinite(Number(value.startedAt))
+      || !Number.isFinite(Number(value.hatchAt))
+      || Number(value.hatchAt) !== Number(value.startedAt) + hatchDuration) {
+      return null;
+    }
+    return { ...value, eggIds, pets: petsWithEggs };
+  }
+
+  return Object.freeze({ rarities: RARITIES, seeds, pets, eggs, normalizeIncubatingEgg });
 });
