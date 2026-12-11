@@ -1386,7 +1386,7 @@ function khoaChuoiHocHienTai() {
 function trangThaiChuoiMacDinh() {
   return {
     streak: 0, longest: 0, gems: 0, hearts: 5, shields: 0, rainbow: false,
-    food: 0, hunger: 20, pet: "", petName: "", petXp: 0, petLevelPenalty: 0,
+    food: 0, hunger: 20, lastHungerAt: 0, pet: "", petName: "", petXp: 0, petLevelPenalty: 0,
     petRecoveryCorrect: 0, petPenaltyCheckedDate: "", petLastStudiedDate: "",
     dailyCorrect: 0, dailyDate: "", lastFedDate: "", lastHungerDate: "",
     loginRewardDate: "", lastDate: "", history: [], claimed: {}
@@ -1562,17 +1562,20 @@ function setPetCompanion(state, mood = "ready", message = "") {
 function capNhatDoDoiPet(state) {
   if (!state.pet) return state;
   const today = layNgayHomNay();
+  const now = Date.now();
   let changed = false;
-  if (state.lastHungerDate !== today) {
-    if (state.lastHungerDate) {
-      const elapsedDays = Math.max(0, Math.round(
-        (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${state.lastHungerDate}T00:00:00Z`)) / 86400000
-      ));
-      if (elapsedDays) state.hunger = Math.max(0, state.hunger - Math.min(25, elapsedDays * 8));
-    }
-    state.lastHungerDate = today;
+  if (!Number.isFinite(Number(state.lastHungerAt)) || Number(state.lastHungerAt) <= 0) {
+    state.lastHungerAt = now;
     changed = true;
+  } else {
+    const elapsedHours = Math.floor((now - Number(state.lastHungerAt)) / 3600000);
+    if (elapsedHours > 0) {
+      state.hunger = Math.max(0, Math.min(100, Number(state.hunger) || 0) - elapsedHours * 5);
+      state.lastHungerAt = Number(state.lastHungerAt) + elapsedHours * 3600000;
+      changed = true;
+    }
   }
+  state.lastHungerDate = today;
   if (state.petPenaltyCheckedDate !== today) {
     if (state.petLastStudiedDate) {
       const missedDays = Math.max(0, Math.round(
@@ -1828,14 +1831,15 @@ function choPetAn() {
   const state = readChuoiHoc();
   if (!state.pet) {
     document.getElementById("popup-pet").classList.remove("an");
-    return;
+    return false;
   }
   if (state.food <= 0) {
     popupChuoi("Pet đang chờ món ăn!", "Trả lời đúng để nhận thêm thức ăn hoặc mua 5 phần tại cửa hàng.", "THỨC ĂN");
-    return;
+    return false;
   }
   state.food -= 1;
   state.hunger = Math.min(100, state.hunger + 12);
+  state.lastHungerAt = Date.now();
   state.lastFedDate = layNgayHomNay();
   saveChuoiHoc(state);
   renderChuoiHoc(state);
@@ -1856,6 +1860,7 @@ function choPetAn() {
   document.body.append(food);
   setTimeout(() => food.remove(), 1100);
   if (window.phatAmTuongTac) window.phatAmTuongTac("dung");
+  return true;
 }
 
 function chonPet(pet, name) {
@@ -1875,6 +1880,7 @@ function chonPet(pet, name) {
   state.food = Math.max(state.food, 2);
   state.lastFedDate = layNgayHomNay();
   state.lastHungerDate = layNgayHomNay();
+  state.lastHungerAt = Date.now();
   localStorage.setItem(`studymap-pet-chosen:${typeof taiKhoanDangNhap !== "undefined" ? (taiKhoanDangNhap?.uid || "guest") : "guest"}`, pet);
   saveChuoiHoc(state);
   renderChuoiHoc(state);
@@ -2351,6 +2357,12 @@ window.studyMapApp = {
   loginWithGoogle: dangNhapGoogle,
   loginWithEmail: dangNhapBangEmail,
   getState: () => readChuoiHoc(),
+  getPetState: () => {
+    const state = readChuoiHoc();
+    capNhatDoDoiPet(state);
+    return state;
+  },
+  feedPet: choPetAn,
   saveState: (state) => {
     saveChuoiHoc(state);
     renderChuoiHoc(state);

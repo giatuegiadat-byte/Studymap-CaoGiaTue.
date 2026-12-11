@@ -373,6 +373,40 @@
     return updated;
   }
 
+  function breedAnimals(animals, now, limit = 10, createId) {
+    const current = Array.isArray(animals) ? animals : [];
+    if (current.length >= limit) return { animals: current, bredKind: "" };
+    const matureMs = 3 * 24 * 60 * 60 * 1000;
+    const breedingCooldownMs = 7 * 24 * 60 * 60 * 1000;
+    const parent = current.find((animal) =>
+      Number(animal.happiness) >= 3
+      && now - Number(animal.bornAt) >= matureMs
+      && now - Number(animal.lastBreedAt || animal.bornAt) >= breedingCooldownMs
+      && current.some((partner) => partner.id !== animal.id
+        && partner.kind === animal.kind
+        && Number(partner.happiness) >= 3
+        && now - Number(partner.bornAt) >= matureMs
+        && now - Number(partner.lastBreedAt || partner.bornAt) >= breedingCooldownMs));
+    if (!parent || typeof createId !== "function") return { animals: current, bredKind: "" };
+
+    return {
+      animals: [
+        ...current.map((animal) => animal.kind === parent.kind
+          ? { ...animal, lastBreedAt: now, happiness: 0 }
+          : animal),
+        {
+          id: createId(),
+          kind: parent.kind,
+          bornAt: now,
+          lastCollectedAt: 0,
+          lastBreedAt: now,
+          happiness: 0
+        }
+      ],
+      bredKind: parent.kind
+    };
+  }
+
   return Object.freeze({
     rarities: RARITIES,
     seeds,
@@ -381,6 +415,7 @@
     normalizeIncubatingEgg,
     SHOP_ROTATION_MS,
     getFarmShopRotation,
-    recordFarmShopPurchase
+    recordFarmShopPurchase,
+    breedAnimals
   });
 });

@@ -1028,35 +1028,15 @@ async function handler(req, res) {
           current.plots[index] = { ...crop, seedId, lastSeedAt: now };
           changed = true;
         });
-        if (current.animals.length < FARM_ANIMAL_LIMIT) {
-          const counts = current.animals.reduce((result, animal) => {
-            result[animal.kind] = (result[animal.kind] || 0) + 1;
-            return result;
-          }, {});
-          const parent = current.animals.find((animal) =>
-            counts[animal.kind] > 1
-            && now - Number(animal.bornAt) >= 3 * 24 * 60 * 60 * 1000
-            && now - Number(animal.lastBreedAt || animal.bornAt) >= 7 * 24 * 60 * 60 * 1000
-            && Number(animal.happiness) >= 3
-            && current.animals.some((partner) => partner.id !== animal.id
-              && partner.kind === animal.kind
-              && Number(partner.happiness) >= 3
-              && now - Number(partner.bornAt) >= 3 * 24 * 60 * 60 * 1000
-              && now - Number(partner.lastBreedAt || partner.bornAt) >= 7 * 24 * 60 * 60 * 1000));
-          if (parent) {
-            current.animals = current.animals.map((animal) => animal.kind === parent.kind
-              ? { ...animal, lastBreedAt: now, happiness: 0 }
-              : animal);
-            current.animals.push({
-              id: crypto.randomUUID(),
-              kind: parent.kind,
-              bornAt: now,
-              lastCollectedAt: 0,
-              lastBreedAt: now,
-              happiness: 0
-            });
-            changed = true;
-          }
+        const breeding = FARM_CATALOG.breedAnimals(
+          current.animals,
+          now,
+          FARM_ANIMAL_LIMIT,
+          () => crypto.randomUUID()
+        );
+        if (breeding.bredKind) {
+          current.animals = breeding.animals;
+          changed = true;
         }
         if (changed) transaction.set(farmRef, current);
         return current;

@@ -628,7 +628,7 @@ let initialized = false;
         <span class="sf-farm-entry-copy"><small>GÓC THƯ GIÃN · CHĂM CÂY, NUÔI VẬT</small><strong>Khu vườn của mình</strong><span>Gieo hạt, chăm sóc vườn cây và gặp những người bạn nông trại.</span></span>
         <span class="sf-farm-entry-arrow" aria-hidden="true">→</span>
       </button>
-      <section class="sf-board-card">
+      <section class="sf-board-card" id="sf-board-card">
         <header class="sf-section-head">
           <div><span class="sf-section-icon">🏆</span><div><h4>Bảng xếp hạng tuần</h4><p id="sf-board-caption">Thứ hạng được làm mới vào mỗi tuần</p></div></div>
           <label class="sf-scope-select"><span class="sf-visually-hidden">Chọn bảng xếp hạng</span><select id="sf-board-scope"><option value="all">Toàn StudyMap</option><option value="6">Lớp 6</option><option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option></select></label>
@@ -1312,7 +1312,11 @@ let initialized = false;
     visibleEntries.forEach((entry, index) => {
       const rank = pageStart + index + 4;
       const item = node("li", undefined, entry.uid === user?.uid ? "sf-board-me" : "");
-      const icon = node("span", `${AVATARS[entry.avatar] || "🎓"}${PETS[entry.pet] || ""}`, `sf-board-avatar${entry.frame === "rainbow" ? " sf-rainbow-frame" : ""}${entry.pet === "top-dragon" ? " sf-board-avatar-rare" : ""}`);
+      const icon = node("span", undefined, `sf-board-avatar${entry.frame === "rainbow" ? " sf-rainbow-frame" : ""}${entry.pet === "top-dragon" ? " sf-board-avatar-rare" : ""}`);
+      icon.append(node("span", AVATARS[entry.avatar] || "🎓", "sf-board-avatar-main"));
+      if (PETS[entry.pet]) {
+        icon.append(node("small", PETS[entry.pet], `sf-board-pet${entry.pet === "top-dragon" ? " sf-board-pet-rare" : ""}`));
+      }
       const name = node("span", undefined, "sf-board-name");
       name.append(node("strong", entry.displayName), node("small", `Lớp ${entry.grade}`));
       item.append(node("b", `#${rank}`, "sf-rank"), icon, name, node("strong", `${entry.points} điểm`, "sf-points"));
@@ -1654,7 +1658,7 @@ let initialized = false;
         renderProfile();
         renderShop();
       }
-      animateFarmAction();
+      animateFarmAction(operation, extra.slot);
     } catch (error) {
       if (generation !== userGeneration) return;
       console.error("Thao tác nông trại không thành công:", error);
@@ -1692,27 +1696,15 @@ let initialized = false;
       state.plots[index] = { ...crop, seedId, lastSeedAt: now };
       changed = true;
     });
-    if (state.animals.length < 10) {
-      const parent = state.animals.find((animal) => {
-        const cycle = 7 * 24 * 60 * 60 * 1000;
-        return Number(animal.happiness) >= 3
-          && now - Number(animal.bornAt) >= 3 * 24 * 60 * 60 * 1000
-          && now - Number(animal.lastBreedAt || animal.bornAt) >= cycle
-          && state.animals.some((partner) => partner.id !== animal.id && partner.kind === animal.kind
-            && Number(partner.happiness) >= 3
-            && now - Number(partner.bornAt) >= 3 * 24 * 60 * 60 * 1000
-            && now - Number(partner.lastBreedAt || partner.bornAt) >= cycle);
-      });
-      if (parent) {
-        state.animals = state.animals.map((animal) => animal.kind === parent.kind
-          ? { ...animal, lastBreedAt: now, happiness: 0 }
-          : animal);
-        state.animals.push({
-          id: `${now}-${Math.random()}`, kind: parent.kind, bornAt: now,
-          lastCollectedAt: 0, lastBreedAt: now, happiness: 0
-        });
-        changed = true;
-      }
+    const breeding = FARM_CATALOG.breedAnimals(
+      state.animals,
+      now,
+      10,
+      () => `${now}-${Math.random()}`
+    );
+    if (breeding.bredKind) {
+      state.animals = breeding.animals;
+      changed = true;
     }
     if (changed) writeLocal(LOCAL_FARM_KEY, state);
     return state;
@@ -2515,30 +2507,87 @@ let initialized = false;
     market.append(produceSection);
   }
 
-  function animateFarmAction() {
+  function animateFarmAction(operation, slot) {
     const scene = document.getElementById("sf-farm-scene");
     if (!scene) return;
     scene.classList.remove("sf-action-success");
     window.requestAnimationFrame(() => scene.classList.add("sf-action-success"));
     window.setTimeout(() => scene.classList.remove("sf-action-success"), 700);
+
+    const plotEffects = {
+      plant: "sf-plot-just-planted",
+      water: "sf-plot-just-watered",
+      harvest: "sf-plot-just-harvested",
+      "remove-crop": "sf-plot-just-harvested"
+    };
+    const effect = plotEffects[operation];
+    const plot = Number.isInteger(Number(slot))
+      ? document.querySelectorAll(".sf-plot")[Number(slot)]
+      : null;
+    if (!effect || !plot) return;
+
+    plot.classList.remove(effect);
+    void plot.offsetWidth;
+    plot.classList.add(effect);
+    window.setTimeout(() => plot.classList.remove(effect), 1200);
   }
 
   function renderFarmCompanion() {
     const target = document.getElementById("sf-farm-companion");
     if (!target) return;
     const current = profile || localProfile();
+    const companionState = app?.getPetState?.() || app?.getState?.() || {};
     const icon = document.getElementById("sf-companion-icon");
     const roamingCompanion = document.getElementById("sf-roaming-companion");
+    const companionIcons = { cat: "🐱", dog: "🐶", rabbit: "🐰", dragon: "🐲", robot: "🤖" };
+    const selectedPet = current.pet || companionState.pet || "";
     if (roamingCompanion) {
       const companionIcon = document.getElementById("sf-roaming-companion-icon");
-      if (companionIcon) companionIcon.textContent = PETS[current.pet] || "";
-      roamingCompanion.dataset.kind = current.pet || "";
-      roamingCompanion.hidden = !current.pet;
+      if (companionIcon) companionIcon.textContent = PETS[selectedPet] || companionIcons[selectedPet] || "";
+      roamingCompanion.dataset.kind = selectedPet || "";
+      roamingCompanion.classList.toggle("sf-companion-tired", Boolean(selectedPet) && Number(companionState.hunger) <= 0);
+      roamingCompanion.hidden = !selectedPet;
     }
-    if (icon) icon.textContent = PETS[current.pet] || "🐾";
-    target.textContent = current.pet
-      ? `${PETS[current.pet] || "🐾"} Pet đồng hành dạo chơi bên bạn — chỉ cổ vũ, không tạo nông sản.`
-      : "Pet đồng hành sẽ dạo chơi và cổ vũ bên nhân vật khi bạn trang bị một bạn trong hồ sơ.";
+    if (icon) icon.textContent = PETS[selectedPet] || companionIcons[selectedPet] || "🐾";
+    target.replaceChildren();
+    if (!selectedPet) {
+      target.textContent = "Chọn một pet trong hồ sơ để bạn ấy cùng dạo chơi và nhận thức ăn khi học.";
+      return;
+    }
+
+    const hunger = Math.max(0, Math.min(100, Number(companionState.hunger) || 0));
+    const food = Math.max(0, Number(companionState.food) || 0);
+    const mood = hunger <= 0
+      ? "Đói lả · đang nghỉ ngơi"
+      : hunger <= 20
+        ? "Đang đói · cần thêm thức ăn"
+        : hunger <= 50
+          ? "Hơi đói · học đúng để kiếm 🍎"
+          : "No bụng · vui vẻ dạo chơi";
+    const details = node("span", undefined, "sf-companion-details");
+    details.append(
+      node("strong", `${mood} · ${food} 🍎`, "sf-companion-mood"),
+      node("span", "", "sf-companion-hunger-track")
+    );
+    const progress = details.querySelector(".sf-companion-hunger-track");
+    progress.setAttribute("role", "progressbar");
+    progress.setAttribute("aria-label", `Độ no của pet: ${hunger}%`);
+    progress.setAttribute("aria-valuemin", "0");
+    progress.setAttribute("aria-valuemax", "100");
+    progress.setAttribute("aria-valuenow", String(hunger));
+    const fill = node("i", undefined, hunger <= 20 ? "sf-hunger-low" : hunger <= 50 ? "sf-hunger-mid" : "");
+    fill.style.width = `${hunger}%`;
+    progress.append(fill);
+    details.append(node("small", hunger <= 0
+      ? "Không bị mất pet; học đúng để nhận thức ăn và giúp bạn ấy no lại."
+      : "Đúng 1 câu nhận 1 🍎 · độ no giảm nhẹ theo giờ."));
+    const feed = node("button", "🍎 Cho ăn · 1", "sf-game-action sf-feed-companion");
+    feed.type = "button";
+    feed.disabled = food < 1 || hunger >= 100;
+    feed.addEventListener("click", () => {
+      if (app?.feedPet?.()) renderFarmCompanion();
+    });
+    target.append(details, feed);
   }
 
   async function createPoll(root, lessonId, title, insertAfter = null, revealWhenReady = false, publicSection = false) {
