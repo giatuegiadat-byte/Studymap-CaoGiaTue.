@@ -44,19 +44,11 @@
   }
 
   function updateEggActions() {
-    const eggId = document.getElementById("sf-egg-kind")?.value;
-    const egg = FARM_CATALOG.eggs.find((item) => item.id === eggId);
-    const buyButton = document.getElementById("sf-buy-egg");
     const hatchButton = document.getElementById("sf-hatch-egg");
     const selection = [...document.querySelectorAll(".sf-incubator-quantity")]
       .map((input) => ({ eggId: input.dataset.eggId, quantity: Number(input.textContent) || 0 }))
       .filter((item) => item.quantity > 0);
     const selectedCount = selection.reduce((sum, item) => sum + item.quantity, 0);
-    if (buyButton) {
-      buyButton.disabled = Boolean(egg?.leaderboardOnly);
-      buyButton.title = egg?.leaderboardOnly ? "Chỉ Top 1 bảng xếp hạng tuần mới nhận được trứng này." : "";
-      buyButton.textContent = egg?.leaderboardOnly ? "Quà Top 1" : "Mua trứng · 💎";
-    }
     if (hatchButton) {
       const incubating = Boolean(farm?.incubatingEgg);
       const readyToClaim = incubating && Date.now() >= Number(farm.incubatingEgg.hatchAt);
@@ -104,6 +96,7 @@
   let auth = null;
   let profile = null;
   let farm = null;
+  let farmShop = null;
   let leaderboardRequestSequence = 0;
   let farmRequestSequence = 0;
   let farmGrowthTimer = null;
@@ -683,12 +676,10 @@ let initialized = false;
           <p class="sf-pasture-empty" id="sf-pasture-empty">Đồng cỏ đang chờ những người bạn đầu tiên của bạn.</p>
         </div>
         <section class="sf-farm-market" id="sf-farm-market" aria-label="Thẩm định và bán pet, nông sản" hidden></section>
-        <p class="sf-farm-note">🌱 Cây hiếm có thời gian lớn lâu hơn. Hạt và trứng được mua bằng kim cương; tưới nước miễn phí.</p>
+        <p class="sf-farm-note">🌱 Cây một vụ sẽ hết sau thu hoạch; cây nhiều vụ sẽ mọc lại để bạn hái tiếp. Mỗi tài khoản có xẻng dùng mãi mãi; nhổ cây không hoàn hạt. Tưới nước miễn phí.</p>
+        <section class="sf-rotating-shop" id="sf-rotating-shop" aria-label="Cửa hàng nông trại"></section>
         <div class="sf-farm-toolbar">
-          <label>Cửa hàng hạt giống<select id="sf-seed-kind"></select></label>
-          <button class="nut-chinh" id="sf-buy-seed" type="button">Mua hạt · 💎</button>
-          <label>Trứng pet<select id="sf-egg-kind"></select></label>
-          <button class="nut-chinh" id="sf-buy-egg" type="button">Mua trứng · 💎</button>
+          <label>Hạt để gieo<select id="sf-seed-kind"></select></label>
           <button class="nut-phu" id="sf-hatch-egg" type="button">Ấp trứng</button>
           <button class="nut-phu" id="sf-refresh-farm" type="button">↻ Làm mới</button>
         </div>
@@ -736,13 +727,6 @@ let initialized = false;
       document.getElementById(id).addEventListener("change", renderProfilePreview);
     });
     document.getElementById("sf-refresh-farm").addEventListener("click", loadFarm);
-    document.getElementById("sf-buy-seed")?.addEventListener("click", () => farmAction("buy-seed", {
-      seedId: document.getElementById("sf-seed-kind").value,
-      quantity: 1
-    }));
-    document.getElementById("sf-buy-egg")?.addEventListener("click", () => farmAction("buy-egg", {
-      eggId: document.getElementById("sf-egg-kind").value
-    }));
     document.getElementById("sf-hatch-egg")?.addEventListener("click", () => {
       const incubating = farm?.incubatingEgg;
       const action = incubating ? "collect-hatched-egg" : "hatch-egg";
@@ -754,7 +738,6 @@ let initialized = false;
         ));
       void farmAction(action, { eggs });
     });
-    document.getElementById("sf-egg-kind")?.addEventListener("change", updateEggActions);
     document.getElementById("sf-buy-animal").addEventListener("click", () => farmAction("buy-animal", {
       kind: document.getElementById("sf-animal-kind").value
     }));
@@ -771,24 +754,6 @@ let initialized = false;
   function createSelectOptions() {
     const avatar = document.getElementById("sf-avatar-choice");
     const pet = document.getElementById("sf-pet-choice");
-    const seedKind = document.getElementById("sf-seed-kind");
-    const eggKind = document.getElementById("sf-egg-kind");
-    if (seedKind) {
-      seedKind.replaceChildren(...FARM_CATALOG.seeds.map((seed) => {
-        const option = node("option", `${seed.icon} ${seed.name} · ${seed.price} 💎`);
-        option.value = seed.id;
-        return option;
-      }));
-    }
-    if (eggKind) {
-      eggKind.replaceChildren(...FARM_CATALOG.eggs.map((egg) => {
-        const access = egg.leaderboardOnly ? "Chỉ Top 1" : `${egg.price} 💎`;
-        const label = `${egg.icon} ${egg.name} · ${access} · nở sau ${formatRemainingTime(egg.hatchMs)}`;
-        const option = node("option", label);
-        option.value = egg.id;
-        return option;
-      }));
-    }
     Object.entries(AVATARS).forEach(([key, icon]) => {
       const option = node("option", `${icon} ${key === "default" ? "Mặc định" : key}`);
       option.value = key;
@@ -1598,6 +1563,7 @@ let initialized = false;
     return {
       plots: Array(6).fill(null), animals: [],
       seeds: { carrot: 3 }, eggs: {}, incubatingEgg: null, pets: [], equippedPets: [], produce: {},
+      shopPurchases: { bucket: -1, seeds: {}, eggs: {} },
       weather: "sunny", weatherAt: Date.now(), version: 3, starterAnimalGranted: false
     };
   }
@@ -1610,14 +1576,17 @@ let initialized = false;
         const result = await api("farm-read");
         if (sequence !== farmRequestSequence) return;
         farm = result.farm;
+        farmShop = result.shop;
       } else {
         farm = advanceLocalFarm(readLocal(LOCAL_FARM_KEY, defaultFarm()));
+        farmShop = null;
       }
       renderFarm();
     } catch (error) {
       if (sequence !== farmRequestSequence) return;
       console.error("Không tải được nông trại:", error);
       farm = advanceLocalFarm(readLocal(LOCAL_FARM_KEY, defaultFarm()));
+      farmShop = null;
       renderFarm();
       showNotice(`Nông trại đang dùng bản lưu trên thiết bị này. Chưa đồng bộ được máy chủ: ${error.message}`);
     }
@@ -1644,6 +1613,7 @@ let initialized = false;
           const result = await api("farm-action", { operation, ...extra });
           if (generation !== userGeneration) return;
           farm = result.farm;
+          farmShop = result.shop;
           if (Number.isFinite(Number(result.earnedGems))) earnedGems = Number(result.earnedGems);
           if (Number.isFinite(Number(result.gems))) {
             profile = { ...(profile || localProfile()), gems: Math.max(0, Number(result.gems)) };
@@ -1652,10 +1622,12 @@ let initialized = false;
           if (generation !== userGeneration) return;
           if (!isBackendUnavailable(error) && ![401, 403].includes(error.status)) throw error;
           farm = localFarmAction(operation, extra);
+          farmShop = null;
           showNotice("Nông trại đang chạy bằng bản lưu trên thiết bị này; thay đổi chưa đồng bộ lên máy chủ.");
         }
       } else {
         farm = localFarmAction(operation, extra);
+        farmShop = null;
       }
       if (generation !== userGeneration) return;
       renderFarm();
@@ -1734,6 +1706,7 @@ let initialized = false;
     const state = farm || defaultFarm();
     state.seeds = { carrot: 3, ...(state.seeds || {}) };
     state.eggs = { ...(state.eggs || {}) };
+    state.shopPurchases = state.shopPurchases || { bucket: -1, seeds: {}, eggs: {} };
     state.incubatingEgg = state.incubatingEgg || null;
     state.pets = Array.isArray(state.pets) ? state.pets : [];
     state.equippedPets = Array.isArray(state.equippedPets) ? state.equippedPets : [];
@@ -1742,6 +1715,10 @@ let initialized = false;
     if (operation === "buy-seed") {
       const seed = FARM_CATALOG.seeds.find((item) => item.id === extra.seedId);
       if (!seed) throw new Error("Hạt giống không hợp lệ.");
+      const shop = FARM_CATALOG.getFarmShopRotation(user?.uid || "local-device", now, state.shopPurchases);
+      if (!shop.seeds.some((offer) => offer.id === seed.id)) throw new Error("Hạt giống này không có trong đợt bán hiện tại.");
+      const shopPurchases = FARM_CATALOG.recordFarmShopPurchase(state.shopPurchases, shop, "seeds", seed.id);
+      if (!shopPurchases) throw new Error("Hạt giống này đã hết hàng trong đợt hiện tại.");
       if ((Number(state.seeds[seed.id]) || 0) >= 99) throw new Error("Túi hạt giống này đã đầy.");
       const localProfileData = profile || localProfile();
       if ((Number(localProfileData.gems) || 0) < seed.price) throw new Error(`Cần ${seed.price} 💎 để mua hạt ${seed.name}.`);
@@ -1749,10 +1726,15 @@ let initialized = false;
       profile = localProfileData;
       writeLocal(LOCAL_PROFILE_KEY, localProfileData);
       state.seeds[seed.id] = (Number(state.seeds[seed.id]) || 0) + 1;
+      state.shopPurchases = shopPurchases;
     } else if (operation === "buy-egg") {
       const egg = FARM_CATALOG.eggs.find((item) => item.id === extra.eggId);
       if (!egg) throw new Error("Trứng pet không hợp lệ.");
       if (egg.leaderboardOnly || !Number.isFinite(egg.price)) throw new Error("Trứng Siêu Cấp chỉ dành cho Top 1 bảng xếp hạng tuần.");
+      const shop = FARM_CATALOG.getFarmShopRotation(user?.uid || "local-device", now, state.shopPurchases);
+      if (!shop.eggs.some((offer) => offer.id === egg.id)) throw new Error("Trứng này không có trong đợt bán hiện tại.");
+      const shopPurchases = FARM_CATALOG.recordFarmShopPurchase(state.shopPurchases, shop, "eggs", egg.id);
+      if (!shopPurchases) throw new Error("Trứng này đã hết hàng trong đợt hiện tại.");
       if ((Number(state.eggs[egg.id]) || 0) >= 20) throw new Error("Kho trứng đã đầy.");
       const localProfileData = profile || localProfile();
       if ((Number(localProfileData.gems) || 0) < egg.price) throw new Error(`Cần ${egg.price} 💎 để mua trứng ${egg.name}.`);
@@ -1760,6 +1742,7 @@ let initialized = false;
       profile = localProfileData;
       writeLocal(LOCAL_PROFILE_KEY, localProfileData);
       state.eggs[egg.id] = (Number(state.eggs[egg.id]) || 0) + 1;
+      state.shopPurchases = shopPurchases;
     } else if (operation === "hatch-egg") {
       const eggIds = Array.isArray(extra.eggs) ? extra.eggs : Array(3).fill(extra.eggId);
       if (eggIds.length < 1 || eggIds.length > 3) throw new Error("Mỗi mẻ cần chọn từ 1 đến 3 quả trứng.");
@@ -1823,6 +1806,13 @@ let initialized = false;
       if (!crop.wateredAt && state.weather !== "rain") throw new Error("Cây cần được tưới trước khi thu hoạch.");
       const produce = seed?.id || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
       state.produce[produce] = Math.min(999, (Number(state.produce[produce]) || 0) + 1);
+      state.plots[slot] = seed?.harvest === "multiple"
+        ? { ...crop, plantedAt: now, wateredAt: state.weather === "rain" ? now : 0, lastHarvestAt: now }
+        : null;
+    } else if (operation === "remove-crop") {
+      const slot = Number(extra.slot);
+      const crop = Number.isInteger(slot) && slot >= 0 && slot < 6 ? state.plots[slot] : null;
+      if (!crop) throw new Error("Không có cây ở ô đất này để nhổ.");
       state.plots[slot] = null;
     } else if (operation === "sell-farm-pet") {
       const pet = state.pets.find((item) => item.instanceId === extra.instanceId);
@@ -1908,17 +1898,102 @@ let initialized = false;
     return roamingAnimal;
   }
 
+  function renderFarmShop() {
+    const root = document.getElementById("sf-rotating-shop");
+    if (!root || !farm) return;
+    const now = Date.now();
+    const rotationMs = FARM_CATALOG.SHOP_ROTATION_MS || 5 * 60 * 1000;
+    const bucket = Math.floor(now / rotationMs);
+    if (!farmShop || farmShop.bucket !== bucket) {
+      farmShop = FARM_CATALOG.getFarmShopRotation(user?.uid || "local-device", now, farm.shopPurchases);
+    }
+
+    root.replaceChildren();
+    const header = node("div", undefined, "sf-rotating-shop-heading");
+    const title = node("div", undefined, "sf-rotating-shop-title");
+    title.append(
+      node("span", "🧺", "sf-rotating-shop-icon"),
+      node("div", undefined, "sf-incubator-title")
+    );
+    title.querySelector(".sf-incubator-title").append(
+      node("strong", "Chợ nông trại"),
+      node("small", "Quầy hàng riêng của bạn · làm mới sau mỗi 5 phút")
+    );
+    header.append(title);
+    const countdown = node("strong", undefined, "sf-shop-countdown");
+    countdown.id = "sf-farm-shop-countdown";
+    header.append(countdown);
+    root.append(header);
+    root.append(node("p", "Hạt và trứng phổ thông luôn có; giống cây và trứng bậc cao xuất hiện ngẫu nhiên. Số lượng mỗi đợt có hạn.", "sf-rotating-shop-note"));
+
+    const offersRoot = node("div", undefined, "sf-rotating-shop-sections");
+    [
+      { key: "seeds", heading: "🌱 Hạt giống", operation: "buy-seed", idKey: "seedId" },
+      { key: "eggs", heading: "🥚 Trứng pet", operation: "buy-egg", idKey: "eggId" }
+    ].forEach(({ key, heading, operation, idKey }) => {
+      const section = node("section", undefined, "sf-rotating-shop-section");
+      section.append(node("h4", heading));
+      const grid = node("div", undefined, "sf-rotating-shop-grid");
+      (farmShop[key] || []).forEach((offer) => {
+        const rarity = FARM_CATALOG.rarities[offer.rarity] || {};
+        const card = node("article", undefined, `sf-rotation-card sf-rotation-${offer.rarity}`);
+        if (rarity.color) card.style.setProperty("--offer-color", rarity.color);
+        const icon = node("span", offer.icon, "sf-rotation-icon");
+        card.append(icon, node("strong", offer.name));
+        card.append(node("small", `${rarity.label || offer.rarity} · Còn ${offer.remaining}/${offer.stock}`, "sf-rotation-stock"));
+        card.append(node("small", key === "seeds"
+          ? offer.harvest === "multiple" ? "Thu hoạch nhiều đợt" : "Thu hoạch một vụ"
+          : `Nở sau ${formatRemainingTime(offer.hatchMs)}`, "sf-rotation-detail"));
+        const button = node("button", `Mua · ${offer.price.toLocaleString("vi-VN")} 💎`, "sf-game-action sf-rotation-buy");
+        const gems = Number(profile?.gems ?? localProfile().gems) || 0;
+        const owned = key === "seeds"
+          ? Number(farm.seeds?.[offer.id]) || 0
+          : Number(farm.eggs?.[offer.id]) || 0;
+        const inventoryLimit = key === "seeds" ? 99 : 20;
+        button.type = "button";
+        button.disabled = offer.remaining < 1 || gems < offer.price || owned >= inventoryLimit;
+        button.title = offer.remaining < 1
+          ? "Đã hết hàng trong đợt này."
+          : gems < offer.price
+            ? `Cần ${offer.price.toLocaleString("vi-VN")} 💎.`
+            : owned >= inventoryLimit
+              ? "Kho đã đầy."
+              : "";
+        button.addEventListener("click", () => farmAction(operation, { [idKey]: offer.id }));
+        card.append(button);
+        grid.append(card);
+      });
+      section.append(grid);
+      offersRoot.append(section);
+    });
+    root.append(offersRoot);
+    updateFarmShopClock();
+  }
+
+  function updateFarmShopClock() {
+    const countdown = document.getElementById("sf-farm-shop-countdown");
+    if (!countdown || !farmShop) return;
+    const remaining = Math.max(0, farmShop.refreshAt - Date.now());
+    const seconds = Math.ceil(remaining / 1000);
+    countdown.textContent = `Đổi hàng sau ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    if (remaining === 0) renderFarmShop();
+  }
+
   function renderFarm() {
     if (!farm) return;
     const weather = WEATHER[farm.weather] || WEATHER.sunny;
     const scene = document.getElementById("sf-farm-scene");
     if (!scene) return;
     const seedKind = document.getElementById("sf-seed-kind");
-    const selectedSeed = FARM_CATALOG.seeds.find((seed) => seed.id === seedKind.value);
-    if (!selectedSeed || (Number(farm.seeds?.[selectedSeed.id]) || 0) <= 0) {
-      const availableSeed = FARM_CATALOG.seeds.find((seed) => (Number(farm.seeds?.[seed.id]) || 0) > 0);
-      if (availableSeed) seedKind.value = availableSeed.id;
-    }
+    const selectedSeedId = seedKind.value;
+    const availableSeeds = FARM_CATALOG.seeds.filter((seed) => (Number(farm.seeds?.[seed.id]) || 0) > 0);
+    seedKind.replaceChildren(...availableSeeds.map((seed) => {
+      const option = node("option", `${seed.icon} ${seed.name} · ×${farm.seeds[seed.id]}`);
+      option.value = seed.id;
+      return option;
+    }));
+    seedKind.disabled = availableSeeds.length === 0;
+    if (availableSeeds.some((seed) => seed.id === selectedSeedId)) seedKind.value = selectedSeedId;
     scene.dataset.weather = farm.weather || "sunny";
     document.getElementById("sf-weather").replaceChildren(
       node("span", weather[0]),
@@ -1960,6 +2035,7 @@ let initialized = false;
       if (!crop) {
         const plant = node("button", "＋ Gieo hạt", "sf-game-action");
         plant.type = "button";
+        plant.disabled = availableSeeds.length === 0;
         plant.addEventListener("click", () => farmAction("plant", {
           slot,
           seedId: document.getElementById("sf-seed-kind").value
@@ -1988,14 +2064,24 @@ let initialized = false;
           plot.append(water);
         }
         const harvest = node("button", "🧺 Thu hoạch", "sf-game-action");
+        harvest.textContent = cropSeed?.harvest === "multiple" ? "🧺 Thu hoạch quả" : "🧺 Thu hoạch cây";
         harvest.type = "button";
         harvest.dataset.action = "harvest";
         harvest.disabled = percent < 100;
         harvest.addEventListener("click", () => farmAction("harvest", { slot }));
         plot.append(harvest);
+        const shovel = node("button", "🪏 Nhổ cây", "sf-game-action sf-shovel-action");
+        shovel.type = "button";
+        shovel.title = "Mỗi khu vườn có một chiếc xẻng dùng mãi mãi. Nhổ cây sẽ không hoàn lại hạt giống.";
+        shovel.addEventListener("click", () => {
+          if (!window.confirm(`Nhổ ${cropSeed?.name || "cây này"} khỏi ô ${slot + 1}? Cây sẽ bị bỏ và không hoàn lại hạt giống.`)) return;
+          void farmAction("remove-crop", { slot });
+        });
+        plot.append(shovel);
       }
       plotRoot.append(plot);
     });
+    renderFarmShop();
     renderEggIncubator();
     renderFarmMarket();
     const animalRoot = document.getElementById("sf-animals");
@@ -2063,6 +2149,7 @@ let initialized = false;
 
   function updateCropProgress() {
     if (!document.body.classList.contains("sf-farm-screen-active")) return;
+    updateFarmShopClock();
     document.querySelectorAll(".sf-plot[data-growth-ms]").forEach((plot) => {
       const growth = Number(plot.dataset.growthMs);
       const plantedAt = Number(plot.dataset.plantedAt);

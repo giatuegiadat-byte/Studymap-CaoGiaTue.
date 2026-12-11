@@ -17,7 +17,7 @@
   const seedRows = [
     ["carrot", "Cà rốt", "🥕", "common", 10, "single", "10", "Cây cơ bản, lớn nhanh; Bunny yêu thích."],
     ["strawberry", "Dâu tây", "🍓", "common", 50, "multiple", "50", "Cây bụi cho thu hoạch nhiều lần."],
-    ["blueberry", "Việt quất", "🫐", "uncommon", 400, "multiple", "400", "Cây họ Berry, cho nhiều quả nhỏ."],
+    ["blueberry", "Việt quất", "🍇", "uncommon", 400, "multiple", "400", "Cây họ Berry, cho nhiều quả nhỏ."],
     ["orange-tulip", "Tulip cam", "🌷", "uncommon", 600, "single", "600", "Hoa trang trí có giá trị tốt ở đầu game."],
     ["buttercup", "Hoa mao lương", "🌼", "uncommon", 600, "single", "600", "Hoa dại vàng, dùng trong nhiệm vụ."],
     ["tomato", "Cà chua", "🍅", "rare", 800, "multiple", "800", "Cây thân leo, cho thu hoạch ổn định."],
@@ -35,7 +35,7 @@
     ["grape", "Nho", "🍇", "divine", 850000, "multiple", "850.000", "Giàn nho cho quả giá trị cao."],
     ["pepper", "Ớt chuông", "🫑", "divine", 1000000, "multiple", "1.000.000", "Cây bụi nhiều màu, năng suất cao."],
     ["cacao", "Ca cao", "🍫", "divine", 2500000, "multiple", "2.500.000", "Cây thân gỗ quý hiếm."],
-    ["beanstalk", "Cây đậu thần", "🫘", "prismatic", 10000000, "multiple", "10.000.000", "Cây khổng lồ vươn cao."],
+    ["beanstalk", "Cây đậu thần", "🌱", "prismatic", 10000000, "multiple", "10.000.000", "Cây khổng lồ vươn cao."],
     ["ember-lily", "Hoa huệ lửa", "🔥", "prismatic", 15000000, "multiple", "15.000.000", "Hoa phát sáng như lửa."],
     ["sugar-apple", "Mãng cầu", "🍈", "prismatic", 25000000, "multiple", "25.000.000", "Cây ăn quả có vẻ ngoài như pha lê."],
     ["burning-bud", "Nụ hoa rực cháy", "🌺", "prismatic", 50000000, "multiple", "50.000.000", "Nụ hoa với hiệu ứng lửa."],
@@ -51,7 +51,7 @@
     ["firework-fern", "Dương xỉ pháo hoa", "🎆", "divine", 25000000, "multiple", "Sự kiện", "Pháo hoa giúp cây quanh đó lớn nhanh."],
     ["peppermint-pine", "Thông bạc hà", "🎄", "divine", 25000000, "multiple", "Sự kiện", "Cây chủ đề Giáng Sinh hỗ trợ trứng."],
     ["silver-carrot", "Cà rốt bạc", "🥕", "divine", 1000000, "single", "Gói hạt bạc", "Phiên bản bạc có giá trị cao hơn."],
-    ["silver-beanstalk", "Đậu thần bạc", "🫘", "divine", 10000000, "multiple", "Gói hạt bạc", "Phiên bản bạc có giá trị cao hơn."],
+    ["silver-beanstalk", "Đậu thần bạc", "🌱", "divine", 10000000, "multiple", "Gói hạt bạc", "Phiên bản bạc có giá trị cao hơn."],
     ["silver-romanesco", "Romanesco bạc", "🥦", "divine", 88000000, "multiple", "Gói hạt bạc", "Phiên bản bạc có giá trị cao hơn."],
     ["sunflower", "Hướng dương", "🌻", "divine", 1000000, "single", "Flower Seed Pack", "Hạt hiếm trong gói hoa."],
     ["firewell", "Firewell", "🌺", "divine", 1000000, "single", "Fall Seed Pack", "Hạt hiếm trong gói mùa thu."],
@@ -212,5 +212,175 @@
     return { ...value, eggIds, pets: petsWithEggs };
   }
 
-  return Object.freeze({ rarities: RARITIES, seeds, pets, eggs, normalizeIncubatingEgg });
+  const SHOP_ROTATION_MS = 5 * 60 * 1000;
+  const SHOP_SEED_RARITIES = [
+    ["common", 30],
+    ["uncommon", 35],
+    ["rare", 22],
+    ["legendary", 8],
+    ["mythical", 4],
+    ["divine", 0.8],
+    ["prismatic", 0.18],
+    ["transcendent", 0.02]
+  ];
+  const SHOP_EGG_RARITIES = [
+    ["common", 50],
+    ["uncommon", 30],
+    ["rare", 13],
+    ["legendary", 5],
+    ["mythical", 1.5],
+    ["divine", 0.5]
+  ];
+
+  function createShopRandom(seed) {
+    let value = 1779033703 ^ seed.length;
+    for (let index = 0; index < seed.length; index += 1) {
+      value = Math.imul(value ^ seed.charCodeAt(index), 3432918353);
+      value = value << 13 | value >>> 19;
+    }
+    value = Math.imul(value ^ value >>> 16, 2246822507);
+    value = Math.imul(value ^ value >>> 13, 3266489909);
+    value ^= value >>> 16;
+    return () => {
+      value += 0x6D2B79F5;
+      let next = value;
+      next = Math.imul(next ^ (next >>> 15), next | 1);
+      next ^= next + Math.imul(next ^ (next >>> 7), next | 61);
+      return ((next ^ (next >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function weightedPick(random, options) {
+    const total = options.reduce((sum, [, weight]) => sum + weight, 0);
+    let roll = random() * total;
+    for (const [value, weight] of options) {
+      roll -= weight;
+      if (roll < 0) return value;
+    }
+    return options[options.length - 1][0];
+  }
+
+  function stockForRarity(random, rarity, type) {
+    const ranges = type === "seed"
+      ? {
+        common: [5, 9], uncommon: [4, 7], rare: [2, 4], legendary: [1, 2],
+        mythical: [1, 2], divine: [1, 1], prismatic: [1, 1], transcendent: [1, 1]
+      }
+      : {
+        common: [3, 5], uncommon: [2, 4], rare: [1, 2], legendary: [1, 1],
+        mythical: [1, 1], divine: [1, 1]
+      };
+    const [minimum, maximum] = ranges[rarity] || [1, 1];
+    return minimum + Math.floor(random() * (maximum - minimum + 1));
+  }
+
+  function createOffers(items, count, rarityWeights, type, random) {
+    const selected = [];
+    const usedIds = new Set();
+    for (let index = 0; index < count; index += 1) {
+      const rarity = weightedPick(random, rarityWeights);
+      let candidates = items.filter((item) => item.rarity === rarity && !usedIds.has(item.id));
+      if (!candidates.length) {
+        const isLowRarity = ["common", "uncommon"].includes(rarity);
+        candidates = items.filter((item) => (
+          ["common", "uncommon"].includes(item.rarity) === isLowRarity
+          && !usedIds.has(item.id)
+        ));
+      }
+      if (!candidates.length) break;
+      const item = candidates[Math.floor(random() * candidates.length)];
+      usedIds.add(item.id);
+      selected.push(item);
+    }
+    return selected.map((item) => ({ ...item, stock: stockForRarity(random, item.rarity, type) }));
+  }
+
+  function getFarmShopRotation(uid, now = Date.now(), purchases = null) {
+    const timestamp = Number(now);
+    const bucket = Math.floor(timestamp / SHOP_ROTATION_MS);
+    const playerId = typeof uid === "string" && uid ? uid : "guest";
+    const random = createShopRandom(`${playerId}:${bucket}`);
+    const seedPool = seeds.filter((seed) => Number.isSafeInteger(seed.sheckles));
+    const eggPool = eggs.filter((egg) => !egg.leaderboardOnly && Number.isFinite(egg.price));
+    const seedBasicsPool = seedPool.filter((seed) => ["common", "uncommon"].includes(seed.rarity));
+    const seedCommon = createOffers(
+      seedBasicsPool.filter((seed) => seed.rarity === "common"),
+      1,
+      [["common", 1]],
+      "seed",
+      random
+    );
+    const seedBasics = [
+      ...seedCommon,
+      ...createOffers(
+        seedBasicsPool.filter((seed) => !seedCommon.some((offer) => offer.id === seed.id)),
+        2,
+        [["common", 65], ["uncommon", 35]],
+        "seed",
+        random
+      )
+    ];
+    const seedFeature = createOffers(
+      seedPool.filter((seed) => !seedBasics.some((offer) => offer.id === seed.id)),
+      1,
+      SHOP_SEED_RARITIES,
+      "seed",
+      random
+    );
+    const eggBasics = createOffers(
+      eggPool.filter((egg) => egg.rarity === "common"),
+      1,
+      [["common", 1]],
+      "egg",
+      random
+    );
+    const eggFeature = createOffers(
+      eggPool.filter((egg) => !eggBasics.some((offer) => offer.id === egg.id)),
+      1,
+      SHOP_EGG_RARITIES,
+      "egg",
+      random
+    );
+    const currentPurchases = Number(purchases?.bucket) === bucket ? purchases : {};
+    const addPurchaseState = (offers, category) => offers.map((offer) => {
+      const purchased = Math.max(0, Math.floor(Number(currentPurchases[category]?.[offer.id]) || 0));
+      return {
+        ...offer,
+        purchased,
+        remaining: Math.max(0, offer.stock - purchased)
+      };
+    });
+
+    return {
+      bucket,
+      refreshAt: (bucket + 1) * SHOP_ROTATION_MS,
+      seeds: addPurchaseState([...seedBasics, ...seedFeature], "seeds"),
+      eggs: addPurchaseState([...eggBasics, ...eggFeature], "eggs")
+    };
+  }
+
+  function recordFarmShopPurchase(purchases, shop, category, itemId) {
+    if (!["seeds", "eggs"].includes(category)) return null;
+    const offer = shop?.[category]?.find((item) => item.id === itemId);
+    if (!offer || offer.remaining < 1) return null;
+    const current = Number(purchases?.bucket) === shop.bucket ? purchases : {};
+    const updated = {
+      bucket: shop.bucket,
+      seeds: { ...(current.seeds || {}) },
+      eggs: { ...(current.eggs || {}) }
+    };
+    updated[category][itemId] = offer.purchased + 1;
+    return updated;
+  }
+
+  return Object.freeze({
+    rarities: RARITIES,
+    seeds,
+    pets,
+    eggs,
+    normalizeIncubatingEgg,
+    SHOP_ROTATION_MS,
+    getFarmShopRotation,
+    recordFarmShopPurchase
+  });
 });
