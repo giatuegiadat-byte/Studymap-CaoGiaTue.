@@ -640,7 +640,7 @@ let initialized = false;
       </section>
       <details class="sf-panel">
         <summary>✨ Cửa hàng avatar & pet hiếm</summary>
-        <div class="sf-panel-body"><p class="sf-wallet" id="sf-wallet"></p><div class="sf-shop-grid" id="sf-shop"></div><div class="sf-limited"><h4>🏆 Pet vinh danh Top 1</h4><p>Pet Long Vân 🐉✨ chỉ trao cho Top 1 khối khi nhận quà tuần; tối đa 30 bạn mỗi mùa. Pet này không bán trong cửa hàng.</p></div></div>
+        <div class="sf-panel-body"><p class="sf-wallet" id="sf-wallet"></p><div class="sf-shop-grid" id="sf-shop"></div><div class="sf-limited"><h4>🎁 Quà bí mật theo tuần</h4><p>Phần quà đặc biệt được luân phiên; nội dung bất ngờ chỉ được bật mí khi bạn nhận quà.</p></div></div>
       </details>`;
     roadmap.append(hub);
     const farmPage = node("section", undefined, "sf-farm-page an");
@@ -1378,7 +1378,7 @@ let initialized = false;
     const content = node("div", undefined, "sf-weekly-reward-copy");
     content.append(
       node("strong", "🎁 Quà đua hạng tuần"),
-      node("span", "Top 1 mỗi khối nhận Trứng Siêu Cấp độc quyền cùng hạt hiếm và cơ hội nhận Pet Long Vân; Top 2–3 nhận hạt thường. Trứng Siêu Cấp không bán bằng kim cương.")
+      node("span", "Phần quà luân phiên mỗi tuần; hạng cao có thêm quà bí mật. Nội dung chỉ được bật mí khi nhận.")
     );
     panel.append(content);
     if (!user) {
@@ -1392,10 +1392,10 @@ let initialized = false;
     try {
       const status = await api("weekly-reward-status");
       if (status.claimed) {
-        button.textContent = status.premiumEggAwarded ? "Đã nhận trứng Top 1" : "Đã nhận quà tuần";
+        button.textContent = "Đã nhận quà tuần";
         button.disabled = true;
       } else if (status.rank && status.rank <= 3) {
-        button.textContent = status.rank === 1 ? "Nhận quà Top 1 + trứng siêu cấp" : `Nhận quà Top ${status.rank}`;
+        button.textContent = `Nhận quà Top ${status.rank}`;
         button.disabled = false;
         button.addEventListener("click", claimWeeklyReward, { once: true });
       } else {
@@ -1429,9 +1429,7 @@ let initialized = false;
       renderStats();
       renderShop();
       await loadLeaderboard();
-      showNotice(result.premiumEggAwarded
-        ? "Chúc mừng Top 1! Bạn nhận được Trứng Siêu Cấp độc quyền và hạt hiếm."
-        : "Bạn đã nhận quà xếp hạng tuần.");
+      showNotice("Quà đua hạng tuần đã được thêm vào nông trại và bộ sưu tập.");
       await loadWeeklyRewardStatus();
     } catch (error) {
       console.error("Không nhận được quà tuần:", error);
@@ -2705,7 +2703,7 @@ let initialized = false;
           savedLocally = true;
           saveLocalPollVote(lessonId, selected, rating);
         }
-        void renderPollStats(stats, lessonId, pollStatsSubscriptions.get(lessonId)?.stats || null);
+        void renderPollStats(stats, lessonId);
         choices.classList.add("an");
         satisfactionLabel.classList.add("an");
         voteButton.classList.add("an");
@@ -2722,7 +2720,7 @@ let initialized = false;
           voteButton.classList.add("an");
           skipButton?.classList.add("an");
           showNotice("Bạn đã bình chọn cho bài học này rồi. Thống kê đã được cập nhật.", false, voteStatus);
-          void renderPollStats(stats, lessonId, pollStatsSubscriptions.get(lessonId)?.stats || null);
+          void renderPollStats(stats, lessonId);
           return;
         }
         console.error("Không ghi được bình chọn:", error);
@@ -3032,6 +3030,7 @@ let initialized = false;
       const stats = panel.querySelector(".sf-poll-results");
       if (stats) {
         activeLessonIds.add(panel.dataset.lessonId);
+        void renderPollStats(stats, panel.dataset.lessonId);
         const subscription = pollStatsSubscriptions.get(panel.dataset.lessonId);
         if (subscription && !subscription.failed) subscription.containers.add(stats);
         else setupPollStatsRealtime(stats, panel.dataset.lessonId);
