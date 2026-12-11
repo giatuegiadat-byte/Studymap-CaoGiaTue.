@@ -3353,6 +3353,34 @@
     modal.querySelector("#sf-close-heart-modal").focus();
   }
 
+  function setupQuickNavigation() {
+    const scrollToTarget = (target) => {
+      const nav = document.querySelector(".home-quick-nav");
+      const topOffset = (nav?.getBoundingClientRect().height || 0) + 16;
+      const top = target.getBoundingClientRect().top + window.scrollY - topOffset;
+      const root = document.documentElement;
+      const scrollBehavior = root.style.scrollBehavior;
+      root.style.scrollBehavior = "auto";
+      window.scrollTo(0, Math.max(0, top));
+      root.style.scrollBehavior = scrollBehavior;
+    };
+    const targetIds = new Set(["sf-open-farm", "sf-board-card"]);
+    document.addEventListener("click", (event) => {
+      const link = event.target.closest('.home-quick-nav a[href^="#"]');
+      if (!link || !targetIds.has(link.hash.slice(1))) return;
+      const target = document.getElementById(link.hash.slice(1));
+      if (!target) return;
+      event.preventDefault();
+      window.history.pushState(null, "", link.hash);
+      scrollToTarget(target);
+    });
+    const initialTargetId = window.location.hash.slice(1);
+    if (targetIds.has(initialTargetId)) {
+      const target = document.getElementById(initialTargetId);
+      if (target) window.requestAnimationFrame(() => scrollToTarget(target));
+    }
+  }
+
   function createHeartModal() {
     if (document.getElementById("sf-heart-modal")) return;
     const modal = node("div", undefined, "sf-heart-modal an");
@@ -3407,6 +3435,7 @@
     app = appApi;
     auth = currentAuth();
     createHub();
+    setupQuickNavigation();
     createHeartModal();
     const publicFeedbackRoot = document.querySelector("#trang-chu main.container");
     if (publicFeedbackRoot) {
