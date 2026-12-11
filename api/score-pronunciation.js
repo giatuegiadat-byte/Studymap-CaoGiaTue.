@@ -1,6 +1,9 @@
+const { rotateApiKeys } = require("./gemini-key-pool");
+
 const MAX_AUDIO_BYTES = 2.8 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["audio/wav"]);
 const GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
   "gemini-3.7-flash",
   "gemini-3.6-flash",
@@ -82,13 +85,13 @@ module.exports = async function handler(req, res) {
   if (!req.headers["content-type"]?.startsWith("application/json")) {
     return sendJson(res, 415, { error: "Yêu cầu phải sử dụng application/json." });
   }
-  const apiKeys = [...new Set([
+  const apiKeys = rotateApiKeys([
     process.env.GEMINI_API_KEY,
     process.env.GEMINI_API_KEY_2,
     process.env.GEMINI_API_KEY_3,
     process.env.GEMINI_API_KEY_4,
     process.env.GEMINI_API_KEY_5
-  ].filter(Boolean))];
+  ].filter(Boolean), "pronunciation");
   if (!apiKeys.length) {
     return sendJson(res, 503, { error: "Dịch vụ chấm phát âm chưa được cấu hình trên máy chủ." });
   }

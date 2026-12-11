@@ -80,7 +80,7 @@ test("uses a fallback model and fails closed on malformed responses", async (t) 
 
   assert.deepEqual(await moderateUserText("Ý kiến học tập", "feedback"), { allowed: true });
   await assert.rejects(moderateUserText("Ý kiến học tập", "feedback"), ModerationUnavailableError);
-  assert.equal(requests.length, 7);
+  assert.equal(requests.length, 8);
 });
 
 test("does not call Gemini when the server key is missing", async (t) => {
@@ -141,6 +141,40 @@ test("prefers the dedicated moderation key over the speech-scoring key", async (
 
   await moderateUserText("Tên kiểm thử", "displayName");
   assert.equal(requestOptions.headers["x-goog-api-key"], "moderation-key");
+});
+
+test("rotates through moderation keys across requests", async (t) => {
+  const originalKeys = [
+    process.env.GEMINI_MODERATION_API_KEY,
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_2
+  ];
+  const originalFetch = global.fetch;
+  process.env.GEMINI_MODERATION_API_KEY = "round-robin-moderation-a";
+  process.env.GEMINI_API_KEY = "round-robin-moderation-b";
+  process.env.GEMINI_API_KEY_2 = "round-robin-moderation-c";
+  const usedKeys = [];
+  global.fetch = async (_url, options) => {
+    usedKeys.push(options.headers["x-goog-api-key"]);
+    return geminiResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  };
+  t.after(() => {
+    ["GEMINI_MODERATION_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY_2"].forEach((key, index) => {
+      if (originalKeys[index] === undefined) delete process.env[key];
+      else process.env[key] = originalKeys[index];
+    });
+    global.fetch = originalFetch;
+  });
+
+  await moderateUserText("Góp ý kiểm thử", "feedback");
+  await moderateUserText("Góp ý kiểm thử", "feedback");
+  await moderateUserText("Góp ý kiểm thử", "feedback");
+
+  assert.deepEqual(usedKeys, [
+    "round-robin-moderation-a",
+    "round-robin-moderation-b",
+    "round-robin-moderation-c"
+  ]);
 });
 
 test("switches keys immediately when Gemini rate-limits the moderation key", async (t) => {

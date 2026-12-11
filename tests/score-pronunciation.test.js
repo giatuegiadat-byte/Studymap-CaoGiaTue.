@@ -106,6 +106,29 @@ test("pronunciation scoring switches to the next configured key after rate limit
   assert.equal(response.body.result.score, 88);
 });
 
+test("pronunciation scoring rotates keys across requests", async (t) => {
+  installEnvironment(t, {
+    GEMINI_API_KEY: "round-robin-speech-a",
+    GEMINI_API_KEY_2: "round-robin-speech-b"
+  });
+  const requestKeys = [];
+  global.fetch = async (_url, options) => {
+    requestKeys.push(options.headers["x-goog-api-key"]);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(scoreResponse()) }] } }]
+      })
+    };
+  };
+
+  await handler(createRequest(), createResponse());
+  await handler(createRequest(), createResponse());
+
+  assert.deepEqual(requestKeys, ["round-robin-speech-a", "round-robin-speech-b"]);
+});
+
 test("pronunciation scoring stops model retries when the only key is rate-limited", async (t) => {
   installEnvironment(t, { GEMINI_API_KEY: "speech-key-1" });
   let requestCount = 0;

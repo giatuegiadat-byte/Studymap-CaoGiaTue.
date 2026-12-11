@@ -1,6 +1,8 @@
 const { createHash } = require("node:crypto");
+const { rotateApiKeys } = require("./gemini-key-pool");
 
 const GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
   "gemini-3.7-flash",
   "gemini-3.6-flash",
@@ -58,12 +60,8 @@ function makePrompt(text, contentType) {
   ].join("\n");
 }
 
-function getApiKeyId(apiKey) {
-  return createHash("sha256").update(apiKey).digest("hex");
-}
-
 function isInQuotaCooldown(apiKey, now = Date.now()) {
-  const keyId = getApiKeyId(apiKey);
+  const keyId = createHash("sha256").update(apiKey).digest("hex");
   const cooldownUntil = moderationQuotaCooldowns.get(keyId);
   if (!cooldownUntil) return false;
   if (cooldownUntil <= now) {
@@ -74,7 +72,8 @@ function isInQuotaCooldown(apiKey, now = Date.now()) {
 }
 
 function startQuotaCooldown(apiKey, now = Date.now()) {
-  moderationQuotaCooldowns.set(getApiKeyId(apiKey), now + MODERATION_QUOTA_COOLDOWN_MS);
+  const keyId = createHash("sha256").update(apiKey).digest("hex");
+  moderationQuotaCooldowns.set(keyId, now + MODERATION_QUOTA_COOLDOWN_MS);
 }
 
 async function moderateUserText(text, contentType) {
@@ -87,19 +86,22 @@ async function moderateUserText(text, contentType) {
     return { allowed: true };
   }
 
-  const apiKeys = [...new Set([
+  const apiKeys = [
     process.env.GEMINI_MODERATION_API_KEY,
     process.env.GEMINI_API_KEY,
     process.env.GEMINI_API_KEY_2,
     process.env.GEMINI_API_KEY_3,
     process.env.GEMINI_API_KEY_4,
     process.env.GEMINI_API_KEY_5
-  ].filter(Boolean))];
+  ].filter(Boolean);
   if (!apiKeys.length) {
     console.error("No Gemini API keys are configured; AI content moderation is unavailable.");
     throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
   }
-  const availableApiKeys = apiKeys.filter((apiKey) => !isInQuotaCooldown(apiKey));
+  const availableApiKeys = rotateApiKeys(
+    apiKeys.filter((apiKey) => !isInQuotaCooldown(apiKey)),
+    "moderation"
+  );
   if (!availableApiKeys.length) {
     console.warn("All Gemini moderation keys are in a per-instance quota cooldown.");
     throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
@@ -109,6 +111,7 @@ async function moderateUserText(text, contentType) {
     contents: [{ parts: [{ text: makePrompt(normalizedText, contentType) }] }],
     generationConfig: {
       temperature: 0,
+      maxOutputTokens: 128,
       responseMimeType: "application/json",
       responseSchema: RESPONSE_SCHEMA
     }
