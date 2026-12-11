@@ -520,7 +520,11 @@ async function handler(req, res) {
       if (scope !== "all" && !GRADES.has(String(scope))) return json(res, 400, { error: "Khối học không hợp lệ." });
       const currentWeek = weekKey();
       const entries = await db.collection("studyWeeklyLeaderboards").doc(`${currentWeek}_${scope}`)
-        .collection("entries").orderBy("points", "desc").limit(30).get();
+        .collection("entries")
+        .orderBy("points", "desc")
+        .orderBy("updatedAt", "asc")
+        .limit(30)
+        .get();
       const weekEnd = new Date(`${currentWeek}T00:00:00.000Z`);
       weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
       return json(res, 200, {
@@ -890,7 +894,7 @@ async function handler(req, res) {
       if (!validWeekKey(requestedWeek)) return json(res, 400, { error: "Tuần nhận quà không hợp lệ hoặc chưa kết thúc." });
       const grade = profile.grade;
       const entriesRef = db.collection("studyWeeklyLeaderboards").doc(`${requestedWeek}_${grade}`).collection("entries");
-      const ranked = await entriesRef.orderBy("points", "desc").limit(3).get();
+      const ranked = await entriesRef.orderBy("points", "desc").orderBy("updatedAt", "asc").limit(3).get();
       const rank = ranked.docs.findIndex((entry) => entry.id === uid) + 1;
       const claimRef = db.collection("studyWeeklySeedClaims").doc(`${requestedWeek}_${grade}_${uid}`);
       const petOwnedRefs = WEEKLY_MYSTERY_PETS.map((petId) => db.collection("studyOwnedItems").doc(`${uid}_${petId}`));
@@ -984,7 +988,7 @@ async function handler(req, res) {
           const previousTwoWeeks = [priorWeekKey(requestedWeek), priorWeekKey(priorWeekKey(requestedWeek))];
           const previousTopEntries = await Promise.all(previousTwoWeeks.map((week) =>
             db.collection("studyWeeklyLeaderboards").doc(`${week}_${grade}`)
-              .collection("entries").orderBy("points", "desc").limit(1).get()
+              .collection("entries").orderBy("points", "desc").orderBy("updatedAt", "asc").limit(1).get()
           ));
           const streak = 1 + previousTopEntries.filter((entries) => entries.docs[0]?.id === uid).length;
           if (streak >= 3 && updatedProfile.frame !== "rainbow") {

@@ -268,7 +268,12 @@
       const scope = data.scope;
       if (scope !== "all" && !["6", "7", "8", "9"].includes(String(scope))) throw new Error("Khối học không hợp lệ.");
       const currentWeek = weekKey();
-      const snap = await db.collection("studyWeeklyLeaderboards").doc(`${currentWeek}_${scope}`).collection("entries").orderBy("points", "desc").limit(30).get();
+      const snap = await db.collection("studyWeeklyLeaderboards").doc(`${currentWeek}_${scope}`)
+        .collection("entries")
+        .orderBy("points", "desc")
+        .orderBy("updatedAt", "asc")
+        .limit(30)
+        .get();
       const entries = snap.docs.map((doc) => {
         const value = doc.data();
         return {
@@ -1190,6 +1195,7 @@
       .doc(`${week}_${scope}`)
       .collection("entries")
       .orderBy("points", "desc")
+      .orderBy("updatedAt", "asc")
       .limit(30)
       .onSnapshot(showSnapshot, onError);
     return true;

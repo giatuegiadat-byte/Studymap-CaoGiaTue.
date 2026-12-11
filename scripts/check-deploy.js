@@ -11,6 +11,8 @@ const requiredFiles = [
   "study-features.js",
   "package.json",
   "vercel.json",
+  "firebase.json",
+  "firestore.indexes.json",
   "api/study.js",
   "api/rate-limit.js",
   "api/reward-validation.js",
@@ -53,5 +55,23 @@ if (!/require\(["']\.\.\/farm-catalog["']\)/.test(api)) {
 }
 if (!/require\(["']\.\/content-moderation["']\)/.test(api)) {
   console.error("Không tìm thấy import content-moderation.js trong api/study.js.");
+  process.exitCode = 1;
+}
+
+const firebaseConfig = JSON.parse(fs.readFileSync(path.join(root, "firebase.json"), "utf8"));
+if (firebaseConfig.firestore?.indexes !== "firestore.indexes.json") {
+  console.error("firebase.json phải khai báo firestore.indexes.json.");
+  process.exitCode = 1;
+}
+
+const firestoreIndexes = JSON.parse(fs.readFileSync(path.join(root, "firestore.indexes.json"), "utf8"));
+const hasWeeklyLeaderboardIndex = firestoreIndexes.indexes?.some((index) =>
+  index.collectionGroup === "entries"
+  && index.queryScope === "COLLECTION"
+  && index.fields?.some((field) => field.fieldPath === "points" && field.order === "DESCENDING")
+  && index.fields?.some((field) => field.fieldPath === "updatedAt" && field.order === "ASCENDING")
+);
+if (!hasWeeklyLeaderboardIndex) {
+  console.error("Thiếu composite index sắp xếp bảng tuần theo điểm và thời gian.");
   process.exitCode = 1;
 }

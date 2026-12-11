@@ -47,6 +47,10 @@ service-account private key in that file or in any other browser asset.
    and `studyFeedback` documents for live updates to reach signed-out visitors.
    Poll totals also use public read-only listeners on
    `studyPolls/{lessonId}/shards/{shardId}`; the rules above include this path.
+   Deploy the Firestore composite index for weekly rankings with
+   `firebase deploy --only firestore:rules,firestore:indexes`. Weekly rankings
+   sort by points descending; when points are equal, the earlier verified
+   correct-answer timestamp (`updatedAt`) ranks first.
 
 The existing Firebase browser configuration and existing user/attempt
 permissions remain in place. When the Vercel Admin variables are missing, the
