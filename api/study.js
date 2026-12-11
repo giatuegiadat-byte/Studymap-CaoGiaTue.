@@ -5,9 +5,11 @@ let firebaseAdmin;
 let firebaseAdminPromise;
 let FieldValue;
 let getAuth;
+let getAppCheck;
 let getFirestore;
 
 const FIREBASE_PROJECT_ID = "studymap-caogiatue-160413";
+const FIREBASE_WEB_APP_ID = "1:1099178486475:web:ad366dc43f15f3c1dfc94e";
 const POLL_SHARD_COUNT = 32;
 const GRADES = new Set(["6", "7", "8", "9"]);
 const AVATARS = new Set(["default", "sunrise", "comet", "lotus", "phoenix"]);
@@ -89,14 +91,16 @@ async function loadFirebaseAdmin() {
     firebaseAdminPromise = Promise.all([
       import("firebase-admin/app"),
       import("firebase-admin/auth"),
+      import("firebase-admin/app-check"),
       import("firebase-admin/firestore")
-    ]).then(([appModule, authModule, firestoreModule]) => {
+    ]).then(([appModule, authModule, appCheckModule, firestoreModule]) => {
       firebaseAdmin = {
         cert: appModule.cert,
         getApps: appModule.getApps,
         initializeApp: appModule.initializeApp
       };
       getAuth = authModule.getAuth;
+      getAppCheck = appCheckModule.getAppCheck;
       getFirestore = firestoreModule.getFirestore;
       FieldValue = firestoreModule.FieldValue;
       return firebaseAdmin;
@@ -429,21 +433,14 @@ async function handler(req, res) {
     return json(res, 400, { error: "Nội dung yêu cầu JSON không hợp lệ." });
   }
   const { action } = req.body;
-  const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list", "poll-vote"]);
+  const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list"]);
   let app;
   try {
     app = await firebase();
     const db = getFirestore(app);
-    const hasAuthorization = String(headers.authorization || "").startsWith("Bearer ");
-    const user = publicActions.has(action) && !(action === "poll-vote" && hasAuthorization)
-      ? null
-      : await authenticatedUser(req, app);
-    if (!publicActions.has(action) && !user) return json(res, 401, { error: "Vui lòng đăng nhập lại bằng Google." });
-    if (action === "poll-vote" && hasAuthorization && !user) {
-      return json(res, 401, { error: "Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại rồi thử bình chọn." });
-    }
-    if (action === "poll-vote" && !user && !validDocumentId(req.body.anonymousId, 80)) {
-      return json(res, 400, { error: "Không xác định được thiết bị bình chọn. Hãy tải lại trang rồi thử lại." });
+    const user = publicActions.has(action) ? null : await authenticatedUser(req, app);
+    if (!publicActions.has(action) && !user) {
+      return json(res, 401, { error: "Hãy đăng nhập Google hoặc bắt đầu phiên bình chọn khách." });
     }
     const uid = user?.uid;
 
@@ -840,23 +837,46 @@ async function handler(req, res) {
     if (action === "poll-vote") {
       const lessonId = validDocumentId(req.body.lessonId) ? req.body.lessonId : "general";
       const choices = [...new Set(Array.isArray(req.body.choices) ? req.body.choices.filter((choice) => POLL_OPTIONS.has(choice)) : [])];
-      const satisfaction = Math.floor(Number(req.body.satisfaction));
-      if (!choices.length || choices.length > POLL_OPTIONS.size || satisfaction < 1 || satisfaction > 5) {
+      const satisfaction = Number(req.body.satisfaction);
+      if (!choices.length || choices.length > POLL_OPTIONS.size
+        || !Number.isInteger(satisfaction) || satisfaction < 1 || satisfaction > 5) {
         return json(res, 400, { error: "Chọn ít nhất một điểm yêu thích và mức độ hài lòng từ 1 đến 5." });
       }
       const pollRef = db.collection("studyPolls").doc(lessonId);
-      const anonymousVote = !uid && validDocumentId(req.body.anonymousId, 80);
-      const voterId = anonymousVote ? `anonymous-${req.body.anonymousId}` : uid;
-      const voterRef = db.collection("studyPollVoters").doc(`${voterId}_${lessonId}`);
-      const legacyVoteRef = uid && !anonymousVote
-        ? db.collection("studyPollVotes").doc(`${uid}_${lessonId}`)
-        : null;
+      const anonymousVote = user.firebase?.sign_in_provider === "anonymous";
+      if (anonymousVote) {
+        const appCheckToken = String(headers["x-firebase-appcheck"] || "");
+        if (!appCheckToken) {
+          return json(res, 403, { error: "Cần xác minh App Check để bình chọn khi chưa đăng nhập Google." });
+        }
+        try {
+          const claims = await getAppCheck(app).verifyToken(appCheckToken);
+          if (claims.appId !== FIREBASE_WEB_APP_ID) {
+            return json(res, 403, { error: "Token App Check không thuộc ứng dụng StudyMap." });
+          }
+        } catch (error) {
+          console.warn("Từ chối bình chọn khách có App Check không hợp lệ:", error.message);
+          return json(res, 403, { error: "Không xác minh được thiết bị. Hãy tải lại trang hoặc đăng nhập Google để bình chọn." });
+        }
+      }
+      const voterRef = db.collection("studyPollVoters").doc(`${uid}_${lessonId}`);
+      const legacyVoteRef = db.collection("studyPollVotes").doc(`${uid}_${lessonId}`);
+      const rateLimitRef = db.collection("studyPollRateLimits").doc(uid);
       const shardRef = pollRef.collection("shards").doc(String(crypto.randomInt(POLL_SHARD_COUNT)));
+      const now = Date.now();
       const result = await db.runTransaction(async (transaction) => {
-        const reads = [transaction.get(voterRef), transaction.get(shardRef)];
-        if (legacyVoteRef) reads.push(transaction.get(legacyVoteRef));
-        const [voter, shard, legacyVote] = await Promise.all(reads);
-        if (voter.exists || legacyVote?.exists) return { duplicate: true };
+        const [voter, legacyVote, rateLimit, shard] = await Promise.all([
+          transaction.get(voterRef),
+          transaction.get(legacyVoteRef),
+          transaction.get(rateLimitRef),
+          transaction.get(shardRef)
+        ]);
+        if (voter.exists || legacyVote.exists) return { duplicate: true };
+        const rateLimitData = rateLimit.exists ? rateLimit.data() : {};
+        const recentVotes = (Array.isArray(rateLimitData.voteTimestamps) ? rateLimitData.voteTimestamps : [])
+          .map(Number)
+          .filter((timestamp) => Number.isFinite(timestamp) && timestamp > now - 24 * 60 * 60 * 1000 && timestamp <= now);
+        if (recentVotes.length >= 20) return { rateLimited: true };
         const data = shard.exists ? shard.data() : { counts: {}, votes: 0, satisfactionTotal: 0, satisfactionCounts: {} };
         const counts = { ...(data.counts || {}) };
         choices.forEach((choice) => { counts[choice] = (Number(counts[choice]) || 0) + 1; });
@@ -870,12 +890,17 @@ async function handler(req, res) {
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
         transaction.create(voterRef, {
-          ...(anonymousVote ? { anonymous: true } : { uid }),
-          lessonId, choices, satisfaction, shardId: shardRef.id, createdAt: FieldValue.serverTimestamp()
+          uid, anonymous: anonymousVote, lessonId, choices, satisfaction,
+          shardId: shardRef.id, createdAt: FieldValue.serverTimestamp()
         });
+        transaction.set(rateLimitRef, {
+          voteTimestamps: [...recentVotes, now],
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
         return { duplicate: false };
       });
       if (result.duplicate) return json(res, 409, { error: "Bạn đã bình chọn cho bài học này rồi." });
+      if (result.rateLimited) return json(res, 429, { error: "Bạn đã gửi tối đa 20 bình chọn trong 24 giờ gần đây. Hãy thử lại sau nhé." });
       return json(res, 200, { ok: true });
     }
 

@@ -13,12 +13,21 @@ The browser Firebase configuration is in `firebase-config.js`. Firebase Web
 configuration (including `apiKey`) is public by design; do not put a Firebase
 service-account private key in that file or in any other browser asset.
 
-1. In Firebase Console, enable **Authentication → Sign-in method → Google**.
+1. In Firebase Console, enable **Authentication → Sign-in method → Google**
+   and **Anonymous**. Google accounts can vote without App Check; signed-out
+   visitors use an anonymous Firebase session for public poll votes.
 2. Under **Authentication → Settings → Authorized domains**, add the Vercel
    production hostname and every custom domain used by the app. Add preview
    hostnames only if Google Sign-In is needed on preview deployments. Keep the
    project's `*.firebaseapp.com` auth domain configured in `firebase-config.js`.
-3. Create a Firebase service account with access to the Firestore database in
+3. Configure **Firebase App Check** for the StudyMap web app with the reCAPTCHA
+   v3 provider. Add the production hostname to the reCAPTCHA allowed domains,
+   then copy the public site key into `appCheckSiteKey` in `firebase-config.js`.
+   Keep the reCAPTCHA secret key in Firebase Console only; never put it in this
+   repository or a browser asset. The API verifies App Check tokens for
+   anonymous poll votes. Until the site key is configured, signed-out poll
+   votes stay disabled; Google-authenticated votes continue to work.
+4. Create a Firebase service account with access to the Firestore database in
    project `studymap-caogiatue-160413`. Set these Vercel Production variables:
    - `FIREBASE_SERVICE_ACCOUNT`: the complete service-account JSON; or
    - `FIREBASE_SERVICE_ACCOUNT_BASE64`: the UTF-8 JSON encoded as Base64.
@@ -27,7 +36,7 @@ service-account private key in that file or in any other browser asset.
    `studymap-caogiatue-160413`. If the service-account JSON contains escaped
    `\n` sequences in `private_key`, the API converts them to PEM newlines.
    Never commit the service-account JSON or its private key.
-4. Deploy `firestore.rules` to the same Firebase project. Public clients may
+5. Deploy `firestore.rules` to the same Firebase project. Public clients may
    read leaderboard and feedback entries; feedback creation and all profile,
    score, reward, and leaderboard writes go through the Admin API. Profile
    reads are limited to the owner. Publish rules after every change with
@@ -59,13 +68,14 @@ rewards, votes, and learning feedback are recorded in Firestore; leaderboard,
 feedback lists, and poll totals update from Firestore changes without periodic
 API polling. Each
 poll vote is protected by a transaction and written to one of 32 counter
-shards, avoiding a single shared-counter write bottleneck. Signed-in votes are
-deduplicated by Firebase user ID. Signed-out votes are accepted by the Admin
-API and deduplicated by a random browser ID stored in local storage; this is a
-best-effort duplicate check, not strong abuse prevention, because clearing
-browser storage or switching browsers can create another ID. If the API is
-unavailable, a pending vote is kept on that browser and retried when the poll
-loads again; it is not shown as a shared vote until the API accepts it. On
+shards, avoiding a single shared-counter write bottleneck. Votes are
+deduplicated by Firebase UID, including anonymous Firebase users. Anonymous
+votes require a valid Firebase App Check token, and each Firebase UID is
+limited to 20 poll submissions per rolling 24-hour window. These checks reduce
+automated abuse but cannot prevent a determined attacker from creating new
+Firebase anonymous accounts. If the API is unavailable, a pending vote is
+kept on that browser and retried when the poll loads again; it is not shown as
+a shared vote until the API accepts it. On
 wider screens, the ballot and feedback form sit
 side by side above the poll statistics; narrow screens stack them for easier
 touch use. Feedback text and display names are checked in the browser and

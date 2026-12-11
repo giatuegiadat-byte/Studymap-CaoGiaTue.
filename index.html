@@ -384,18 +384,34 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="firebase-config.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check-compat.js"></script>
+  <script src="firebase-config.js?v=20261211-app-check"></script>
   <script>
     (function () {
       try {
         if (window.firebase && !window.firebase.apps.length) {
           window.firebase.initializeApp(window.studyMapFirebaseConfig);
         }
+        var appCheck = null;
+        if (window.studyMapFirebaseConfig.appCheckSiteKey && window.firebase.appCheck) {
+          try {
+            appCheck = window.firebase.appCheck();
+            appCheck.activate(
+              new window.firebase.appCheck.ReCaptchaV3Provider(window.studyMapFirebaseConfig.appCheckSiteKey),
+              true
+            );
+          } catch (error) {
+            appCheck = null;
+            console.error("Không khởi tạo được Firebase App Check:", error);
+          }
+        }
+        window.studyMapAppCheck = appCheck;
         window.studyMapApp = {
           getFirebase: function () {
             return {
               db: window.firebase.firestore(),
-              auth: window.firebase.auth()
+              auth: window.firebase.auth(),
+              appCheck: appCheck
             };
           }
         };
@@ -481,8 +497,8 @@
     </div>
   </div>
 
-  <script src="script.js"></script>
+  <script src="script.js?v=20261211-poll-auth"></script>
   <script src="farm-catalog.js?v=20261211-rotating-farm-shop"></script>
-  <script src="study-features.js?v=20261211-shared-anonymous-poll"></script>
+  <script src="study-features.js?v=20261211-app-check-vote-security"></script>
 </body>
 </html>

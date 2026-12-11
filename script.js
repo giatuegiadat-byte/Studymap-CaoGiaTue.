@@ -2229,7 +2229,7 @@ async function khoiTaoFirebase() {
     loginButton.disabled = true;
     await firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
     firebaseAuth.onAuthStateChanged((user) => {
-      void napTienDoFirebase(user);
+      void napTienDoFirebase(user?.isAnonymous ? null : user);
     }, (error) => {
       console.error("Không xác định được phiên đăng nhập:", error);
       capNhatTrangThaiTaiKhoan(`Không kiểm tra được đăng nhập: ${error.message}`, true);
@@ -2259,7 +2259,7 @@ window.studyMapApp = {
     renderChuoiHoc(state);
     setPetCompanion(state, "vui", state.pet ? `Mình là ${state.petName}, cùng học nhé!` : "Hẹn gặp lại bạn đồng hành nhé!");
   },
-  getFirebase: () => ({ auth: firebaseAuth, db: firebaseDb }),
+  getFirebase: () => ({ auth: firebaseAuth, db: firebaseDb, appCheck: window.studyMapAppCheck || null }),
   setGrade: (grade) => {
     if (!["6", "7", "8", "9"].includes(String(grade))) return;
     document.getElementById("khoi-hoc").value = String(grade);

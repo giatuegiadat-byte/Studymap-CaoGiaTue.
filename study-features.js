@@ -88,7 +88,6 @@
   const LOCAL_PROFILE_KEY = "studymap-profile-local-v1";
   const LOCAL_FEEDBACK_KEY = "studymap-feedback-local-v1";
   const LOCAL_POLLS_KEY = "studymap-polls-local-v1";
-  const ANONYMOUS_VOTER_KEY = "studymap-anonymous-voter-v1";
   const FARM_WEATHER_INTERVAL_MS = 30 * 60 * 1000;
   const pollStatsWarnings = new Set();
   const pollStatsSubscriptions = new Map();
@@ -224,8 +223,17 @@ let initialized = false;
     ]);
     if (serverManagedActions.has(action)) {
       const headers = { "Content-Type": "application/json" };
-      if (!isPublic) {
+      if (!isPublic || action === "poll-vote") {
+        if (!currentUser) throw new Error("Hãy đăng nhập hoặc bật bình chọn khách để gửi bình chọn.");
         headers.Authorization = `Bearer ${await currentUser.getIdToken()}`;
+      }
+      if (action === "poll-vote" && currentUser?.isAnonymous) {
+        if (!fb.appCheck) {
+          throw new Error("Bình chọn khách đang chờ cấu hình App Check. Đăng nhập Google để bình chọn ngay.");
+        }
+        const appCheckToken = await fb.appCheck.getToken();
+        if (!appCheckToken?.token) throw new Error("Không thể xác minh App Check. Hãy thử lại hoặc đăng nhập Google.");
+        headers["X-Firebase-AppCheck"] = appCheckToken.token;
       }
       let response;
       try {
@@ -2536,8 +2544,11 @@ let initialized = false;
     panel.append(node("p", publicSection
       ? "Bạn thấy StudyMap thế nào? Bình chọn và xem kết quả chung của mọi người."
       : `Sau "${title}", bạn yêu thích điểm nào? Có thể bỏ qua hoặc thu gọn.`));
+    const publicPollHint = getFirebase()?.appCheck
+      ? "Bạn có thể bình chọn bằng Google hoặc khách. Mỗi tài khoản chỉ được ghi nhận một lượt cho mỗi khảo sát."
+      : "Đăng nhập Google để gửi bình chọn vào thống kê chung. Bình chọn khách sẽ mở sau khi cấu hình App Check.";
     panel.append(node("small", publicSection
-      ? "Không cần đăng nhập để bình chọn. Mỗi trình duyệt được ghi nhận một lượt."
+      ? publicPollHint
       : "Không bắt buộc · Có thể chọn nhiều điểm yêu thích", "sf-poll-hint"));
     const choices = node("div", undefined, "sf-poll-choices");
     Object.entries(OPTION_LABELS).forEach(([key, label]) => {
@@ -2682,16 +2693,12 @@ let initialized = false;
       voteButton.disabled = true;
       try {
         let savedLocally = false;
+        await ensurePollAuthentication();
         try {
-          const anonymousId = user ? undefined : getAnonymousVoterId();
-          await api("poll-vote", {
-            lessonId,
-            choices: selected,
-            satisfaction: rating,
-            ...(anonymousId ? { anonymousId } : {})
-          }, !user);
+          await api("poll-vote", { lessonId, choices: selected, satisfaction: rating }, true);
         } catch (error) {
-          if (error.status === 409) throw error;
+          if (error.status && error.status < 500 && error.status !== 404) throw error;
+          if (error.code?.startsWith("appCheck/") || error.message.includes("App Check")) throw error;
           console.error("Không gửi được bình chọn lên máy chủ; sẽ lưu trên thiết bị này:", error);
           savedLocally = true;
           saveLocalPollVote(lessonId, selected, rating);
@@ -2766,18 +2773,24 @@ let initialized = false;
     }
   }
 
-  function getAnonymousVoterId() {
-    try {
-      const existing = localStorage.getItem(ANONYMOUS_VOTER_KEY);
-      if (validDocumentId(existing, 80)) return existing;
-      const generated = window.crypto?.randomUUID?.().replace(/-/g, "");
-      if (!generated) throw new Error("Trình duyệt không hỗ trợ tạo mã bình chọn an toàn.");
-      localStorage.setItem(ANONYMOUS_VOTER_KEY, generated);
-      return generated;
-    } catch (error) {
-      console.error("Không tạo được mã bình chọn trên thiết bị:", error);
-      throw new Error("Không lưu được mã bình chọn trên thiết bị. Hãy bật bộ nhớ trình duyệt rồi thử lại.");
+  async function ensurePollAuthentication() {
+    const fb = getFirebase();
+    if (!fb?.auth) throw new Error("Chưa kết nối Firebase Auth để gửi bình chọn.");
+    if (fb.auth.currentUser) return fb.auth.currentUser;
+    if (!fb.appCheck) {
+      throw new Error("Bình chọn khách đang chờ cấu hình App Check. Đăng nhập Google để gửi bình chọn vào thống kê chung.");
     }
+    let result;
+    try {
+      result = await fb.auth.signInAnonymously();
+    } catch (error) {
+      if (error.code === "auth/operation-not-allowed") {
+        throw new Error("Firebase chưa bật đăng nhập ẩn danh. Bạn có thể đăng nhập Google để bình chọn ngay.");
+      }
+      throw error;
+    }
+    if (!result?.user) throw new Error("Không tạo được phiên bình chọn khách. Hãy đăng nhập Google để thử lại.");
+    return result.user;
   }
 
   async function syncPendingLocalPollVote(lessonId, container) {
@@ -2793,13 +2806,12 @@ let initialized = false;
     if (!pending.choices?.length || !Number.isInteger(Number(pending.satisfaction))) return;
     pollVoteSyncs.add(lessonId);
     try {
-      const anonymousId = user ? undefined : getAnonymousVoterId();
+      await ensurePollAuthentication();
       await api("poll-vote", {
         lessonId,
         choices: pending.choices,
-        satisfaction: Number(pending.satisfaction),
-        ...(anonymousId ? { anonymousId } : {})
-      }, !user);
+        satisfaction: Number(pending.satisfaction)
+      }, true);
     } catch (error) {
       if (error.status !== 409) {
         console.warn("Chưa đồng bộ được bình chọn đã lưu trên thiết bị:", error.message);
@@ -3358,7 +3370,7 @@ let initialized = false;
     });
     // Lắng nghe thay đổi trạng thái đăng nhập Firebase (đăng nhập/đăng xuất)
     auth?.onAuthStateChanged((firebaseUser) => {
-      if (firebaseUser) {
+      if (firebaseUser && !firebaseUser.isAnonymous) {
         void setUser(firebaseUser);
       } else {
         if (profileUnsubscribe) {
@@ -3373,6 +3385,11 @@ let initialized = false;
         void loadFarm();
         renderStats();
         renderShop();
+      }
+      for (const [lessonId, subscription] of pollStatsSubscriptions) {
+        for (const target of subscription.containers) {
+          if (target.isConnected) void syncPendingLocalPollVote(lessonId, target);
+        }
       }
     });
   }
