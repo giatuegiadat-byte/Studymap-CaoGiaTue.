@@ -13,9 +13,12 @@ const GEMINI_MODELS = [
 const GEMINI_TIMEOUT_MS = 10000;
 const GEMINI_TOTAL_TIMEOUT_MS = 50000;
 const SPEECH_TRANSCRIPTION_TIMEOUT_MS = 2500;
+const SPEECH_TEXT_SCORE_TIMEOUT_MS = 4000;
 const GROQ_TRANSCRIPTION_MODEL = "whisper-large-v3-turbo";
+const GROQ_TEXT_SCORE_MODEL = "openai/gpt-oss-20b";
 const CLOUDFLARE_TRANSCRIPTION_MODEL = "@cf/openai/whisper-large-v3-turbo";
-let transcriptionProviderStartIndex = 0;
+const CLOUDFLARE_TEXT_SCORE_MODEL = "@cf/qwen/qwen3.8-27b";
+let transcriptScoringStartIndex = 0;
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -147,11 +150,13 @@ async function transcribeWithCloudflare(audio, referenceText) {
 }
 
 async function transcribeWithFallback(audioBuffer, audio, referenceText) {
-  const groqKeys = [
+  const groqKeys = [...new Set([
     process.env.GROQ_API_KEY_1,
     process.env.GROQ_API_KEY_2,
-    process.env.GROQ_API_KEY
-  ].filter(Boolean);
+    !process.env.GROQ_API_KEY_1 && !process.env.GROQ_API_KEY_2
+      ? process.env.GROQ_API_KEY
+      : null
+  ].filter(Boolean))];
   const providers = groqKeys.map((apiKey) => () =>
     transcribeWithGroq(audioBuffer, referenceText, apiKey));
   if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
@@ -159,13 +164,158 @@ async function transcribeWithFallback(audioBuffer, audio, referenceText) {
   }
   if (!providers.length) return "";
 
-  const startIndex = transcriptionProviderStartIndex % providers.length;
-  transcriptionProviderStartIndex = (transcriptionProviderStartIndex + 1) % providers.length;
-  for (let offset = 0; offset < providers.length; offset += 1) {
-    const transcript = await providers[(startIndex + offset) % providers.length]();
+  for (const provider of providers) {
+    const transcript = await provider();
     if (transcript) return transcript;
   }
   return "";
+}
+
+function parseTranscriptScore(text) {
+  if (typeof text !== "string" || !text.trim()) return null;
+  try {
+    const result = JSON.parse(text);
+    if (!isValidScore(result.score)
+      || typeof result.feedback !== "string" || result.feedback.length > 2000
+      || typeof result.practiceTip !== "string" || result.practiceTip.length > 1000
+      || !Array.isArray(result.wordIssues)
+      || !result.wordIssues.every((item) => item
+        && typeof item.word === "string" && item.word.length <= 100
+        && typeof item.heardAs === "string" && item.heardAs.length <= 100
+        && typeof item.tip === "string" && item.tip.length <= 500)) {
+      return null;
+    }
+    return {
+      score: result.score,
+      pronunciation: null,
+      clarity: null,
+      rhythm: null,
+      transcript: "",
+      wordIssues: result.wordIssues.slice(0, 8),
+      feedback: result.feedback,
+      practiceTip: result.practiceTip,
+      assessmentMode: "transcript",
+      grammarScore: result.score
+    };
+  } catch {
+    return null;
+  }
+}
+
+function makeTranscriptScoringPrompt(referenceText, transcript) {
+  return [
+    "Assess an English learner's recognized transcript against the expected sentence.",
+    `Expected sentence: ${JSON.stringify(referenceText)}`,
+    `Recognized transcript: ${JSON.stringify(transcript)}`,
+    "Score grammar and word accuracy from 0 to 100. Do not assess pronunciation, accent, clarity, or rhythm because you only have text.",
+    "List up to 8 meaningful missing, changed, or grammatically incorrect words in wordIssues. Use the expected word in word, the recognized form (or empty string if missing) in heardAs, and give a short Vietnamese correction tip.",
+    "Write feedback and practiceTip in Vietnamese. Explain that this is a transcript-based assessment and cannot judge pronunciation.",
+    "Return only JSON with score (integer 0-100), wordIssues (array of {word, heardAs, tip}), feedback (string), and practiceTip (string)."
+  ].join("\n");
+}
+
+async function scoreTranscriptWithGroq(referenceText, transcript, apiKey) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SPEECH_TEXT_SCORE_TIMEOUT_MS);
+  try {
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: GROQ_TEXT_SCORE_MODEL,
+        messages: [
+          { role: "system", content: "You are a careful English teacher. Return only the requested JSON." },
+          { role: "user", content: makeTranscriptScoringPrompt(referenceText, transcript) }
+        ],
+        temperature: 0,
+        max_completion_tokens: 700,
+        response_format: { type: "json_object" }
+      })
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      console.warn("Groq transcript scoring failed; trying fallback:", response.status);
+      return null;
+    }
+    return parseTranscriptScore(payload?.choices?.[0]?.message?.content);
+  } catch (error) {
+    console.warn("Groq transcript scoring failed; trying fallback:", error.name);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function scoreTranscriptWithCloudflare(referenceText, transcript) {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+  if (!accountId || !apiToken) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SPEECH_TEXT_SCORE_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${CLOUDFLARE_TEXT_SCORE_MODEL}`,
+      {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiToken}`
+        },
+        body: JSON.stringify({
+          messages: [
+            { role: "system", content: "You are a careful English teacher. Return only the requested JSON." },
+            { role: "user", content: makeTranscriptScoringPrompt(referenceText, transcript) }
+          ],
+          temperature: 0,
+          max_tokens: 700,
+          response_format: { type: "json_object" }
+        })
+      }
+    );
+    const payload = await response.json();
+    if (!response.ok || payload?.success === false) {
+      console.warn("Cloudflare transcript scoring failed:", response.status);
+      return null;
+    }
+    const resultText = payload?.result?.response
+      || payload?.result?.choices?.[0]?.message?.content;
+    return parseTranscriptScore(resultText);
+  } catch (error) {
+    console.warn("Cloudflare transcript scoring failed:", error.name);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function scoreTranscriptWithFallback(referenceText, transcript) {
+  const groqKeys = [...new Set([
+    process.env.GROQ_API_KEY_1,
+    process.env.GROQ_API_KEY_2,
+    !process.env.GROQ_API_KEY_1 && !process.env.GROQ_API_KEY_2
+      ? process.env.GROQ_API_KEY
+      : null
+  ].filter(Boolean))];
+  if (groqKeys.length) {
+    const startIndex = transcriptScoringStartIndex % groqKeys.length;
+    transcriptScoringStartIndex = (transcriptScoringStartIndex + 1) % groqKeys.length;
+    const orderedKeys = [
+      ...groqKeys.slice(startIndex),
+      ...groqKeys.slice(0, startIndex)
+    ];
+    for (const apiKey of orderedKeys) {
+      const result = await scoreTranscriptWithGroq(referenceText, transcript, apiKey);
+      if (result) return { ...result, transcript };
+    }
+  }
+  const result = await scoreTranscriptWithCloudflare(referenceText, transcript);
+  return result ? { ...result, transcript } : null;
 }
 
 module.exports = async function handler(req, res) {
@@ -189,9 +339,6 @@ module.exports = async function handler(req, res) {
     process.env.GEMINI_API_KEY_4,
     process.env.GEMINI_API_KEY_5
   ].filter(Boolean), "pronunciation");
-  if (!apiKeys.length) {
-    return sendJson(res, 503, { error: "Dịch vụ chấm phát âm chưa được cấu hình trên máy chủ." });
-  }
 
   const contentLength = Number(req.headers["content-length"] || 0);
   if (contentLength > 4.2 * 1024 * 1024) {
@@ -210,6 +357,17 @@ module.exports = async function handler(req, res) {
     || audioBuffer.toString("base64") !== audio) {
     return sendJson(res, 413, { error: "Bản ghi không hợp lệ hoặc vượt quá giới hạn dung lượng." });
   }
+
+  const respondWithTranscriptFallback = async () => {
+    const transcript = await transcribeWithFallback(audioBuffer, audio, referenceText.trim());
+    if (transcript) {
+      const result = await scoreTranscriptWithFallback(referenceText.trim(), transcript);
+      if (result) return sendJson(res, 200, { result });
+    }
+    return sendJson(res, 503, {
+      error: "Hiện chưa thể chấm bản ghi. Hệ thống đã thử Gemini và các dịch vụ transcript dự phòng; vui lòng thử lại sau."
+    });
+  };
 
   const prompt = [
     "Hãy đánh giá bản ghi âm của học sinh đang đọc câu mẫu tiếng Anh được cung cấp.",
@@ -244,6 +402,7 @@ module.exports = async function handler(req, res) {
   let payload = null;
   let modelUsed = "";
   let lastFailure = null;
+  let shouldStopGemini = false;
   const deadline = Date.now() + GEMINI_TOTAL_TIMEOUT_MS;
   for (const [keyIndex, apiKey] of apiKeys.entries()) {
     for (const model of GEMINI_MODELS) {
@@ -298,10 +457,8 @@ module.exports = async function handler(req, res) {
           console.warn("Gemini pronunciation quota was exceeded; switching API key:", status);
           break;
         }
-        console.error("Gemini pronunciation quota was exceeded for all configured keys:", status);
-        return sendJson(res, 503, {
-          error: "Gemini đang giới hạn lượt chấm. Hãy đợi một chút rồi thử lại nhé."
-        });
+        console.warn("Gemini pronunciation quota was exceeded for this key; trying other models:", status);
+        continue;
       }
       if (([500, 502, 503, 504].includes(status) || isHighDemand)
         && keyIndex < apiKeys.length - 1) {
@@ -311,26 +468,24 @@ module.exports = async function handler(req, res) {
       }
       if (!isTransient) {
         console.error("Gemini pronunciation API returned a non-retryable status:", status);
-        return sendJson(res, 502, {
-          error: "Gemini từ chối bản ghi. Hãy thử ghi âm lại; nếu lỗi tiếp diễn, kiểm tra cấu hình API."
-        });
+        lastFailure = { status };
+        shouldStopGemini = true;
+        break;
       }
       lastFailure = { status };
       console.warn("Gemini pronunciation model unavailable; trying fallback:", model, status);
     }
     if (modelUsed) break;
+    if (shouldStopGemini) break;
   }
 
   if (!modelUsed) {
-    if (lastFailure?.status === 404) {
-      return sendJson(res, 503, {
-        error: "Các model Gemini dự phòng hiện không khả dụng cho API key này. Hãy kiểm tra quyền model trong Google AI Studio."
-      });
-    }
-    console.error("All Gemini pronunciation models failed.", lastFailure?.name || lastFailure?.status || "unknown");
-    return sendJson(res, 503, {
-      error: "Gemini đang quá tải hoặc tạm thời mất kết nối. Hệ thống đã thử các model dự phòng; vui lòng đợi một chút rồi ghi âm lại."
-    });
+    console.warn("Gemini could not score pronunciation; trying transcript-only fallback.",
+      lastFailure?.name || lastFailure?.status || (apiKeys.length ? "unknown" : "no-key"));
+  }
+
+  if (!modelUsed) {
+    return respondWithTranscriptFallback();
   }
 
   const resultText = payload?.candidates?.[0]?.content?.parts
@@ -338,15 +493,16 @@ module.exports = async function handler(req, res) {
     .join("")
     .trim();
   if (!resultText) {
-    return sendJson(res, 502, { error: "Gemini không trả về kết quả. Hãy thử ghi âm lại." });
+    console.warn("Gemini pronunciation response was empty; trying transcript-only fallback.");
+    return respondWithTranscriptFallback();
   }
 
   let result;
   try {
     result = JSON.parse(resultText);
   } catch {
-    console.error("Gemini pronunciation response was not valid JSON.");
-    return sendJson(res, 502, { error: "Kết quả từ Gemini không đúng định dạng. Hãy thử lại." });
+    console.warn("Gemini pronunciation response was not valid JSON; trying transcript-only fallback.");
+    return respondWithTranscriptFallback();
   }
 
   const isValidText = (value, maxLength) =>
@@ -361,7 +517,8 @@ module.exports = async function handler(req, res) {
       && isValidText(item.word, 100)
       && isValidText(item.heardAs, 100)
       && isValidText(item.tip, 500))) {
-    return sendJson(res, 502, { error: "Gemini trả về dữ liệu chấm không hợp lệ. Hãy thử lại." });
+    console.warn("Gemini pronunciation response was invalid; trying transcript-only fallback.");
+    return respondWithTranscriptFallback();
   }
 
   if (!result.transcript.trim()) {
@@ -377,7 +534,9 @@ module.exports = async function handler(req, res) {
       transcript: result.transcript,
       wordIssues: result.wordIssues.slice(0, 8),
       feedback: result.feedback,
-      practiceTip: result.practiceTip
+      practiceTip: result.practiceTip,
+      assessmentMode: "audio",
+      grammarScore: null
     }
   });
 };

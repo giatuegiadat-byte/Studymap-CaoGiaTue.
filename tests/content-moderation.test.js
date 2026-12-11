@@ -274,7 +274,7 @@ test("uses Cloudflare Qwen as a configured moderation tier", async (t) => {
   assert.equal(requests[requests.length - 1].options.headers.Authorization, "Bearer test-cloudflare-token");
 });
 
-test("rotates the starting provider across the configured moderation tiers", async (t) => {
+test("alternates the initial moderation request between Groq keys before Cloudflare", async (t) => {
   installGeminiMock(t, []);
   const requests = [];
   process.env.GROQ_API_KEY_1 = "test-groq-rotation-primary";
@@ -294,11 +294,35 @@ test("rotates the starting provider across the configured moderation tiers", asy
   }
 
   assert.equal(requests.length, 4);
-  const providers = requests.map(({ url, options }) => url.startsWith("https://api.groq.com/")
-    ? JSON.parse(options.body).model
-    : "@cf/qwen/qwen3.8-27b");
-  assert.equal(new Set(providers.slice(0, 3)).size, 3);
-  assert.equal(providers[3], providers[0]);
+  const keys = requests.map(({ options }) => options.headers.Authorization);
+  assert.equal(new Set(keys).size, 2);
+  assert.notEqual(keys[0], keys[1]);
+  assert.equal(keys[0], keys[2]);
+  assert.equal(keys[1], keys[3]);
+});
+
+test("tries the other Groq key before Cloudflare after a quota response", async (t) => {
+  installGeminiMock(t, []);
+  const requests = [];
+  process.env.GROQ_API_KEY_1 = "test-groq-order-primary";
+  process.env.GROQ_API_KEY_2 = "test-groq-order-secondary";
+  process.env.CLOUDFLARE_ACCOUNT_ID = "test-order-account";
+  process.env.CLOUDFLARE_API_TOKEN = "test-order-token";
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (url.startsWith("https://api.groq.com/")) return groqResponse(429);
+    return cloudflareResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  };
+
+  assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
+  assert.equal(requests.length, 3);
+  assert.ok(requests[0].url.startsWith("https://api.groq.com/"));
+  assert.ok(requests[1].url.startsWith("https://api.groq.com/"));
+  assert.notEqual(
+    requests[0].options.headers.Authorization,
+    requests[1].options.headers.Authorization
+  );
+  assert.match(requests[2].url, /@cf\/qwen\/qwen3\.8-27b/);
 });
 
 test("does not override a Cloudflare moderation rejection with Gemini", async (t) => {

@@ -144,43 +144,47 @@ root. `npm run check:deploy` verifies the required files and local scripts
 before deployment. After deployment, `/farm-catalog.js` should return
 JavaScript (HTTP 200), not a Vercel 404 page.
 
-Configure these Vercel Production environment variables for the moderation
-fallback chain:
+Configure these Vercel Production environment variables for the AI providers:
 
-1. `GROQ_API_KEY_1` runs `openai/gpt-oss-safeguard-20b`. Create its key at
-   <https://console.groq.com/keys>. The old `GROQ_API_KEY` name remains a
-   compatibility fallback for this first tier.
-2. `GROQ_API_KEY_2` runs `openai/gpt-oss-20b` if the primary model/key is
-   unavailable or rate-limited. Use a separate Groq account's key here if you
-   want independent account quota; adding a character to an existing key makes
-   it invalid, and making a second key in the same Groq account may still share
-   that account's limits.
-3. `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` enable the third tier,
-   Cloudflare Workers AI model `@cf/qwen/qwen3.8-27b`. Create an API token with
-   permission to run Workers AI models. Keep the token server-side in Vercel;
-   never add it to browser JavaScript or commit it to the repository. See the
-   [Workers AI model documentation](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/).
-4. If both Groq models and Cloudflare are unavailable, Gemini remains the final
-   moderation fallback. It tries `GEMINI_MODERATION_API_KEY` first, then
-   `GEMINI_API_KEY` followed by `GEMINI_API_KEY_2` through `GEMINI_API_KEY_5`.
-   Gemini still scores pronunciation from the actual audio. If Gemini omits its transcript, the
-   server uses the configured Groq Whisper or Cloudflare Whisper provider to
-   recover the transcript; this transcription fallback does not calculate or
-   change the pronunciation scores. Only `GEMINI_API_KEY` is required for Gemini;
+1. `GROQ_API_KEY_1` and `GROQ_API_KEY_2` are separate server-side Groq keys.
+   Create keys at <https://console.groq.com/keys>. Moderation starts with one
+   key and alternates the starting key between requests; if it fails or is
+   rate-limited, it tries the other key before Cloudflare. The old
+   `GROQ_API_KEY` remains a compatibility fallback when neither numbered key
+   is configured. Use a separate Groq account for independent account quota;
+   adding a character to an existing key makes it invalid.
+2. `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` enable Cloudflare Workers
+   AI. Moderation and transcript scoring use `@cf/qwen/qwen3.8-27b`, while
+   speech transcription uses `@cf/openai/whisper-large-v3-turbo`. Create an API
+   token with permission to run Workers AI models. Keep the token server-side
+   in Vercel; never add it to browser JavaScript or commit it to the repository.
+   See the [Workers AI model documentation](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/).
+3. If both Groq moderation keys and Cloudflare are unavailable, Gemini remains
+   the final moderation fallback. It tries `GEMINI_MODERATION_API_KEY` first,
+   then `GEMINI_API_KEY` followed by `GEMINI_API_KEY_2` through
+   `GEMINI_API_KEY_5`. Only `GEMINI_API_KEY` is required for speech scoring;
    the other keys are optional fallbacks. Add only keys configured in Google
-   AI Studio. Requests rotate their starting key on each warm serverless
-   instance and try the next key if one is rate-limited, temporarily
-   unavailable, or times out.
+   AI Studio. Speech-scoring requests rotate their starting Gemini key on each
+   warm serverless instance and try other keys/models after quota or service
+   errors.
 
-When multiple Groq/Cloudflare tiers are configured, each warm serverless
-instance rotates the starting provider across those tiers between moderation
-requests, then tries the remaining configured tiers if the selected one fails.
-The profile-name and public-feedback moderation prompt supports Vietnamese and
-English (including mixed-language content) at every provider tier.
-For speech transcription fallback, Groq and Cloudflare are also rotated as the
-starting provider when both are configured. They are called only if Gemini
-returns an empty transcript, so normal pronunciation scoring does not incur an
-extra transcription request or delay.
+Gemini remains the primary provider for assessing speaking audio directly.
+If it cannot return a valid audio assessment, the server tries Groq Whisper
+with `GROQ_API_KEY_1`, then `GROQ_API_KEY_2`, and then Cloudflare Whisper.
+When a transcript is available, Groq text scoring is attempted with balanced
+starting-key selection, followed by Cloudflare Qwen. Transcript-only responses
+keep the same JSON fields as audio responses, but set `pronunciation`,
+`clarity`, and `rhythm` to `null`; `assessmentMode: "transcript"` and
+`grammarScore` identify that the score is based on transcript accuracy/grammar,
+not the audio. The UI explicitly labels this distinction. Gemini audio results
+use `assessmentMode: "audio"` and retain numeric audio scores. If transcript
+transcription or scoring also fails, the API reports an error instead of
+inventing pronunciation scores.
+
+The profile-name and public-feedback moderation prompt supports Vietnamese
+and English (including mixed-language content) at every provider tier. API
+tokens are read only from server environment variables and are never included
+in browser requests or JSON responses.
 
 The Cloudflare tier is optional until both Cloudflare variables are configured.
 The moderation chain fails closed with a retry message if every configured

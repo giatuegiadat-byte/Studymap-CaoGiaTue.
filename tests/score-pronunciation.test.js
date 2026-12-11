@@ -150,8 +150,8 @@ test("pronunciation scoring stops model retries when the only key is rate-limite
   await handler(createRequest(), response);
 
   assert.equal(response.statusCode, 503);
-  assert.match(response.body.error, /đang giới hạn lượt chấm/);
-  assert.equal(requestCount, 1);
+  assert.match(response.body.error, /đã thử Gemini/);
+  assert.equal(requestCount, 6);
 });
 
 test("uses Groq transcription only when Gemini omits transcript, preserving Gemini scores", async (t) => {
@@ -188,6 +188,8 @@ test("uses Groq transcription only when Gemini omits transcript, preserving Gemi
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.result.transcript, "Hello world");
   assert.equal(response.body.result.score, 88);
+  assert.equal(response.body.result.assessmentMode, "audio");
+  assert.equal(response.body.result.grammarScore, null);
   assert.equal(requests.length, 2);
   assert.match(requests[1].url, /api\.groq\.com\/openai\/v1\/audio\/transcriptions/);
   assert.equal(requests[1].options.headers.Authorization, "Bearer groq-transcription-key");
@@ -195,7 +197,7 @@ test("uses Groq transcription only when Gemini omits transcript, preserving Gemi
   assert.equal(requests[1].options.body.get("language"), "en");
 });
 
-test("rotates the transcript fallback between Groq and Cloudflare", async (t) => {
+test("tries Cloudflare transcription only after Groq transcription fails", async (t) => {
   installEnvironment(t, {
     GEMINI_API_KEY: "speech-key",
     GROQ_API_KEY_1: "groq-transcription-key",
@@ -203,6 +205,7 @@ test("rotates the transcript fallback between Groq and Cloudflare", async (t) =>
     CLOUDFLARE_API_TOKEN: "cloudflare-token"
   });
   const transcriptionProviders = [];
+  let groqTranscriptionFails = false;
   global.fetch = async (url) => {
     if (url.includes("generativelanguage.googleapis.com")) {
       return {
@@ -217,26 +220,163 @@ test("rotates the transcript fallback between Groq and Cloudflare", async (t) =>
         })
       };
     }
-    transcriptionProviders.push(url.includes("api.groq.com") ? "groq" : "cloudflare");
-    return url.includes("api.groq.com")
-      ? { ok: true, status: 200, json: async () => ({ text: "Hello from Groq" }) }
-      : {
-        ok: true,
-        status: 200,
-        json: async () => ({ success: true, result: { text: "Hello from Cloudflare" } })
-      };
+    if (url.includes("/audio/transcriptions")) {
+      transcriptionProviders.push("groq");
+      return groqTranscriptionFails
+        ? { ok: false, status: 429, json: async () => ({}) }
+        : { ok: true, status: 200, json: async () => ({ text: "Hello from Groq" }) };
+    }
+    transcriptionProviders.push("cloudflare");
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, result: { text: "Hello from Cloudflare" } })
+    };
   };
 
-  const groqResponse = createResponse();
-  const cloudflareResponse = createResponse();
-  await handler(createRequest(), groqResponse);
-  await handler(createRequest(), cloudflareResponse);
+  const firstResponse = createResponse();
+  await handler(createRequest(), firstResponse);
+  groqTranscriptionFails = true;
+  const secondResponse = createResponse();
+  await handler(createRequest(), secondResponse);
 
-  assert.notEqual(transcriptionProviders[0], transcriptionProviders[1]);
+  assert.deepEqual(transcriptionProviders, ["groq", "groq", "cloudflare"]);
   assert.deepEqual(
-    [groqResponse.body.result.transcript, cloudflareResponse.body.result.transcript].sort(),
+    [firstResponse.body.result.transcript, secondResponse.body.result.transcript].sort(),
     ["Hello from Cloudflare", "Hello from Groq"].sort()
   );
-  assert.equal(groqResponse.body.result.score, 88);
-  assert.equal(cloudflareResponse.body.result.score, 88);
+  assert.equal(firstResponse.body.result.score, 88);
+  assert.equal(secondResponse.body.result.score, 88);
+});
+
+test("falls back from Gemini quota to Groq Whisper and transcript scoring without fake audio scores", async (t) => {
+  installEnvironment(t, {
+    GEMINI_API_KEY: "speech-key",
+    GROQ_API_KEY_1: "groq-whisper-key"
+  });
+  const requests = [];
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (url.includes("generativelanguage.googleapis.com")) {
+      return {
+        ok: false,
+        status: 429,
+        json: async () => ({ error: { message: "quota exceeded" } })
+      };
+    }
+    if (url.includes("/audio/transcriptions")) {
+      return { ok: true, status: 200, json: async () => ({ text: "She go to school yesterday" }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              score: 64,
+              wordIssues: [{ word: "goes", heardAs: "go", tip: "Dùng went khi nói về hôm qua." }],
+              feedback: "Transcript còn lỗi về thì động từ.",
+              practiceTip: "Luyện thì quá khứ đơn."
+            })
+          }
+        }]
+      })
+    };
+  };
+
+  const response = createResponse();
+  await handler(createRequest(), response);
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.result.assessmentMode, "transcript");
+  assert.equal(response.body.result.grammarScore, 64);
+  assert.equal(response.body.result.score, 64);
+  assert.equal(response.body.result.pronunciation, null);
+  assert.equal(response.body.result.clarity, null);
+  assert.equal(response.body.result.rhythm, null);
+  assert.equal(response.body.result.transcript, "She go to school yesterday");
+  assert.doesNotMatch(JSON.stringify(response.body), /groq-whisper-key/);
+  assert.equal(
+    requests.find(({ url }) => url.includes("/audio/transcriptions")).options.headers.Authorization,
+    "Bearer groq-whisper-key"
+  );
+  assert.equal(
+    requests.find(({ url }) => url.includes("/chat/completions")).options.headers.Authorization,
+    "Bearer groq-whisper-key"
+  );
+  assert.deepEqual(
+    Object.keys(response.body.result).sort(),
+    ["score", "pronunciation", "clarity", "rhythm", "transcript", "wordIssues",
+      "feedback", "practiceTip", "assessmentMode", "grammarScore"].sort()
+  );
+  assert.ok(requests.findIndex(({ url }) => url.includes("/audio/transcriptions"))
+    > requests.findLastIndex(({ url }) => url.includes("generativelanguage.googleapis.com")));
+  assert.ok(requests.findIndex(({ url }) => url.includes("/chat/completions"))
+    > requests.findIndex(({ url }) => url.includes("/audio/transcriptions")));
+});
+
+test("falls back to Cloudflare Whisper and Qwen after Groq transcript providers fail", async (t) => {
+  installEnvironment(t, {
+    GEMINI_API_KEY: "speech-key",
+    GROQ_API_KEY_1: "groq-whisper-key-1",
+    GROQ_API_KEY_2: "groq-whisper-key-2",
+    CLOUDFLARE_ACCOUNT_ID: "cloudflare-account",
+    CLOUDFLARE_API_TOKEN: "cloudflare-token"
+  });
+  const calls = [];
+  const groqWhisperKeys = [];
+  global.fetch = async (url, options) => {
+    calls.push({ url, options });
+    if (url.includes("generativelanguage.googleapis.com")) {
+      return {
+        ok: false,
+        status: 429,
+        json: async () => ({ error: { message: "quota exceeded" } })
+      };
+    }
+    if (url.includes("/audio/transcriptions")) {
+      groqWhisperKeys.push(options.headers.Authorization);
+      return { ok: false, status: 429, json: async () => ({}) };
+    }
+    if (url.includes("whisper-large-v3-turbo")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, result: { text: "They were studying." } })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        result: {
+          response: JSON.stringify({
+            score: 95,
+            wordIssues: [],
+            feedback: "Câu được nhận dạng đúng.",
+            practiceTip: "Tiếp tục luyện tập."
+          })
+        }
+      })
+    };
+  };
+
+  const response = createResponse();
+  await handler(createRequest(), response);
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.result.assessmentMode, "transcript");
+  assert.equal(response.body.result.transcript, "They were studying.");
+  assert.doesNotMatch(JSON.stringify(response.body), /groq-whisper-key|cloudflare-token/);
+  assert.deepEqual(
+    calls.filter(({ url }) => url.includes("/audio/transcriptions")).length,
+    2
+  );
+  assert.deepEqual(groqWhisperKeys, ["Bearer groq-whisper-key-1", "Bearer groq-whisper-key-2"]);
+  const cloudflareScoring = calls.find(({ url }) => url.includes("qwen3.8-27b"));
+  assert.equal(cloudflareScoring.options.headers.Authorization, "Bearer cloudflare-token");
+  assert.ok(calls.findIndex(({ url }) => url.includes("whisper-large-v3-turbo"))
+    < calls.findIndex(({ url }) => url.includes("qwen3.8-27b")));
 });

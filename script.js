@@ -3433,26 +3433,37 @@ function hienDiemLuyenNoi(diem, alignment) {
 
 function hienKetQuaChamGemini(result, cauMau) {
   const ketQua = document.createElement("section");
-  ketQua.className = "ket-qua-phat-am";
+  ketQua.className = `ket-qua-phat-am${result.assessmentMode === "transcript" ? " ket-qua-phat-am--transcript" : ""}`;
 
   const tieuDe = document.createElement("h3");
-  tieuDe.textContent = `Điểm phát âm AI: ${result.score}/100`;
+  const isTranscriptAssessment = result.assessmentMode === "transcript";
+  tieuDe.textContent = isTranscriptAssessment
+    ? `Điểm transcript (độ khớp câu): ${result.score}/100`
+    : `Điểm phát âm AI: ${result.score}/100`;
   const trangThai = document.createElement("p");
   trangThai.className = "ghi-chu-cham-doc";
-  trangThai.textContent = "Gemini đã nghe bản ghi âm và so sánh với câu mẫu. Điểm số mang tính tham khảo để luyện tập.";
+  trangThai.textContent = isTranscriptAssessment
+    ? "Gemini không chấm được âm thanh trong lượt này. Điểm chỉ dựa trên transcript để đối chiếu câu và ngữ pháp; không đánh giá phát âm, độ rõ hoặc nhịp điệu."
+    : "Gemini đã nghe bản ghi âm và so sánh với câu mẫu. Điểm số mang tính tham khảo để luyện tập.";
   const thanhDiem = document.createElement("progress");
   thanhDiem.className = "thanh-diem-phat-am";
   thanhDiem.max = 100;
   thanhDiem.value = result.score;
-  thanhDiem.setAttribute("aria-label", `Điểm phát âm AI ${result.score} trên 100`);
+  thanhDiem.setAttribute(
+    "aria-label",
+    `${isTranscriptAssessment ? "Điểm transcript" : "Điểm phát âm AI"} ${result.score} trên 100`
+  );
 
   const chiTiet = document.createElement("div");
   chiTiet.className = "diem-ai-chi-tiet";
-  [
-    ["Phát âm", result.pronunciation],
-    ["Độ rõ", result.clarity],
-    ["Nhịp điệu", result.rhythm]
-  ].forEach(([label, score]) => {
+  const scoreDetails = isTranscriptAssessment
+    ? [["Độ khớp câu / ngữ pháp", result.grammarScore]]
+    : [
+      ["Phát âm", result.pronunciation],
+      ["Độ rõ", result.clarity],
+      ["Nhịp điệu", result.rhythm]
+    ];
+  scoreDetails.forEach(([label, score]) => {
     const muc = document.createElement("div");
     muc.className = `diem-ai-muc ${score >= 80 ? "diem-tot" : score >= 60 ? "diem-on" : "diem-can-luyen"}`;
     const tenMuc = document.createElement("span");
@@ -3630,8 +3641,14 @@ async function chamDiemPhatAmGemini(blob, cauMau, chiSoCau, maPhien) {
   }
 
   const laDiemHopLe = (score) => Number.isInteger(score) && score >= 0 && score <= 100;
-  if (!laDiemHopLe(result.score) || !laDiemHopLe(result.pronunciation)
-    || !laDiemHopLe(result.clarity) || !laDiemHopLe(result.rhythm)
+  const laDanhGiaTranscript = result.assessmentMode === "transcript";
+  const diemChiTietHopLe = laDanhGiaTranscript
+    ? result.pronunciation === null && result.clarity === null && result.rhythm === null
+      && laDiemHopLe(result.grammarScore)
+    : result.assessmentMode === "audio" && laDiemHopLe(result.pronunciation)
+      && laDiemHopLe(result.clarity) && laDiemHopLe(result.rhythm)
+      && result.grammarScore === null;
+  if (!laDiemHopLe(result.score) || !diemChiTietHopLe
     || typeof result.transcript !== "string" || typeof result.feedback !== "string"
     || typeof result.practiceTip !== "string" || !Array.isArray(result.wordIssues)
     || !result.wordIssues.every((item) => typeof item.word === "string"
@@ -3646,9 +3663,14 @@ async function chamDiemPhatAmGemini(blob, cauMau, chiSoCau, maPhien) {
   const tuCanLuyen = result.wordIssues.map((item) =>
     `${item.word}${item.heardAs ? ` → ${item.heardAs}` : ""}`
   );
-  const ghiChu = `Điểm phát âm AI: ${result.score}/100. ${result.feedback} ${result.practiceTip}`
+  const moTaDiem = laDanhGiaTranscript
+    ? `Điểm transcript (độ khớp câu): ${result.score}/100.`
+    : `Điểm phát âm AI: ${result.score}/100.`;
+  const ghiChu = `${moTaDiem} ${result.feedback} ${result.practiceTip}`
     + (tuCanLuyen.length ? ` Từ cần luyện: ${tuCanLuyen.join(", ")}.` : "");
-  ghiChuAudio.textContent = `Gemini đã chấm xong: ${result.score}/100. Bấm “Câu tiếp theo” để tiếp tục.`;
+  ghiChuAudio.textContent = laDanhGiaTranscript
+    ? `AI đã chấm transcript: ${result.score}/100 (không có điểm phát âm). Bấm “Câu tiếp theo” để tiếp tục.`
+    : `Gemini đã chấm xong: ${result.score}/100. Bấm “Câu tiếp theo” để tiếp tục.`;
   traLoi(result.score >= 70 ? boCauHoiHienTai[chiSoCau].answer : -1, ghiChu, result.score / 100);
 }
 

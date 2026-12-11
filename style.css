@@ -2323,6 +2323,10 @@ body {
   margin: 16px 0;
 }
 
+.luyen-noi .ket-qua-phat-am--transcript .diem-ai-chi-tiet {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .luyen-noi .diem-ai-muc {
   display: grid;
   grid-template-columns: 1fr auto;

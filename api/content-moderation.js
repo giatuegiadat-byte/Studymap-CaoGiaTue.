@@ -214,32 +214,50 @@ async function moderateUserText(text, contentType) {
   const primaryGroqKey = process.env.GROQ_API_KEY_1 || process.env.GROQ_API_KEY;
   const secondaryGroqKey = process.env.GROQ_API_KEY_2
     || (!process.env.GROQ_API_KEY_1 ? process.env.GROQ_API_KEY : null);
-  const providers = [];
+  const groqProviders = [];
+  let legacyModelFallback = null;
   if (primaryGroqKey) {
-    providers.push(() => moderateWithGroq(
+    groqProviders.push(() => moderateWithGroq(
       normalizedText,
       contentType,
       primaryGroqKey,
       GROQ_MODERATION_MODEL
     ));
   }
-  if (secondaryGroqKey) {
-    providers.push(() => moderateWithGroq(
+  if (secondaryGroqKey && secondaryGroqKey !== primaryGroqKey) {
+    groqProviders.push(() => moderateWithGroq(
       normalizedText,
       contentType,
       secondaryGroqKey,
       GROQ_MODERATION_FALLBACK_MODEL
     ));
+  } else if (process.env.GROQ_API_KEY && !process.env.GROQ_API_KEY_1
+    && !process.env.GROQ_API_KEY_2) {
+    legacyModelFallback = () => moderateWithGroq(
+      normalizedText,
+      contentType,
+      process.env.GROQ_API_KEY,
+      GROQ_MODERATION_FALLBACK_MODEL
+    );
   }
+
+  const providers = [];
+  if (groqProviders.length) {
+    const startIndex = moderationProviderStartIndex % groqProviders.length;
+    moderationProviderStartIndex = (moderationProviderStartIndex + 1) % groqProviders.length;
+    providers.push(
+      ...groqProviders.slice(startIndex),
+      ...groqProviders.slice(0, startIndex)
+    );
+  }
+  if (legacyModelFallback) providers.push(legacyModelFallback);
   if (process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CLOUDFLARE_API_TOKEN) {
     providers.push(() => moderateWithCloudflare(normalizedText, contentType));
   }
 
   if (providers.length) {
-    const startIndex = moderationProviderStartIndex % providers.length;
-    moderationProviderStartIndex = (moderationProviderStartIndex + 1) % providers.length;
-    for (let offset = 0; offset < providers.length; offset += 1) {
-      const decision = await providers[(startIndex + offset) % providers.length]();
+    for (const provider of providers) {
+      const decision = await provider();
       if (decision) return decision;
     }
   }
