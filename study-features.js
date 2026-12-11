@@ -611,7 +611,7 @@ let initialized = false;
             <div class="sf-profile-edit-title"><div><h4>Trang trí hồ sơ</h4><p>Chọn tên, khối lớp, avatar và bạn đồng hành của bạn.</p></div><span>✨</span></div>
             <div class="sf-profile">
               <label>Tên hiển thị<input id="sf-display-name" maxlength="40" autocomplete="nickname" placeholder="Tên bạn muốn mọi người nhìn thấy"></label>
-              <small class="sf-moderation-hint">Tên và góp ý công khai được AI kiểm tra trước khi đăng. Đừng nhập thông tin cá nhân.</small>
+              <small class="sf-moderation-hint">Tên hiển thị và góp ý công khai được AI kiểm tra trước khi đăng.</small>
               <label>Khối học<select id="sf-grade"><option value="6">Lớp 6</option><option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option></select></label>
               <label>Avatar<select id="sf-avatar-choice"></select></label>
               <label>Pet đồng hành<select id="sf-pet-choice"></select></label>
@@ -2616,7 +2616,7 @@ let initialized = false;
     textarea.rows = 3;
     textarea.setAttribute("aria-label", "Nội dung góp ý");
     textarea.placeholder = "Chia sẻ mong muốn hoặc ý tưởng của bạn…";
-    const moderationHint = node("small", "Góp ý được AI kiểm tra trước khi công khai; nội dung xúc phạm, thiếu văn minh hoặc có thông tin cá nhân sẽ không được tiếp nhận.", "sf-feedback-hint");
+    const moderationHint = node("small", "Góp ý sẽ hiển thị công khai dưới tên hồ sơ của bạn. Vì vậy, hãy tránh ghi số điện thoại hoặc địa chỉ; nội dung được AI kiểm tra trước khi đăng.", "sf-feedback-hint");
     const submit = node("button", "Gửi góp ý", "nut-phu");
     submit.type = "button";
     const feedbackStatus = node("p", "", "sf-status");

@@ -54,8 +54,11 @@ function makePrompt(text, contentType) {
 }
 
 async function moderateUserText(text, contentType) {
-  const apiKey = process.env.GEMINI_MODERATION_API_KEY || process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  const apiKeys = [...new Set([
+    process.env.GEMINI_MODERATION_API_KEY,
+    process.env.GEMINI_API_KEY
+  ].filter(Boolean))];
+  if (!apiKeys.length) {
     console.error("GEMINI_MODERATION_API_KEY and GEMINI_API_KEY are missing; AI content moderation is unavailable.");
     throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
   }
@@ -73,78 +76,85 @@ async function moderateUserText(text, contentType) {
     }
   });
   let lastFailure = null;
-  const deadline = Date.now() + MODERATION_TOTAL_TIMEOUT_MS;
 
-  for (const model of GEMINI_MODELS) {
-    const remainingTime = deadline - Date.now();
-    if (remainingTime <= 0) break;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), Math.min(MODERATION_TIMEOUT_MS, remainingTime));
-    let response;
-    let payload;
-    try {
-      response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: "POST",
-          signal: controller.signal,
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey
-          },
-          body: requestBody
+  for (const [keyIndex, apiKey] of apiKeys.entries()) {
+    const deadline = Date.now() + MODERATION_TOTAL_TIMEOUT_MS;
+    for (const model of GEMINI_MODELS) {
+      const remainingTime = deadline - Date.now();
+      if (remainingTime <= 0) break;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), Math.min(MODERATION_TIMEOUT_MS, remainingTime));
+      let response;
+      let payload;
+      try {
+        response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            signal: controller.signal,
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey
+            },
+            body: requestBody
+          }
+        );
+        payload = await response.json();
+      } catch (error) {
+        lastFailure = error;
+        console.warn("Gemini content moderation request failed; trying fallback:", model, error.name);
+        continue;
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      if (!response.ok) {
+        const status = response.status;
+        if (status === 401 || status === 403) {
+          lastFailure = { status };
+          if (keyIndex < apiKeys.length - 1) {
+            console.warn("Gemini rejected a moderation key; trying the next configured key:", status);
+            break;
+          }
+          console.error("Gemini rejected all configured content moderation keys:", status);
+          throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
         }
-      );
-      payload = await response.json();
-    } catch (error) {
-      lastFailure = error;
-      console.warn("Gemini content moderation request failed; trying fallback:", model, error.name);
-      continue;
-    } finally {
-      clearTimeout(timeout);
-    }
-
-    if (!response.ok) {
-      const status = response.status;
-      if (status === 401 || status === 403) {
-        console.error("Gemini rejected content moderation credentials:", status);
-        throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
+        const upstreamMessage = payload?.error?.message;
+        const isHighDemand = typeof upstreamMessage === "string"
+          && /high demand|overload|temporarily unavailable/i.test(upstreamMessage);
+        if (![404, 429, 500, 502, 503, 504].includes(status) && !isHighDemand) {
+          console.error("Gemini content moderation returned a non-retryable status:", status);
+          throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
+        }
+        lastFailure = { status };
+        console.warn("Gemini content moderation model unavailable; trying fallback:", model, status);
+        continue;
       }
-      const upstreamMessage = payload?.error?.message;
-      const isHighDemand = typeof upstreamMessage === "string"
-        && /high demand|overload|temporarily unavailable/i.test(upstreamMessage);
-      if (![404, 429, 500, 502, 503, 504].includes(status) && !isHighDemand) {
-        console.error("Gemini content moderation returned a non-retryable status:", status);
-        throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
-      }
-      lastFailure = { status };
-      console.warn("Gemini content moderation model unavailable; trying fallback:", model, status);
-      continue;
-    }
 
-    const resultText = payload?.candidates?.[0]?.content?.parts
-      ?.map((part) => part.text || "")
-      .join("")
-      .trim();
-    let result;
-    try {
-      result = JSON.parse(resultText);
-    } catch {
-      lastFailure = new Error("invalid-moderation-response");
-      console.warn("Gemini content moderation returned invalid JSON; trying fallback:", model);
-      continue;
+      const resultText = payload?.candidates?.[0]?.content?.parts
+        ?.map((part) => part.text || "")
+        .join("")
+        .trim();
+      let result;
+      try {
+        result = JSON.parse(resultText);
+      } catch {
+        lastFailure = new Error("invalid-moderation-response");
+        console.warn("Gemini content moderation returned invalid JSON; trying fallback:", model);
+        continue;
+      }
+      if (!isValidModerationResult(result)) {
+        lastFailure = new Error("invalid-moderation-result");
+        console.warn("Gemini content moderation returned an invalid result; trying fallback:", model);
+        continue;
+      }
+      return {
+        allowed: result.allowed && result.category === "clean" && result.confidence >= 85
+      };
     }
-    if (!isValidModerationResult(result)) {
-      lastFailure = new Error("invalid-moderation-result");
-      console.warn("Gemini content moderation returned an invalid result; trying fallback:", model);
-      continue;
-    }
-    return {
-      allowed: result.allowed && result.category === "clean" && result.confidence >= 85
-    };
   }
 
-  console.error("All Gemini content moderation models failed.", lastFailure?.name || lastFailure?.status || "unknown");
+  console.error("All Gemini content moderation keys and models failed.", lastFailure?.name || lastFailure?.status || "unknown");
   throw new ModerationUnavailableError(MODERATION_UNAVAILABLE_MESSAGE);
 }
 

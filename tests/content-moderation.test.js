@@ -116,3 +116,33 @@ test("prefers the dedicated moderation key over the speech-scoring key", async (
   await moderateUserText("Tên kiểm thử", "displayName");
   assert.equal(requestOptions.headers["x-goog-api-key"], "moderation-key");
 });
+
+test("falls back to the speech-scoring key when the dedicated key is rejected", async (t) => {
+  const originalKey = process.env.GEMINI_API_KEY;
+  const originalModerationKey = process.env.GEMINI_MODERATION_API_KEY;
+  const originalFetch = global.fetch;
+  process.env.GEMINI_API_KEY = "working-speech-key";
+  process.env.GEMINI_MODERATION_API_KEY = "rejected-moderation-key";
+  const requestKeys = [];
+  global.fetch = async (_url, options) => {
+    requestKeys.push(options.headers["x-goog-api-key"]);
+    if (requestKeys.length === 1) {
+      return {
+        ok: false,
+        status: 403,
+        json: async () => ({ error: { message: "API key invalid" } })
+      };
+    }
+    return geminiResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  };
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalKey;
+    if (originalModerationKey === undefined) delete process.env.GEMINI_MODERATION_API_KEY;
+    else process.env.GEMINI_MODERATION_API_KEY = originalModerationKey;
+    global.fetch = originalFetch;
+  });
+
+  assert.deepEqual(await moderateUserText("Góp ý kiểm thử", "feedback"), { allowed: true });
+  assert.deepEqual(requestKeys, ["rejected-moderation-key", "working-speech-key"]);
+});
