@@ -1271,11 +1271,19 @@ let initialized = false;
     const moreLabel = document.getElementById("sf-board-more-label");
     const moreCount = document.getElementById("sf-board-more-count");
     const morePositions = Math.max(0, result.entries.length - 3);
+    const moreSection = document.getElementById("sf-board-more");
     if (moreLabel) moreLabel.textContent = morePositions ? "Các vị trí tiếp theo trong Top 30" : "Chưa có thêm thứ hạng";
     if (moreCount) moreCount.textContent = morePositions ? `${morePositions} bạn` : "";
+    if (moreSection) moreSection.hidden = !morePositions;
     const caption = document.getElementById("sf-board-caption");
-    if (caption && result.week) {
-      caption.textContent = `Top 30 · điểm tuần bắt đầu ${new Date(`${result.week}T00:00:00`).toLocaleDateString("vi-VN")}`;
+    if (caption) {
+      const participantCount = result.entries.length >= 30 ? "Top 30" : `${result.entries.length} bạn`;
+      const weekLabel = result.week
+        ? ` · tuần bắt đầu ${new Date(`${result.week}T00:00:00`).toLocaleDateString("vi-VN")}`
+        : "";
+      caption.textContent = result.entries.length
+        ? `${participantCount} đã tích điểm${weekLabel}`
+        : `Chưa có người tích điểm${weekLabel}`;
     }
     const topEntries = result.entries.slice(0, 3).map((entry, index) => ({ entry, rank: index + 1 }));
     const podiumOrder = [topEntries[1], topEntries[0], topEntries[2]].filter(Boolean);

@@ -1191,6 +1191,23 @@ body.sf-poll-open { overflow: hidden; }
   .sf-poll-public > .sf-poll-results { grid-row: 6; }
   .sf-poll-choices { grid-template-columns: minmax(0,1fr); }
 }
+@media (min-width: 761px) {
+  .container > .sf-poll-public {
+    grid-column: 1 / -1;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .sf-poll-public:has(> .sf-poll-ballot .sf-poll-actions .nut-chinh.an) > .sf-poll-ballot {
+    grid-column: 1 / -1;
+  }
+  .sf-poll-public:has(> .sf-poll-ballot .sf-poll-actions .nut-chinh.an) > .sf-feedback-details {
+    grid-column: 1 / -1;
+    grid-row: 5;
+  }
+  .sf-poll-public:has(> .sf-poll-ballot .sf-poll-actions .nut-chinh.an) > .sf-poll-results {
+    grid-row: 6;
+  }
+}
 @media (max-width: 600px) {
   .sf-poll-overlay { align-items: end; padding: 8px; }
   .sf-poll-dialog { max-height: 94vh; max-height: 94dvh; padding: 13px; border-radius: 20px 20px 14px 14px; }
