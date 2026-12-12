@@ -102,6 +102,7 @@
   const POLL_SYNC_RETRY_INTERVAL_MS = 5 * 60_000;
   const MAX_POLL_SYNC_BATCH = 5;
   const MAX_FEEDBACK_SYNC_BATCH = 4;
+  const LEADERBOARD_REFRESH_INTERVAL_MS = 120_000;
   let feedbackSyncLastAttempt = 0;
   const pendingAccountRequestIds = new Map();
   let app = null;
@@ -128,6 +129,7 @@
   let leaderboardListenerKey = "";
   let leaderboardSnapshotCache = null;
   let leaderboardRefreshTimer = null;
+  const leaderboardRequestsInFlight = new Set();
   let rewardQueue = Promise.resolve();
   let feedbackUnsubscribe = null;
   let publicFeedbackSnapshot = null;
@@ -1365,7 +1367,7 @@
     }
     leaderboardRefreshTimer = setInterval(() => {
       if (document.visibilityState === "visible") refresh();
-    }, 30_000);
+    }, LEADERBOARD_REFRESH_INTERVAL_MS);
     refresh();
     return true;
   }
@@ -1469,7 +1471,8 @@
   async function loadLeaderboardFromApi(scope) {
     const list = document.getElementById("sf-board");
     const podium = document.getElementById("sf-podium");
-    if (!list || !podium) return;
+    if (!list || !podium || leaderboardRequestsInFlight.has(scope)) return;
+    leaderboardRequestsInFlight.add(scope);
     const sequence = ++leaderboardRequestSequence;
     try {
       let result;
@@ -1504,6 +1507,8 @@
         ? "Bảng liên tài khoản chưa kết nối được. Điểm của bạn vẫn được giữ ở hồ sơ."
         : "Đăng nhập để tham gia bảng xếp hạng đồng bộ.", "sf-empty"));
       if (local.points > 0) list.append(node("li", `${local.displayName} · ${local.points} điểm trên thiết bị này`, "sf-empty"));
+    } finally {
+      leaderboardRequestsInFlight.delete(scope);
     }
   }
 

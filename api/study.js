@@ -763,6 +763,9 @@ async function handler(req, res) {
         const sharedData = await readSupabaseAction(action, req.body);
         if (action === "leaderboard") {
           supabaseLeaderboardFallback = sharedData;
+          if (sharedData?.entries?.length) {
+            return json(res, 200, sharedData);
+          }
         } else if (sharedData) {
           return json(res, 200, sharedData);
         }

@@ -54,8 +54,10 @@ a successful cloud write.
 
 Public leaderboard, feedback, and poll reads use Supabase realtime and the
 StudyMap API; the browser no longer creates Firestore listeners. The Vercel API
-remains required for authenticated score/reward and leaderboard writes. If
-`/api/study` returns a Vercel
+remains required for authenticated score/reward and leaderboard writes. When
+the requested weekly leaderboard already has Supabase entries, the API serves
+them directly without reading Firestore. The browser refreshes the leaderboard
+every two minutes as a realtime recovery check. If `/api/study` returns a Vercel
 `FUNCTION_INVOCATION_FAILED` page, check the Vercel Function Logs, verify the
 project uses Node.js 22, and confirm the Firebase Admin environment variables
 above are set for the Production environment before redeploying.
