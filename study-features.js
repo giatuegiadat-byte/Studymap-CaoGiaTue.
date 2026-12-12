@@ -3493,6 +3493,23 @@
   }
 
   function setupQuickNavigation() {
+    const nav = document.querySelector(".home-quick-nav");
+    if (nav) {
+      const updateShineWidth = () => {
+        nav.style.setProperty(
+          "--home-quick-nav-content-width",
+          `${Math.max(nav.clientWidth, nav.scrollWidth)}px`
+        );
+      };
+      updateShineWidth();
+      window.addEventListener("resize", updateShineWidth, { passive: true });
+      if ("ResizeObserver" in window) {
+        const navResizeObserver = new ResizeObserver(updateShineWidth);
+        navResizeObserver.observe(nav);
+        nav.querySelectorAll("a").forEach((link) => navResizeObserver.observe(link));
+      }
+    }
+
     const scrollToTarget = (target) => {
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const stickyNav = document.querySelector(".home-quick-nav");

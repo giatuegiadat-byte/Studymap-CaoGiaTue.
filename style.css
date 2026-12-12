@@ -2430,7 +2430,9 @@ html {
 .home-quick-nav::after {
   position: absolute;
   z-index: 3;
-  inset: 0;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--home-quick-nav-content-width, 100%);
   background: linear-gradient(110deg,
     transparent 0%,
     transparent 48%,
