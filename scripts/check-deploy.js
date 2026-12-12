@@ -14,6 +14,7 @@ const requiredFiles = [
   "firebase.json",
   "firestore.indexes.json",
   "api/study.js",
+  "api/pocketbase-store.js",
   "api/account-snapshot.js",
   "api/supabase.js",
   "scripts/backfill-supabase-accounts.js",

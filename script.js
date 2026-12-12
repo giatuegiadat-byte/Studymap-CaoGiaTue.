@@ -91,6 +91,14 @@ function saveChuoiHoc(state) {
   try {
     localStorage.setItem(storageKey, JSON.stringify(state));
     if (!taiKhoanDangNhap) localStorage.setItem(keyChuoiHoc, JSON.stringify(state));
+    if (taiKhoanDangNhap) {
+      window.dispatchEvent(new CustomEvent("studyMapResourcesChanged", {
+        detail: {
+          uid: taiKhoanDangNhap.uid,
+          hearts: state.hearts
+        }
+      }));
+    }
   } catch (error) {
     console.error("Không lưu được trạng thái học tập trên trình duyệt:", error);
     hienTrangThaiLuu("Không lưu được trạng thái học tập trên thiết bị này.", true);

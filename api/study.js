@@ -5,6 +5,7 @@ const { verifyAnswerProof } = require("./question-validation");
 const { getWeeklyRankedEntries } = require("./leaderboard-ranking");
 const { mergePublicFeedback } = require("./public-feedback");
 const { serializeFirestoreValue, firestoreRevision } = require("./account-snapshot");
+const pocketbaseStore = require("./pocketbase-store");
 const {
   answerMilestoneBonus,
   answerClaimId,
@@ -370,11 +371,29 @@ async function mirrorWeeklyLeaderboard(uid, profile, week, scope, points) {
     if (!(error instanceof SupabaseRequestError)) throw error;
     console.warn("Could not mirror the weekly leaderboard entry to Supabase:", error.message);
   }
+  try {
+    if (pocketbaseStore.isConfigured()) {
+      await pocketbaseStore.mirrorLeaderboardEntries([{
+        uid,
+        displayName: row.p_display_name,
+        grade: row.p_grade,
+        avatar: row.p_avatar,
+        pet: row.p_pet,
+        frame: row.p_frame,
+        points: row.p_points,
+        updatedAt: row.p_updated_at
+      }], week, scope);
+    }
+  } catch (error) {
+    console.warn("Could not mirror the weekly leaderboard entry to PocketBase:", error.message);
+  }
 }
 
 async function mirrorFirebaseAccountSnapshot(db, uid, { includeProfile = true, includeFarm = true } = {}) {
-  if (!process.env.SUPABASE_URL
-    || !(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)) return;
+  const supabaseConfigured = Boolean(process.env.SUPABASE_URL
+    && (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY));
+  const pocketbaseConfigured = pocketbaseStore.isConfigured();
+  if (!supabaseConfigured && !pocketbaseConfigured) return;
   try {
     const profileRef = db.collection("studyProfiles").doc(uid);
     const farmRef = db.collection("studyFarms").doc(uid);
@@ -383,15 +402,35 @@ async function mirrorFirebaseAccountSnapshot(db, uid, { includeProfile = true, i
       includeFarm ? farmRef.get() : null
     ]);
     if (!profile?.exists && !farm?.exists) return;
-    await mirrorAccountSnapshots({
+    const snapshot = {
       firebaseUid: uid,
       profileRevision: profile?.exists ? firestoreRevision(profile) : null,
       profile: profile?.exists ? serializeFirestoreValue(profile.data()) : null,
       farmRevision: farm?.exists ? firestoreRevision(farm) : null,
       farm: farm?.exists ? serializeFirestoreValue(farm.data()) : null
-    });
+    };
+    if (supabaseConfigured) {
+      try {
+        await mirrorAccountSnapshots(snapshot);
+      } catch (error) {
+        console.warn("Could not mirror the current Firebase account snapshot to Supabase:", error.message);
+      }
+    }
+    if (pocketbaseConfigured) {
+      try {
+        await pocketbaseStore.mirrorAccount({
+          uid,
+          profile: snapshot.profile,
+          farm: snapshot.farm,
+          profileRevision: snapshot.profileRevision,
+          farmRevision: snapshot.farmRevision
+        });
+      } catch (error) {
+        console.warn("Could not mirror the current Firebase account snapshot to PocketBase:", error.message);
+      }
+    }
   } catch (error) {
-    console.warn("Could not mirror the current Firebase account snapshot to Supabase:", error.message);
+    console.warn("Could not load the current Firebase account snapshot for mirroring:", error.message);
   }
 }
 
@@ -440,6 +479,11 @@ async function seedSupabasePollStats(lessonId, stats) {
     if (!(error instanceof SupabaseRequestError)) throw error;
     console.warn("Could not import legacy poll totals into Supabase:", error.message);
   }
+  try {
+    if (pocketbaseStore.isConfigured()) await pocketbaseStore.mirrorPollStats(lessonId, stats);
+  } catch (error) {
+    console.warn("Could not mirror poll totals to PocketBase:", error.message);
+  }
 }
 
 async function seedSupabaseFeedback(items) {
@@ -459,6 +503,19 @@ async function seedSupabaseFeedback(items) {
   } catch (error) {
     if (!(error instanceof SupabaseRequestError)) throw error;
     console.warn("Could not import legacy feedback into Supabase:", error.message);
+  }
+  try {
+    if (pocketbaseStore.isConfigured()) {
+      await Promise.all(items.map((item) => pocketbaseStore.mirrorFeedback({
+        feedbackId: item.id,
+        uid: item.uid,
+        text: item.text,
+        displayName: item.displayName,
+        createdAt: item.createdAt
+      })));
+    }
+  } catch (error) {
+    console.warn("Could not mirror legacy feedback to PocketBase:", error.message);
   }
 }
 
@@ -485,6 +542,13 @@ async function seedSupabaseLeaderboard(entries, week, scope) {
     if (!(error instanceof SupabaseRequestError)) throw error;
     console.warn("Could not import legacy leaderboard entries into Supabase:", error.message);
   }
+  try {
+    if (pocketbaseStore.isConfigured()) {
+      await pocketbaseStore.mirrorLeaderboardEntries(entries, week, scope);
+    }
+  } catch (error) {
+    console.warn("Could not mirror leaderboard entries to PocketBase:", error.message);
+  }
 }
 
 async function readSupabaseAction(action, body) {
@@ -497,11 +561,12 @@ async function readSupabaseAction(action, body) {
   }
   if (action === "feedback-list") {
     const rows = await supabaseRequest(
-      "study_feedback?select=id,text,display_name,created_at&order=created_at.desc&limit=100"
+      "study_feedback?select=id,firebase_uid,text,display_name,created_at&order=created_at.desc&limit=100"
     );
     return {
       feedback: (Array.isArray(rows) ? rows : []).map((item) => ({
         id: item.id,
+        uid: item.firebase_uid || "legacy-supabase",
         text: item.text,
         displayName: item.display_name || "Học sinh StudyMap",
         createdAt: item.created_at || ""
@@ -731,6 +796,88 @@ function currentGemBalance(value) {
   return Math.max(0, Math.min(1_000_000_000, Math.floor(Number(value) || 0)));
 }
 
+async function handlePocketBaseAction(action, body, uid, db) {
+  if (action === "pocketbase-profile-get") {
+    return { profile: await pocketbaseStore.getProfile(uid) };
+  }
+  if (action === "pocketbase-resources-get") {
+    return { resources: await pocketbaseStore.getResources(uid) };
+  }
+  if (action === "pocketbase-resources-save") {
+    const hearts = Number(body.hearts);
+    if (!Number.isInteger(hearts) || hearts < 0 || hearts > 5) {
+      throw new TypeError("Số tim phải là số nguyên từ 0 đến 5.");
+    }
+    const profileSnapshot = await db.collection("studyProfiles").doc(uid).get();
+    const gems = currentGemBalance(profileSnapshot.data()?.gems);
+    const resources = await pocketbaseStore.mirrorResources(uid, {
+      hearts,
+      gems,
+      sourceRevision: firestoreRevision(profileSnapshot)
+    });
+    return { resources };
+  }
+  if (action === "pocketbase-farm-get") {
+    const record = await pocketbaseStore.getFarm(uid);
+    return { farm: record?.farm || null };
+  }
+  if (action === "pocketbase-leaderboard-list") {
+    const weekStart = body.weekStart;
+    const scope = body.scope;
+    if (weekStart !== weekKey() || (scope !== "all" && !GRADES.has(String(scope)))) {
+      throw new TypeError("Tuần hoặc khối bảng xếp hạng không hợp lệ.");
+    }
+    const records = await pocketbaseStore.listLeaderboard(weekStart, scope);
+    return {
+      entries: records.items.map((record) => ({
+        uid: record.firebase_uid,
+        displayName: record.display_name || SAFE_DEFAULT_DISPLAY_NAME,
+        grade: record.grade || "",
+        avatar: record.avatar || "default",
+        pet: record.pet || "",
+        frame: record.frame === "rainbow" ? "rainbow" : "",
+        points: Math.max(0, Number(record.points) || 0),
+        updatedAt: record.updated_at || ""
+      }))
+    };
+  }
+  if (action === "pocketbase-feedback-list") {
+    const records = await pocketbaseStore.listFeedback();
+    return {
+      feedback: records.items.map((record) => ({
+        id: record.feedback_id,
+        text: record.text,
+        displayName: record.display_name || SAFE_DEFAULT_DISPLAY_NAME,
+        createdAt: record.created_at || ""
+      })).filter((record) => typeof record.text === "string"
+        && isCivilFeedback(record.text)
+        && isAppropriateDisplayName(record.displayName))
+    };
+  }
+  if (action === "pocketbase-poll-stats") {
+    const lessonId = validDocumentId(body.lessonId) ? body.lessonId : "general";
+    const record = await pocketbaseStore.getPollStats(lessonId);
+    if (!record) return { stats: null };
+    const votes = Math.max(0, Number(record.votes) || 0);
+    const satisfactionTotal = Math.max(0, Number(record.satisfaction_total) || 0);
+    return {
+      stats: {
+        votes,
+        satisfactionTotal,
+        satisfaction: votes ? Math.round(satisfactionTotal / votes) : 0,
+        satisfactionCounts: record.satisfaction_counts || emptySatisfactionCounts(),
+        options: record.options || {}
+      }
+    };
+  }
+  if (action === "pocketbase-poll-votes-list") {
+    const lessonId = validDocumentId(body.lessonId) ? body.lessonId : "";
+    if (!lessonId) throw new TypeError("Mã bài khảo sát không hợp lệ.");
+    return { votes: await pocketbaseStore.listPollVotes(uid, lessonId) };
+  }
+  throw new TypeError("Thao tác PocketBase không hợp lệ.");
+}
+
 function refreshFarmWeather(state, now) {
   if (state.weatherAt && now - state.weatherAt < 30 * 60 * 1000) return false;
   const weather = ["sunny", "rain", "breeze", "fog", "dusk"].filter((item) => item !== state.weather);
@@ -759,7 +906,17 @@ async function handler(req, res) {
     return json(res, 400, { error: "Nội dung yêu cầu JSON không hợp lệ." });
   }
   const { action } = req.body;
-  const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list"]);
+  if (action === "pocketbase-status") {
+    return json(res, 200, { enabled: pocketbaseStore.isConfigured() });
+  }
+  const publicActions = new Set([
+    "leaderboard",
+    "poll-stats",
+    "feedback-list",
+    "pocketbase-leaderboard-list",
+    "pocketbase-feedback-list",
+    "pocketbase-poll-stats"
+  ]);
   let supabaseLeaderboardFallback = null;
   let supabaseFeedbackFallback = null;
   let authenticatedUid = null;
@@ -771,11 +928,31 @@ async function handler(req, res) {
         if (action === "leaderboard") {
           supabaseLeaderboardFallback = sharedData;
           if (sharedData?.entries?.length) {
+            try {
+              if (pocketbaseStore.isConfigured()) {
+                await pocketbaseStore.mirrorLeaderboardEntries(
+                  sharedData.entries,
+                  sharedData.week || weekKey(),
+                  req.body.scope
+                );
+              }
+            } catch (error) {
+              console.warn("Could not mirror the Supabase leaderboard snapshot to PocketBase:", error.message);
+            }
             return json(res, 200, sharedData);
           }
         } else if (action === "feedback-list") {
           supabaseFeedbackFallback = sharedData;
         } else if (sharedData) {
+          if (action === "poll-stats") {
+            try {
+              if (pocketbaseStore.isConfigured()) {
+                await pocketbaseStore.mirrorPollStats(req.body.lessonId || "general", sharedData);
+              }
+            } catch (error) {
+              console.warn("Could not mirror the Supabase poll stats to PocketBase:", error.message);
+            }
+          }
           return json(res, 200, sharedData);
         }
       } catch (error) {
@@ -791,6 +968,20 @@ async function handler(req, res) {
     }
     const uid = user?.uid;
     authenticatedUid = uid || null;
+
+    if (typeof action === "string" && action.startsWith("pocketbase-")) {
+      if (!pocketbaseStore.isConfigured()) {
+        return json(res, 503, { error: "PocketBase chưa được cấu hình trên máy chủ." });
+      }
+      try {
+        const result = await handlePocketBaseAction(action, req.body, uid, db);
+        return json(res, 200, result);
+      } catch (error) {
+        console.error("PocketBase bridge request failed:", error);
+        if (error instanceof TypeError) return json(res, 400, { error: error.message });
+        return json(res, 503, { error: "PocketBase tạm thời không khả dụng. Dữ liệu chính StudyMap vẫn đang được giữ nguyên." });
+      }
+    }
 
     if (DISABLED_SOCIAL_ACTIONS.has(action)) {
       return json(res, 410, { error: CHAT_DISABLED_MESSAGE });
@@ -906,6 +1097,22 @@ async function handler(req, res) {
         firebaseFeedback
       );
       await seedSupabaseFeedback(firebaseFeedback);
+      if (pocketbaseStore.isConfigured() && supabaseFeedbackFallback?.feedback?.length) {
+        const firebaseIds = new Set(firebaseFeedback.map((item) => item.id));
+        try {
+          await Promise.all(supabaseFeedbackFallback.feedback
+            .filter((item) => !firebaseIds.has(item.id))
+            .map((item) => pocketbaseStore.mirrorFeedback({
+              feedbackId: item.id,
+              uid: item.uid,
+              text: item.text,
+              displayName: item.displayName,
+              createdAt: item.createdAt
+            })));
+        } catch (error) {
+          console.warn("Could not mirror Supabase-only feedback to PocketBase:", error.message);
+        }
+      }
       return json(res, 200, {
         feedback: publicFeedback.map(({ text, displayName, createdAt }) => ({
           text, displayName, createdAt
@@ -1405,6 +1612,19 @@ async function handler(req, res) {
         if (supabaseResult?.rateLimited) {
           return json(res, 429, { error: "Bạn đã gửi tối đa 50 bình chọn trong 24 giờ gần đây. Hãy thử lại sau nhé." });
         }
+        try {
+          if (pocketbaseStore.isConfigured()) {
+            await pocketbaseStore.mirrorPollVote({
+              voteId,
+              uid,
+              lessonId,
+              choices,
+              satisfaction
+            });
+          }
+        } catch (error) {
+          console.warn("Could not mirror the poll vote to PocketBase:", error.message);
+        }
         return json(res, 200, { ok: true, duplicate: Boolean(supabaseResult?.duplicate) });
       } catch (error) {
         if (!canFallbackWrite(error)) {
@@ -1456,6 +1676,21 @@ async function handler(req, res) {
         return { accepted: true };
       });
       if (result.rateLimited) return json(res, 429, { error: "Bạn đã gửi tối đa 50 bình chọn trong 24 giờ gần đây. Hãy thử lại sau nhé." });
+      if (!result.rateLimited) {
+        try {
+          if (pocketbaseStore.isConfigured()) {
+            await pocketbaseStore.mirrorPollVote({
+              voteId,
+              uid,
+              lessonId,
+              choices,
+              satisfaction
+            });
+          }
+        } catch (error) {
+          console.warn("Could not mirror the poll vote to PocketBase:", error.message);
+        }
+      }
       return json(res, 200, { ok: true, duplicate: Boolean(result.duplicate), syncPending: true });
     }
 
@@ -1493,6 +1728,18 @@ async function handler(req, res) {
         if (supabaseResult?.rateLimited) {
           return json(res, 429, { error: "Bạn thao tác quá nhanh. Hãy đợi một phút rồi thử lại nhé." });
         }
+        try {
+          if (pocketbaseStore.isConfigured()) {
+            await pocketbaseStore.mirrorFeedback({
+              feedbackId,
+              uid,
+              text,
+              displayName: verifiedProfile.displayName
+            });
+          }
+        } catch (error) {
+          console.warn("Could not mirror feedback to PocketBase:", error.message);
+        }
         return json(res, 201, { saved: true, duplicate: Boolean(supabaseResult?.duplicate) });
       } catch (error) {
         if (!canFallbackWrite(error)) {
@@ -1529,6 +1776,18 @@ async function handler(req, res) {
         return { duplicate: false, conflict: false };
       });
       if (feedbackWrite.conflict) return json(res, 409, { error: "Mã góp ý đã được dùng cho nội dung khác." });
+      try {
+        if (pocketbaseStore.isConfigured()) {
+          await pocketbaseStore.mirrorFeedback({
+            feedbackId,
+            uid,
+            text,
+            displayName: verifiedProfile.displayName
+          });
+        }
+      } catch (error) {
+        console.warn("Could not mirror feedback to PocketBase:", error.message);
+      }
       return json(res, 201, { saved: true, duplicate: feedbackWrite.duplicate, syncPending: true, feedbackId });
     }
 
@@ -1823,7 +2082,61 @@ async function handler(req, res) {
     }
     if (action === "feedback-list" && supabaseFeedbackFallback) {
       console.warn("Firebase feedback unavailable; returning the Supabase backup.");
-      return json(res, 200, supabaseFeedbackFallback);
+      try {
+        if (pocketbaseStore.isConfigured()) {
+          await Promise.all(supabaseFeedbackFallback.feedback.map((item) =>
+            pocketbaseStore.mirrorFeedback({
+              feedbackId: item.id,
+              uid: "legacy-supabase",
+              text: item.text,
+              displayName: item.displayName,
+              createdAt: item.createdAt
+            })
+          ));
+        }
+      } catch (fallbackError) {
+        console.warn("Could not mirror the Supabase feedback backup to PocketBase:", fallbackError.message);
+      }
+      return json(res, 200, {
+        feedback: supabaseFeedbackFallback.feedback.map(({ text, displayName, createdAt }) => ({
+          text, displayName, createdAt
+        }))
+      });
+    }
+    if (pocketbaseStore.isConfigured()
+      && ["leaderboard", "poll-stats", "feedback-list"].includes(action)) {
+      try {
+        const pocketbaseAction = {
+          leaderboard: "pocketbase-leaderboard-list",
+          "poll-stats": "pocketbase-poll-stats",
+          "feedback-list": "pocketbase-feedback-list"
+        }[action];
+        const pocketbaseResult = await handlePocketBaseAction(
+          pocketbaseAction,
+          action === "leaderboard"
+            ? { weekStart: weekKey(), scope: req.body.scope }
+            : req.body,
+          authenticatedUid,
+          null
+        );
+        if (action === "leaderboard") {
+          const weekEnd = new Date(`${weekKey()}T00:00:00.000Z`);
+          weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
+          return json(res, 200, {
+            ...pocketbaseResult,
+            week: weekKey(),
+            weekEndsAt: weekEnd.toISOString()
+          });
+        }
+        if (action === "poll-stats" && pocketbaseResult.stats) {
+          return json(res, 200, pocketbaseResult.stats);
+        }
+        if (action === "feedback-list") {
+          return json(res, 200, pocketbaseResult);
+        }
+      } catch (fallbackError) {
+        console.warn("PocketBase public fallback is unavailable:", fallbackError.message);
+      }
     }
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (isFirestoreQuotaError(error) && authenticatedUid
@@ -1840,8 +2153,19 @@ async function handler(req, res) {
               readOnlyFallback: true
             });
           }
+          if (pocketbaseStore.isConfigured()) {
+            try {
+              const pocketbaseProfile = await pocketbaseStore.getProfile(authenticatedUid);
+              if (pocketbaseProfile) {
+                const profile = await verifyProfileDisplayName(pocketbaseProfile);
+                return json(res, 200, { profile, readOnlyFallback: true, source: "pocketbase" });
+              }
+            } catch (pocketbaseError) {
+              console.warn("Could not read the PocketBase profile fallback:", pocketbaseError.message);
+            }
+          }
           return json(res, 503, {
-            error: "Firestore đang hết hạn mức và Supabase chưa có bản sao hồ sơ này. Chạy backfill tài khoản khi Firestore hoạt động để tạo bản dự phòng; dữ liệu gốc chưa bị xóa."
+            error: "Firestore đang hết hạn mức và chưa có bản sao hồ sơ khả dụng. Kiểm tra cấu hình PocketBase/Supabase hoặc chạy backfill khi dịch vụ nguồn hoạt động."
           });
         } else {
           const cached = await readAccountSnapshot(authenticatedUid, "farm");
@@ -1853,8 +2177,24 @@ async function handler(req, res) {
               readOnlyFallback: true
             });
           }
+          if (pocketbaseStore.isConfigured()) {
+            try {
+              const pocketbaseFarm = await pocketbaseStore.getFarm(authenticatedUid);
+              if (pocketbaseFarm?.farm) {
+                const farm = farmState(pocketbaseFarm.farm);
+                return json(res, 200, {
+                  farm,
+                  shop: FARM_CATALOG.getFarmShopRotation(authenticatedUid, Date.now(), farm.shopPurchases),
+                  readOnlyFallback: true,
+                  source: "pocketbase"
+                });
+              }
+            } catch (pocketbaseError) {
+              console.warn("Could not read the PocketBase farm fallback:", pocketbaseError.message);
+            }
+          }
           return json(res, 503, {
-            error: "Firestore đang hết hạn mức và Supabase chưa có bản sao nông trại này. Chạy backfill tài khoản khi Firestore hoạt động để tạo bản dự phòng; dữ liệu gốc chưa bị xóa."
+            error: "Firestore đang hết hạn mức và chưa có bản sao nông trại khả dụng. Kiểm tra cấu hình PocketBase/Supabase hoặc chạy backfill khi dịch vụ nguồn hoạt động."
           });
         }
       } catch (fallbackError) {
