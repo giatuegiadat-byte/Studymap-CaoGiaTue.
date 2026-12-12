@@ -1,17 +1,13 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { handleSocialAction, SocialRequestError } = require("../api/social");
+const {
+  DISABLED_CHAT_ACTIONS,
+  SOCIAL_ACTIONS,
+  handleSocialAction,
+  SocialRequestError
+} = require("../api/social");
 
-const ENV_KEYS = [
-  "SUPABASE_URL",
-  "SUPABASE_SECRET_KEY",
-  "SUPABASE_SERVICE_ROLE_KEY",
-  "GROQ_API_KEY",
-  "GROQ_API_KEY_1",
-  "GROQ_API_KEY_2",
-  "CLOUDFLARE_ACCOUNT_ID",
-  "CLOUDFLARE_API_TOKEN"
-];
+const ENV_KEYS = ["SUPABASE_URL", "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"];
 
 function install(t, fetchMock, env = {}) {
   const previous = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
@@ -82,69 +78,14 @@ test("rejects malformed target IDs without contacting Supabase", async (t) => {
   assert.equal(requests, 0);
 });
 
-test("refuses abusive chat text before any database write", async (t) => {
-  let requests = 0;
-  install(t, async () => {
-    requests += 1;
-    return response({ ok: true });
-  }, baseEnv);
-
-  await assert.rejects(
-    handleSocialAction("current-user", "chat-send", {
-      targetId: "00000000-0000-4000-8000-000000000003",
-      message: "dm"
-    }),
-    (error) => error instanceof SocialRequestError && error.status === 422
-  );
-  assert.equal(requests, 0);
-});
-
-test("fails closed when no chat moderation provider is configured", async (t) => {
-  const calls = [];
-  install(t, async (url, options) => {
-    calls.push({ url: String(url), body: JSON.parse(options.body) });
-    return response({ ok: true });
-  }, baseEnv);
-
-  await assert.rejects(
-    handleSocialAction("current-user", "chat-send", {
-      targetId: "00000000-0000-4000-8000-000000000003",
-      message: "Chào bạn, cùng ôn bài nhé!"
-    }),
-    (error) => error instanceof SocialRequestError && error.status === 503
-  );
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].body.p_action, "limit-chat-send");
-});
-
-test("moderates a clean message before requesting the server-only storage RPC", async (t) => {
-  const calls = [];
-  install(t, async (url, options) => {
-    calls.push(String(url));
-    if (String(url).includes("groq.com")) {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: JSON.stringify({ allowed: true, category: "clean", confidence: 99 })
-            }
-          }]
-        })
-      };
-    }
-    return response({ ok: true });
-  }, { ...baseEnv, GROQ_API_KEY_1: "chat-test-key" });
-
-  const result = await handleSocialAction("current-user", "chat-send", {
-    targetId: "00000000-0000-4000-8000-000000000003",
-    messageId: "00000000-0000-4000-8000-000000000004",
-    message: "Chào bạn, cùng ôn bài nhé!"
-  });
-  assert.equal(result.ok, true);
-  assert.equal(calls.length, 3);
-  assert.match(calls[0], /rpc\/studymap_social_action/);
-  assert.match(calls[1], /groq\.com/);
-  assert.match(calls[2], /rpc\/studymap_social_action/);
+test("keeps friend actions enabled and disables legacy chat actions", () => {
+  assert.ok(SOCIAL_ACTIONS.has("friends-list"));
+  assert.deepEqual([...DISABLED_CHAT_ACTIONS].sort(), [
+    "chat-messages",
+    "chat-report",
+    "chat-send"
+  ]);
+  for (const action of DISABLED_CHAT_ACTIONS) {
+    assert.equal(SOCIAL_ACTIONS.has(action), false);
+  }
 });

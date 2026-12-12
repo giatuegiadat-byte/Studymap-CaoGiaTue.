@@ -129,11 +129,7 @@
   let leaderboardListenerKey = "";
   let leaderboardSnapshotCache = null;
   let socialState = { friends: [], incoming: [], outgoing: [] };
-  let selectedSocialFriend = null;
-  let socialMessages = [];
   let socialRequestSequence = 0;
-  let socialChatRefreshTimer = null;
-  let socialChatFetchInFlight = false;
   let leaderboardRefreshTimer = null;
   const leaderboardRequestsInFlight = new Set();
   let rewardQueue = Promise.resolve();
@@ -339,10 +335,7 @@
       "friends-request",
       "friends-accept",
       "friends-reject",
-      "friends-block",
-      "chat-messages",
-      "chat-send",
-      "chat-report"
+      "friends-block"
     ]);
     const accountMutationActions = new Set([
       "profile-update",
@@ -724,24 +717,15 @@
       </section>
       <p class="sf-status" id="sf-status" aria-live="polite"></p>
       <section class="sf-social-card" aria-labelledby="sf-social-title">
-        <header class="sf-social-heading"><div><span aria-hidden="true">💬</span><div><h4 id="sf-social-title">Bạn bè & trò chuyện</h4><p>Tìm đúng tên hiển thị, gửi lời mời trước khi nhắn tin.</p></div></div><button class="nut-phu" id="sf-social-refresh" type="button">↻ Làm mới</button></header>
+        <header class="sf-social-heading"><div><span aria-hidden="true">👥</span><div><h4 id="sf-social-title">Bạn bè</h4><p>Tìm người dùng theo đúng tên hiển thị và quản lý lời mời kết bạn.</p></div></div><button class="nut-phu" id="sf-social-refresh" type="button">↻ Làm mới</button></header>
         <div class="sf-social-search">
           <label for="sf-social-name">Tìm chính xác theo tên hiển thị</label>
           <div><input id="sf-social-name" maxlength="40" autocomplete="off" placeholder="Nhập đúng tên hồ sơ"><button class="nut-chinh" id="sf-social-search" type="button">Tìm bạn</button></div>
-          <small>Chỉ hiện tên và khối học. Không tìm theo email; chỉ bạn bè đã chấp nhận mới trò chuyện được.</small>
+          <small>Chỉ hiện tên và khối học. Không tìm theo email.</small>
         </div>
         <p class="sf-social-status" id="sf-social-status" aria-live="polite"></p>
-        <div class="sf-social-columns">
-          <div><h5>Lời mời đến</h5><ul class="sf-social-list" id="sf-social-incoming"></ul><h5>Đã gửi</h5><ul class="sf-social-list" id="sf-social-outgoing"></ul><h5>Bạn bè</h5><ul class="sf-social-list" id="sf-social-friends"></ul></div>
-          <section class="sf-chat" id="sf-chat-window" aria-label="Trò chuyện" aria-hidden="true">
-            <header class="sf-chat-header"><div><span aria-hidden="true">💬</span><h5 id="sf-chat-title">Chọn một người bạn để trò chuyện</h5></div><button class="sf-chat-close" id="sf-chat-close" type="button" aria-label="Thu nhỏ cửa sổ trò chuyện">−</button></header>
-            <ol class="sf-chat-messages" id="sf-chat-messages" aria-live="polite"></ol>
-            <div class="sf-chat-compose"><textarea id="sf-chat-input" maxlength="500" placeholder="Viết lời nhắn lịch sự..." disabled></textarea><button class="nut-chinh" id="sf-chat-send" type="button" disabled>Gửi</button></div>
-            <small class="sf-chat-safety">AI kiểm duyệt trước khi gửi · Không chia sẻ thông tin liên lạc cá nhân.</small>
-          </section>
-        </div>
+        <div class="sf-social-columns"><div><h5>Lời mời đến</h5><ul class="sf-social-list" id="sf-social-incoming"></ul><h5>Đã gửi</h5><ul class="sf-social-list" id="sf-social-outgoing"></ul><h5>Bạn bè</h5><ul class="sf-social-list" id="sf-social-friends"></ul></div></div>
       </section>
-      <button class="sf-chat-launcher" id="sf-chat-toggle" type="button" aria-expanded="false"><span aria-hidden="true">💬</span><span>Trò chuyện</span><span class="sf-chat-launcher-count" id="sf-chat-friend-count">0</span></button>
       <button class="sf-farm-entry" id="sf-open-farm" type="button">
         <span class="sf-farm-entry-art" aria-hidden="true"><i>🌤️</i><b>🌱</b><em>🐓</em></span>
         <span class="sf-farm-entry-copy"><small>GÓC THƯ GIÃN · CHĂM CÂY, NUÔI VẬT</small><strong>Khu vườn của mình</strong><span>Gieo hạt, chăm sóc vườn cây và gặp những người bạn nông trại.</span></span>
@@ -831,9 +815,6 @@
       }
     });
     document.getElementById("sf-social-refresh").addEventListener("click", loadSocial);
-    document.getElementById("sf-chat-send").addEventListener("click", sendSocialMessage);
-    document.getElementById("sf-chat-toggle").addEventListener("click", toggleSocialChat);
-    document.getElementById("sf-chat-close").addEventListener("click", () => toggleSocialChat(false));
     document.getElementById("sf-board-scope").addEventListener("change", () => {
       leaderboardPage = 0;
       setupLeaderboardRealtime();
@@ -935,7 +916,7 @@
           socialButton("Chấp nhận", async () => {
             try {
               await api("friends-accept", { requestId: item.requestId });
-              socialNotice("Đã chấp nhận lời mời. Hai bạn có thể trò chuyện.");
+              socialNotice("Đã chấp nhận lời mời kết bạn.");
               await loadSocial();
             } catch (error) {
               socialNotice(error.message, true);
@@ -963,17 +944,10 @@
         row.append(node("small", "Đang chờ xác nhận"));
       } else {
         row.append(
-          socialButton("Nhắn tin", () => openSocialChat(item)),
           socialButton("Chặn", async () => {
             try {
               await api("friends-block", { targetId: item.id });
-              if (selectedSocialFriend?.id === item.id) {
-                selectedSocialFriend = null;
-                socialMessages = [];
-                toggleSocialChat(false);
-                renderSocialChat();
-              }
-              socialNotice("Đã chặn tài khoản này; lời mời và trò chuyện sẽ dừng.");
+              socialNotice("Đã chặn tài khoản này.");
               await loadSocial();
             } catch (error) {
               socialNotice(error.message, true);
@@ -985,64 +959,6 @@
     });
   }
 
-  function toggleSocialChat(forceOpen) {
-    const windowElement = document.getElementById("sf-chat-window");
-    const toggle = document.getElementById("sf-chat-toggle");
-    if (!windowElement || !toggle) return;
-    const isOpen = typeof forceOpen === "boolean"
-      ? forceOpen
-      : !windowElement.classList.contains("is-open");
-    windowElement.classList.toggle("is-open", isOpen);
-    windowElement.setAttribute("aria-hidden", String(!isOpen));
-    toggle.setAttribute("aria-expanded", String(isOpen));
-    toggle.classList.toggle("is-active", isOpen);
-    clearInterval(socialChatRefreshTimer);
-    socialChatRefreshTimer = null;
-    if (isOpen && selectedSocialFriend) {
-      socialChatRefreshTimer = window.setInterval(() => {
-        const friendId = selectedSocialFriend?.id;
-        if (friendId) void refreshSocialMessages(friendId);
-      }, 15_000);
-    }
-    if (isOpen) document.getElementById("sf-chat-input")?.focus();
-  }
-
-  function renderSocialChat() {
-    const title = document.getElementById("sf-chat-title");
-    const messages = document.getElementById("sf-chat-messages");
-    const input = document.getElementById("sf-chat-input");
-    const send = document.getElementById("sf-chat-send");
-    if (!title || !messages || !input || !send) return;
-    title.textContent = selectedSocialFriend
-      ? `Trò chuyện với ${selectedSocialFriend.displayName}`
-      : "Chọn một người bạn để trò chuyện";
-    input.disabled = !selectedSocialFriend;
-    send.disabled = !selectedSocialFriend;
-    messages.replaceChildren();
-    if (!selectedSocialFriend) return;
-    if (!socialMessages.length) {
-      messages.append(node("li", "Bắt đầu bằng một lời chào thân thiện nhé.", "sf-chat-empty"));
-      return;
-    }
-
-    socialMessages.forEach((message) => {
-      const item = node("li", undefined, `sf-chat-message${message.mine ? " is-mine" : ""}`);
-      item.append(node("p", message.body));
-      if (!message.mine) {
-        item.append(socialButton("Báo cáo", async () => {
-          try {
-            await api("chat-report", { messageId: message.id });
-            socialNotice("Đã ghi nhận báo cáo để quản trị viên kiểm tra.");
-          } catch (error) {
-            socialNotice(error.message, true);
-          }
-        }, "sf-chat-report"));
-      }
-      messages.append(item);
-    });
-    messages.scrollTop = messages.scrollHeight;
-  }
-
   async function loadSocial() {
     const sequence = ++socialRequestSequence;
     if (!user) {
@@ -1050,10 +966,7 @@
       renderSocialList("sf-social-incoming", [], "incoming");
       renderSocialList("sf-social-outgoing", [], "outgoing");
       renderSocialList("sf-social-friends", [], "friends");
-      selectedSocialFriend = null;
-      socialMessages = [];
-      renderSocialChat();
-      socialNotice("Đăng nhập để tìm bạn, nhận lời mời và trò chuyện.");
+      socialNotice("Đăng nhập để tìm bạn và quản lý lời mời kết bạn.");
       return;
     }
     try {
@@ -1064,17 +977,10 @@
         incoming: Array.isArray(result.incoming) ? result.incoming : [],
         outgoing: Array.isArray(result.outgoing) ? result.outgoing : []
       };
-      const friendCount = document.getElementById("sf-chat-friend-count");
-      if (friendCount) friendCount.textContent = String(socialState.friends.length);
       renderSocialList("sf-social-incoming", socialState.incoming, "incoming");
       renderSocialList("sf-social-outgoing", socialState.outgoing, "outgoing");
       renderSocialList("sf-social-friends", socialState.friends, "friends");
       socialNotice("");
-      if (selectedSocialFriend && !socialState.friends.some((friend) => friend.id === selectedSocialFriend.id)) {
-        selectedSocialFriend = null;
-        socialMessages = [];
-      }
-      renderSocialChat();
     } catch (error) {
       if (sequence === socialRequestSequence) socialNotice(`Chưa tải được bạn bè: ${error.message}`, true);
     }
@@ -1111,7 +1017,7 @@
           sendButton.disabled = true;
           try {
             await api("friends-request", { targetId: match.id });
-            socialNotice("Đã gửi lời mời. Bạn có thể trò chuyện sau khi người đó chấp nhận.");
+            socialNotice("Đã gửi lời mời kết bạn.");
             await loadSocial();
           } catch (error) {
             socialNotice(error.message, true);
@@ -1127,52 +1033,6 @@
       socialNotice(error.message, true);
     } finally {
       button.disabled = false;
-    }
-  }
-
-  async function openSocialChat(friend) {
-    selectedSocialFriend = friend;
-    socialMessages = [];
-    toggleSocialChat(true);
-    renderSocialChat();
-    await refreshSocialMessages(friend.id);
-  }
-
-  async function refreshSocialMessages(friendId) {
-    if (socialChatFetchInFlight || selectedSocialFriend?.id !== friendId) return;
-    socialChatFetchInFlight = true;
-    try {
-      const result = await api("chat-messages", { targetId: friendId });
-      if (selectedSocialFriend?.id !== friendId) return;
-      socialMessages = Array.isArray(result.messages) ? result.messages : [];
-      renderSocialChat();
-    } catch (error) {
-      if (selectedSocialFriend?.id === friendId) socialNotice(error.message, true);
-    } finally {
-      socialChatFetchInFlight = false;
-    }
-  }
-
-  async function sendSocialMessage() {
-    if (!selectedSocialFriend) return;
-    const input = document.getElementById("sf-chat-input");
-    const send = document.getElementById("sf-chat-send");
-    const message = input.value.trim();
-    if (!message) return;
-    send.disabled = true;
-    try {
-      await api("chat-send", {
-        targetId: selectedSocialFriend.id,
-        message,
-        messageId: crypto.randomUUID()
-      });
-      input.value = "";
-      await refreshSocialMessages(selectedSocialFriend.id);
-      socialNotice("Tin nhắn đã được kiểm duyệt và gửi.");
-    } catch (error) {
-      socialNotice(error.message, true);
-    } finally {
-      send.disabled = !selectedSocialFriend;
     }
   }
 

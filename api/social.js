@@ -1,10 +1,4 @@
-const crypto = require("node:crypto");
 const { request, rpc } = require("./supabase");
-const {
-  moderateUserText,
-  ModerationUnavailableError,
-  hasBlockedModerationText
-} = require("./content-moderation");
 
 const SOCIAL_ACTIONS = new Set([
   "friends-search",
@@ -12,11 +6,16 @@ const SOCIAL_ACTIONS = new Set([
   "friends-request",
   "friends-accept",
   "friends-reject",
-  "friends-block",
+  "friends-block"
+]);
+
+const DISABLED_CHAT_ACTIONS = new Set([
   "chat-messages",
   "chat-send",
   "chat-report"
 ]);
+
+const CHAT_DISABLED_MESSAGE = "Tính năng trò chuyện đã tạm ngừng.";
 
 class SocialRequestError extends Error {
   constructor(message, status = 400) {
@@ -104,42 +103,13 @@ async function handleSocialAction(uid, action, body) {
       targetId: requireUuid(body.targetId, "Người dùng này không hợp lệ.")
     });
   }
-  if (action === "chat-messages") {
-    return socialRpc(uid, "get-messages", {
-      targetId: requireUuid(body.targetId, "Cuộc trò chuyện không hợp lệ.")
-    });
-  }
-  if (action === "chat-report") {
-    return socialRpc(uid, "report-message", {
-      messageId: requireUuid(body.messageId, "Tin nhắn cần báo cáo không hợp lệ.")
-    });
-  }
-
-  const message = typeof body.message === "string" ? body.message.trim() : "";
-  if (!message || message.length > 500) {
-    throw new SocialRequestError("Tin nhắn cần có từ 1 đến 500 ký tự.");
-  }
-  const targetId = requireUuid(body.targetId, "Cuộc trò chuyện không hợp lệ.");
-  const messageId = body.messageId
-    ? requireUuid(body.messageId, "Mã tin nhắn không hợp lệ.")
-    : crypto.randomUUID();
-  if (hasBlockedModerationText(message)) {
-    throw new SocialRequestError("Tin nhắn chưa phù hợp. Hãy viết lời nhắn lịch sự nhé.", 422);
-  }
-  await socialRpc(uid, "limit-chat-send", { targetId });
-  let moderation;
-  try {
-    moderation = await moderateUserText(message, "chatMessage");
-  } catch (error) {
-    if (error instanceof ModerationUnavailableError) {
-      throw new SocialRequestError(error.message, 503);
-    }
-    throw error;
-  }
-  if (!moderation.allowed) {
-    throw new SocialRequestError("Tin nhắn chưa phù hợp. Hãy viết lời nhắn lịch sự và không chia sẻ thông tin liên lạc cá nhân.", 422);
-  }
-  return socialRpc(uid, "send-message", { targetId, messageId, message });
+  throw new SocialRequestError("Hành động kết bạn không hợp lệ.");
 }
 
-module.exports = { SOCIAL_ACTIONS, SocialRequestError, handleSocialAction };
+module.exports = {
+  CHAT_DISABLED_MESSAGE,
+  DISABLED_CHAT_ACTIONS,
+  SOCIAL_ACTIONS,
+  SocialRequestError,
+  handleSocialAction
+};

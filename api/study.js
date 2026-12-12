@@ -24,7 +24,13 @@ const {
   canFallbackWrite,
   SupabaseRequestError
 } = require("./supabase");
-const { SOCIAL_ACTIONS, SocialRequestError, handleSocialAction } = require("./social");
+const {
+  CHAT_DISABLED_MESSAGE,
+  DISABLED_CHAT_ACTIONS,
+  SOCIAL_ACTIONS,
+  SocialRequestError,
+  handleSocialAction
+} = require("./social");
 
 let firebaseAdmin;
 let firebaseAdminPromise;
@@ -788,6 +794,10 @@ async function handler(req, res) {
     }
     const uid = user?.uid;
     authenticatedUid = uid || null;
+
+    if (DISABLED_CHAT_ACTIONS.has(action)) {
+      return json(res, 410, { error: CHAT_DISABLED_MESSAGE });
+    }
 
     if (SOCIAL_ACTIONS.has(action)) {
       try {
