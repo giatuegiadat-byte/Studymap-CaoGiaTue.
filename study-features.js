@@ -266,8 +266,15 @@
         result = JSON.parse(responseText);
       } catch {
         const status = response.status >= 400 ? response.status : 503;
+        const purchaseActions = new Set(["shop-redeem", "pet-sell", "game-purchase", "farm-action"]);
+        const isPurchase = purchaseActions.has(action);
+        const message = response.status === 504
+          ? isPurchase
+            ? "Máy chủ phản hồi quá thời gian (HTTP 504), nên chưa xác nhận được giao dịch. Đừng bấm mua liên tục; hãy tải lại trang, kiểm tra kim cương và vật phẩm rồi mới thử lại."
+            : "Máy chủ phản hồi quá thời gian (HTTP 504). Hãy thử lại sau khi máy chủ hoạt động ổn định."
+          : `API StudyMap không trả về JSON (HTTP ${response.status}). Hãy thử lại sau; nếu lỗi tiếp diễn, kiểm tra trạng thái máy chủ Vercel.`;
         const error = new Error(
-          `API StudyMap không trả về JSON (HTTP ${response.status}). Hãy kiểm tra API /api/study và cấu hình triển khai Vercel.`
+          message
         );
         error.status = status;
         throw error;
