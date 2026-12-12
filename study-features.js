@@ -132,6 +132,8 @@
   let selectedSocialFriend = null;
   let socialMessages = [];
   let socialRequestSequence = 0;
+  let socialChatRefreshTimer = null;
+  let socialChatFetchInFlight = false;
   let leaderboardRefreshTimer = null;
   const leaderboardRequestsInFlight = new Set();
   let rewardQueue = Promise.resolve();
@@ -284,23 +286,6 @@
         Math.max(0, Number(data?.options?.[key]) || 0)
       ]))
     };
-  }
-
-  async function readSupabaseFeedback() {
-    const supabase = getSupabaseClient();
-    if (!supabase) return null;
-    const { data, error } = await supabase
-      .from("study_feedback")
-      .select("text,display_name,created_at")
-      .order("created_at", { ascending: false })
-      .limit(20);
-    if (error) throw error;
-    const feedback = (Array.isArray(data) ? data : []).map((item) => ({
-      text: item.text,
-      displayName: item.display_name || "Học sinh StudyMap",
-      createdAt: item.created_at || ""
-    }));
-    return feedback;
   }
 
   function compareLeaderboardEntries(left, right) {
@@ -748,9 +733,15 @@
         <p class="sf-social-status" id="sf-social-status" aria-live="polite"></p>
         <div class="sf-social-columns">
           <div><h5>Lời mời đến</h5><ul class="sf-social-list" id="sf-social-incoming"></ul><h5>Đã gửi</h5><ul class="sf-social-list" id="sf-social-outgoing"></ul><h5>Bạn bè</h5><ul class="sf-social-list" id="sf-social-friends"></ul></div>
-          <section class="sf-chat" aria-label="Trò chuyện"><h5 id="sf-chat-title">Chọn một người bạn để trò chuyện</h5><ol class="sf-chat-messages" id="sf-chat-messages" aria-live="polite"></ol><div class="sf-chat-compose"><textarea id="sf-chat-input" maxlength="500" placeholder="Viết lời nhắn lịch sự..." disabled></textarea><button class="nut-chinh" id="sf-chat-send" type="button" disabled>Gửi · AI kiểm duyệt</button></div><small class="sf-chat-safety">Tin nhắn được AI kiểm tra trước khi lưu. Không gửi số điện thoại, email, địa chỉ hoặc tài khoản mạng xã hội.</small></section>
+          <section class="sf-chat" id="sf-chat-window" aria-label="Trò chuyện" aria-hidden="true">
+            <header class="sf-chat-header"><div><span aria-hidden="true">💬</span><h5 id="sf-chat-title">Chọn một người bạn để trò chuyện</h5></div><button class="sf-chat-close" id="sf-chat-close" type="button" aria-label="Thu nhỏ cửa sổ trò chuyện">−</button></header>
+            <ol class="sf-chat-messages" id="sf-chat-messages" aria-live="polite"></ol>
+            <div class="sf-chat-compose"><textarea id="sf-chat-input" maxlength="500" placeholder="Viết lời nhắn lịch sự..." disabled></textarea><button class="nut-chinh" id="sf-chat-send" type="button" disabled>Gửi</button></div>
+            <small class="sf-chat-safety">AI kiểm duyệt trước khi gửi · Không chia sẻ thông tin liên lạc cá nhân.</small>
+          </section>
         </div>
       </section>
+      <button class="sf-chat-launcher" id="sf-chat-toggle" type="button" aria-expanded="false"><span aria-hidden="true">💬</span><span>Trò chuyện</span><span class="sf-chat-launcher-count" id="sf-chat-friend-count">0</span></button>
       <button class="sf-farm-entry" id="sf-open-farm" type="button">
         <span class="sf-farm-entry-art" aria-hidden="true"><i>🌤️</i><b>🌱</b><em>🐓</em></span>
         <span class="sf-farm-entry-copy"><small>GÓC THƯ GIÃN · CHĂM CÂY, NUÔI VẬT</small><strong>Khu vườn của mình</strong><span>Gieo hạt, chăm sóc vườn cây và gặp những người bạn nông trại.</span></span>
@@ -841,6 +832,8 @@
     });
     document.getElementById("sf-social-refresh").addEventListener("click", loadSocial);
     document.getElementById("sf-chat-send").addEventListener("click", sendSocialMessage);
+    document.getElementById("sf-chat-toggle").addEventListener("click", toggleSocialChat);
+    document.getElementById("sf-chat-close").addEventListener("click", () => toggleSocialChat(false));
     document.getElementById("sf-board-scope").addEventListener("change", () => {
       leaderboardPage = 0;
       setupLeaderboardRealtime();
@@ -977,6 +970,7 @@
               if (selectedSocialFriend?.id === item.id) {
                 selectedSocialFriend = null;
                 socialMessages = [];
+                toggleSocialChat(false);
                 renderSocialChat();
               }
               socialNotice("Đã chặn tài khoản này; lời mời và trò chuyện sẽ dừng.");
@@ -989,6 +983,28 @@
       }
       list.append(row);
     });
+  }
+
+  function toggleSocialChat(forceOpen) {
+    const windowElement = document.getElementById("sf-chat-window");
+    const toggle = document.getElementById("sf-chat-toggle");
+    if (!windowElement || !toggle) return;
+    const isOpen = typeof forceOpen === "boolean"
+      ? forceOpen
+      : !windowElement.classList.contains("is-open");
+    windowElement.classList.toggle("is-open", isOpen);
+    windowElement.setAttribute("aria-hidden", String(!isOpen));
+    toggle.setAttribute("aria-expanded", String(isOpen));
+    toggle.classList.toggle("is-active", isOpen);
+    clearInterval(socialChatRefreshTimer);
+    socialChatRefreshTimer = null;
+    if (isOpen && selectedSocialFriend) {
+      socialChatRefreshTimer = window.setInterval(() => {
+        const friendId = selectedSocialFriend?.id;
+        if (friendId) void refreshSocialMessages(friendId);
+      }, 15_000);
+    }
+    if (isOpen) document.getElementById("sf-chat-input")?.focus();
   }
 
   function renderSocialChat() {
@@ -1008,6 +1024,7 @@
       messages.append(node("li", "Bắt đầu bằng một lời chào thân thiện nhé.", "sf-chat-empty"));
       return;
     }
+
     socialMessages.forEach((message) => {
       const item = node("li", undefined, `sf-chat-message${message.mine ? " is-mine" : ""}`);
       item.append(node("p", message.body));
@@ -1047,6 +1064,8 @@
         incoming: Array.isArray(result.incoming) ? result.incoming : [],
         outgoing: Array.isArray(result.outgoing) ? result.outgoing : []
       };
+      const friendCount = document.getElementById("sf-chat-friend-count");
+      if (friendCount) friendCount.textContent = String(socialState.friends.length);
       renderSocialList("sf-social-incoming", socialState.incoming, "incoming");
       renderSocialList("sf-social-outgoing", socialState.outgoing, "outgoing");
       renderSocialList("sf-social-friends", socialState.friends, "friends");
@@ -1114,14 +1133,23 @@
   async function openSocialChat(friend) {
     selectedSocialFriend = friend;
     socialMessages = [];
+    toggleSocialChat(true);
     renderSocialChat();
+    await refreshSocialMessages(friend.id);
+  }
+
+  async function refreshSocialMessages(friendId) {
+    if (socialChatFetchInFlight || selectedSocialFriend?.id !== friendId) return;
+    socialChatFetchInFlight = true;
     try {
-      const result = await api("chat-messages", { targetId: friend.id });
-      if (selectedSocialFriend?.id !== friend.id) return;
+      const result = await api("chat-messages", { targetId: friendId });
+      if (selectedSocialFriend?.id !== friendId) return;
       socialMessages = Array.isArray(result.messages) ? result.messages : [];
       renderSocialChat();
     } catch (error) {
-      socialNotice(error.message, true);
+      if (selectedSocialFriend?.id === friendId) socialNotice(error.message, true);
+    } finally {
+      socialChatFetchInFlight = false;
     }
   }
 
@@ -1139,9 +1167,7 @@
         messageId: crypto.randomUUID()
       });
       input.value = "";
-      const result = await api("chat-messages", { targetId: selectedSocialFriend.id });
-      socialMessages = Array.isArray(result.messages) ? result.messages : [];
-      renderSocialChat();
+      await refreshSocialMessages(selectedSocialFriend.id);
       socialNotice("Tin nhắn đã được kiểm duyệt và gửi.");
     } catch (error) {
       socialNotice(error.message, true);
@@ -3799,7 +3825,7 @@
         && isCivilFeedback(item.text)
         && !hasInappropriateDisplayName(item.displayName || "Học sinh StudyMap"))
       .sort((left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0))
-      .slice(0, 20);
+      .slice(0, 100);
     list.replaceChildren();
     const count = list.closest(".sf-feedback-section")?.querySelector(".sf-feedback-count");
     if (count) count.textContent = `${items.length} góp ý`;
@@ -3832,16 +3858,8 @@
     }
     feedbackRefreshInFlight = true;
     try {
-      let publicItems;
-      try {
-        publicItems = await readSupabaseFeedback();
-      } catch (error) {
-        console.warn("Không đọc được góp ý từ Supabase; thử nguồn dự phòng:", error);
-      }
-      if (!publicItems) {
-        const result = await api("feedback-list", {}, true);
-        publicItems = Array.isArray(result.feedback) ? result.feedback : [];
-      }
+      const result = await api("feedback-list", {}, true);
+      const publicItems = Array.isArray(result.feedback) ? result.feedback : [];
       writeLocal(LOCAL_PUBLIC_FEEDBACK_CACHE_KEY, publicItems);
       publicFeedbackSnapshot = publicItems;
       publicFeedbackWarning = publicItems.length ? "" : "Chưa có góp ý công khai.";
@@ -3861,7 +3879,7 @@
         .filter((item, index, items) => items.findIndex((entry) => entry.text === item.text
           && (entry.displayName || "") === (item.displayName || "")) === index)
         .sort((left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0))
-        .slice(0, 20);
+        .slice(0, 100);
       document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
         renderFeedbackList(feedbackList, merged, publicFeedbackWarning);
       });

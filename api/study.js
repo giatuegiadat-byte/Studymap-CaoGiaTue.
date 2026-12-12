@@ -3,6 +3,7 @@ const FARM_CATALOG = require("../farm-catalog");
 const { consumeAiRateLimit, consumeRateLimit, clientIp } = require("./rate-limit");
 const { verifyAnswerProof } = require("./question-validation");
 const { getWeeklyRankedEntries } = require("./leaderboard-ranking");
+const { mergePublicFeedback } = require("./public-feedback");
 const { serializeFirestoreValue, firestoreRevision } = require("./account-snapshot");
 const {
   answerMilestoneBonus,
@@ -493,16 +494,17 @@ async function readSupabaseAction(action, body) {
   }
   if (action === "feedback-list") {
     const rows = await supabaseRequest(
-      "study_feedback?select=text,display_name,created_at&order=created_at.desc&limit=20"
+      "study_feedback?select=id,text,display_name,created_at&order=created_at.desc&limit=100"
     );
     return {
       feedback: (Array.isArray(rows) ? rows : []).map((item) => ({
+        id: item.id,
         text: item.text,
         displayName: item.display_name || "Học sinh StudyMap",
         createdAt: item.created_at || ""
       })).filter((item) => typeof item.text === "string"
         && isCivilFeedback(item.text)
-        && isCivilFeedback(item.displayName)).slice(0, 20)
+        && isCivilFeedback(item.displayName)).slice(0, 100)
     };
   }
   if (action === "leaderboard") {
@@ -756,6 +758,7 @@ async function handler(req, res) {
   const { action } = req.body;
   const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list"]);
   let supabaseLeaderboardFallback = null;
+  let supabaseFeedbackFallback = null;
   let authenticatedUid = null;
   let app;
   try {
@@ -767,6 +770,8 @@ async function handler(req, res) {
           if (sharedData?.entries?.length) {
             return json(res, 200, sharedData);
           }
+        } else if (action === "feedback-list") {
+          supabaseFeedbackFallback = sharedData;
         } else if (sharedData) {
           return json(res, 200, sharedData);
         }
@@ -786,6 +791,17 @@ async function handler(req, res) {
 
     if (SOCIAL_ACTIONS.has(action)) {
       try {
+        const firebaseProfile = await db.collection("studyProfiles").doc(uid).get();
+        if (!firebaseProfile.exists) {
+          return json(res, 409, {
+            error: "Hồ sơ chưa được tạo trên máy chủ. Hãy lưu tên hiển thị trong mục Hồ sơ rồi thử lại."
+          });
+        }
+        await mirrorAccountSnapshots({
+          firebaseUid: uid,
+          profileRevision: firestoreRevision(firebaseProfile),
+          profile: serializeFirestoreValue(firebaseProfile.data())
+        });
         return json(res, 200, await handleSocialAction(uid, action, req.body));
       } catch (error) {
         if (error instanceof SocialRequestError) {
@@ -890,8 +906,8 @@ async function handler(req, res) {
     }
 
     if (action === "feedback-list") {
-      const snapshot = await db.collection("studyFeedback").orderBy("createdAt", "desc").limit(20).get();
-      const publicFeedback = snapshot.docs.map((item) => ({
+      const snapshot = await db.collection("studyFeedback").orderBy("createdAt", "desc").limit(100).get();
+      const firebaseFeedback = snapshot.docs.map((item) => ({
         id: deterministicUuid(item.id),
         uid: typeof item.data().uid === "string" && item.data().uid ? item.data().uid : `legacy-${item.id}`,
         text: item.data().text,
@@ -900,11 +916,15 @@ async function handler(req, res) {
       })).filter((item) => typeof item.text === "string"
         && isCivilFeedback(item.text)
         && isCivilFeedback(item.displayName));
-      await seedSupabaseFeedback(publicFeedback);
+      const publicFeedback = mergePublicFeedback(
+        supabaseFeedbackFallback?.feedback || [],
+        firebaseFeedback
+      );
+      await seedSupabaseFeedback(firebaseFeedback);
       return json(res, 200, {
         feedback: publicFeedback.map(({ text, displayName, createdAt }) => ({
           text, displayName, createdAt
-        })).slice(0, 20)
+        }))
       });
     }
 
@@ -1815,6 +1835,10 @@ async function handler(req, res) {
     if (action === "leaderboard" && supabaseLeaderboardFallback) {
       console.warn("Firebase leaderboard unavailable; returning the Supabase backup.");
       return json(res, 200, supabaseLeaderboardFallback);
+    }
+    if (action === "feedback-list" && supabaseFeedbackFallback) {
+      console.warn("Firebase feedback unavailable; returning the Supabase backup.");
+      return json(res, 200, supabaseFeedbackFallback);
     }
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (isFirestoreQuotaError(error) && authenticatedUid
