@@ -458,9 +458,8 @@ async function readSupabaseAction(action, body) {
     const rows = await supabaseRequest(
       "study_feedback?select=text,display_name,created_at&order=created_at.desc&limit=20"
     );
-    if (!Array.isArray(rows) || rows.length < 20) return null;
     return {
-      feedback: rows.map((item) => ({
+      feedback: (Array.isArray(rows) ? rows : []).map((item) => ({
         text: item.text,
         displayName: item.display_name || "Học sinh StudyMap",
         createdAt: item.created_at || ""
@@ -476,11 +475,10 @@ async function readSupabaseAction(action, body) {
     const rows = await supabaseRequest(
       `study_leaderboard_entries?week_start=eq.${currentWeek}&scope=eq.${encodeURIComponent(scope)}&select=firebase_uid,display_name,grade,avatar,pet,frame,points,updated_at&order=points.desc,updated_at.asc&limit=30`
     );
-    if (!Array.isArray(rows) || rows.length < 30) return null;
     const weekEnd = new Date(`${currentWeek}T00:00:00.000Z`);
     weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
     return {
-      entries: rows.map((row) => ({
+      entries: (Array.isArray(rows) ? rows : []).map((row) => ({
         uid: row.firebase_uid,
         displayName: isAppropriateDisplayName(row.display_name)
           ? row.display_name

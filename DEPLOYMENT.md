@@ -146,7 +146,12 @@ used only for read-only realtime subscriptions; it is not a secret. The API
 adapter itself uses the server-only secret key. Do not remove Firebase
 credentials: Firebase Authentication is still used to verify Google sign-in.
 Poll totals/votes, public feedback, and
-leaderboard reads/mirrors use Supabase first with Firebase read fallback.
+leaderboard reads/mirrors use Supabase as the primary store. A successful
+Supabase read is authoritative even when it returns fewer than 20 feedback
+items or 30 leaderboard entries; Firebase is queried only when the Supabase
+read is unavailable. The Supabase schema does not automatically migrate
+historical Firestore data, so import any legacy entries before relying on
+Supabase-only results.
 Profile, gem, shop, and farm transactions are still Firebase-backed; their
 tables in this schema are groundwork only and do not yet switch those actions.
 The Supabase schema alone does not migrate historical Firestore data. Purchase
