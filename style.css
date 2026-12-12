@@ -2508,8 +2508,19 @@ html {
 
 #khu-vuc-mon-hoc,
 #study-feature-hub,
-#khu-vuc-giao-trinh {
+#khu-vuc-giao-trinh,
+#binh-luan-gop-y {
   scroll-margin-top: 76px;
+}
+
+.sf-feedback-details.sf-feedback-target-flash {
+  animation: sf-feedback-target-flash 1.8s cubic-bezier(.2,.8,.2,1) both;
+}
+
+@keyframes sf-feedback-target-flash {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(91,53,232,0); border-color: #ebe8f7; }
+  25% { box-shadow: 0 0 0 7px rgba(91,53,232,.18), 0 12px 28px rgba(91,53,232,.16); border-color: #7656eb; }
+  55% { box-shadow: 0 0 0 3px rgba(91,53,232,.10), 0 8px 22px rgba(91,53,232,.10); border-color: #a392ef; }
 }
 
 #sf-open-farm,
@@ -2577,7 +2588,7 @@ html {
 
   .home-quick-nav {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 4px;
     padding: 6px 8px;
   }
@@ -2634,7 +2645,8 @@ html {
   .chon-mon-bo-loc .chon-khoi,
   .chon-mon-bo-loc .chon-khoi select,
   #trang-chu .container > #khu-vuc-mon-hoc .card,
-  #trang-chu .container > #khu-vuc-mon-hoc .card .icon {
+  #trang-chu .container > #khu-vuc-mon-hoc .card .icon,
+  .sf-feedback-details.sf-feedback-target-flash {
     transition: none;
     animation: none !important;
   }

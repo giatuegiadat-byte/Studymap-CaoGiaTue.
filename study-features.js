@@ -2615,6 +2615,7 @@
     voteStatus.setAttribute("aria-live", "polite");
     const stats = node("div", undefined, "sf-poll-results");
     const details = node("details", undefined, "sf-feedback-details");
+    if (publicSection) details.id = "binh-luan-gop-y";
     details.open = true;
     const summary = node("summary", "Góp ý cải thiện");
     const form = node("div", undefined, "sf-feedback-form");
@@ -3380,7 +3381,7 @@
         block: "start"
       });
     };
-    const targetIds = new Set(["sf-open-farm", "sf-board-card"]);
+    const targetIds = new Set(["sf-open-farm", "sf-board-card", "binh-luan-gop-y"]);
     document.addEventListener("click", (event) => {
       const link = event.target.closest('.home-quick-nav a[href^="#"]');
       if (!link || !targetIds.has(link.hash.slice(1))) return;
@@ -3388,12 +3389,28 @@
       if (!target) return;
       event.preventDefault();
       window.history.pushState(null, "", link.hash);
+      if (link.hash === "#binh-luan-gop-y") {
+        target.open = true;
+        target.classList.remove("sf-feedback-target-flash");
+        void target.offsetWidth;
+        target.classList.add("sf-feedback-target-flash");
+        window.setTimeout(() => target.classList.remove("sf-feedback-target-flash"), 1900);
+      }
       scrollToTarget(target);
     });
     const initialTargetId = window.location.hash.slice(1);
     if (targetIds.has(initialTargetId)) {
       const target = document.getElementById(initialTargetId);
-      if (target) window.requestAnimationFrame(() => scrollToTarget(target));
+      if (target) window.requestAnimationFrame(() => {
+        if (initialTargetId === "binh-luan-gop-y") {
+          target.open = true;
+          target.classList.remove("sf-feedback-target-flash");
+          void target.offsetWidth;
+          target.classList.add("sf-feedback-target-flash");
+          window.setTimeout(() => target.classList.remove("sf-feedback-target-flash"), 1900);
+        }
+        scrollToTarget(target);
+      });
     }
   }
 
