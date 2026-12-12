@@ -2433,13 +2433,12 @@ html {
   inset: 0;
   background: linear-gradient(110deg,
     transparent 0%,
-    transparent 42%,
-    rgba(181,165,255,.14) 46%,
-    rgba(255,255,255,.9) 49%,
-    rgba(160,137,255,.46) 51%,
-    rgba(255,255,255,.84) 53%,
-    rgba(181,165,255,.14) 56%,
-    transparent 60%,
+    transparent 48%,
+    rgba(255,255,255,.18) 49%,
+    rgba(255,255,255,.98) 49.7%,
+    rgba(160,137,255,.78) 50.2%,
+    rgba(255,255,255,.94) 50.7%,
+    transparent 52%,
     transparent 100%);
   background-size: 250% 100%;
   content: "";
