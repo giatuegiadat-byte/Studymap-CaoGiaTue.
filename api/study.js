@@ -23,6 +23,7 @@ const {
   canFallbackWrite,
   SupabaseRequestError
 } = require("./supabase");
+const { SOCIAL_ACTIONS, SocialRequestError, handleSocialAction } = require("./social");
 
 let firebaseAdmin;
 let firebaseAdminPromise;
@@ -782,6 +783,17 @@ async function handler(req, res) {
     }
     const uid = user?.uid;
     authenticatedUid = uid || null;
+
+    if (SOCIAL_ACTIONS.has(action)) {
+      try {
+        return json(res, 200, await handleSocialAction(uid, action, req.body));
+      } catch (error) {
+        if (error instanceof SocialRequestError) {
+          return json(res, error.status, { error: error.message });
+        }
+        throw error;
+      }
+    }
 
     const aiRateLimits = {
       "profile-update": 5

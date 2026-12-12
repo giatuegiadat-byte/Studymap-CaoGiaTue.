@@ -58,11 +58,21 @@ create index if not exists study_leaderboard_rank_idx
 
 create table if not exists public.study_profiles (
   firebase_uid text primary key,
+  public_id uuid not null default gen_random_uuid(),
   profile jsonb not null default '{}'::jsonb,
   revision bigint not null default 0 check (revision >= 0),
   source_revision bigint not null default 0 check (source_revision >= 0),
   updated_at timestamptz not null default now()
 );
+alter table public.study_profiles
+  add column if not exists public_id uuid default gen_random_uuid();
+update public.study_profiles set public_id = gen_random_uuid() where public_id is null;
+alter table public.study_profiles
+  alter column public_id set not null;
+create unique index if not exists study_profiles_public_id_idx
+  on public.study_profiles (public_id);
+create index if not exists study_profiles_display_name_idx
+  on public.study_profiles ((profile ->> 'displayName'));
 alter table public.study_profiles
   add column if not exists revision bigint not null default 0;
 alter table public.study_profiles
@@ -483,3 +493,353 @@ grant execute on function public.studymap_upsert_leaderboard_entry(date,text,tex
 grant execute on function public.studymap_commit_account_state(text,uuid,text,bigint,jsonb,bigint,jsonb,jsonb) to service_role;
 revoke all on function public.studymap_mirror_account_snapshot(text,bigint,jsonb,bigint,jsonb) from public, anon, authenticated;
 grant execute on function public.studymap_mirror_account_snapshot(text,bigint,jsonb,bigint,jsonb) to service_role;
+
+create table if not exists public.study_friend_requests (
+  id uuid primary key default gen_random_uuid(),
+  requester_uid text not null references public.study_profiles(firebase_uid) on delete cascade,
+  recipient_uid text not null references public.study_profiles(firebase_uid) on delete cascade,
+  status text not null default 'pending' check (status in ('pending', 'accepted', 'rejected')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (requester_uid <> recipient_uid),
+  unique (requester_uid, recipient_uid)
+);
+create index if not exists study_friend_requests_recipient_idx
+  on public.study_friend_requests (recipient_uid, status, created_at desc);
+create index if not exists study_friend_requests_requester_idx
+  on public.study_friend_requests (requester_uid, status, created_at desc);
+
+create table if not exists public.study_friendships (
+  user_a text not null references public.study_profiles(firebase_uid) on delete cascade,
+  user_b text not null references public.study_profiles(firebase_uid) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_a, user_b),
+  check (user_a < user_b)
+);
+create index if not exists study_friendships_user_b_idx
+  on public.study_friendships (user_b, user_a);
+
+create table if not exists public.study_user_blocks (
+  blocker_uid text not null references public.study_profiles(firebase_uid) on delete cascade,
+  blocked_uid text not null references public.study_profiles(firebase_uid) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker_uid, blocked_uid),
+  check (blocker_uid <> blocked_uid)
+);
+
+create table if not exists public.study_messages (
+  id uuid primary key,
+  sender_uid text not null references public.study_profiles(firebase_uid) on delete cascade,
+  recipient_uid text not null references public.study_profiles(firebase_uid) on delete cascade,
+  body varchar(500) not null check (length(btrim(body)) between 1 and 500),
+  created_at timestamptz not null default now(),
+  check (sender_uid <> recipient_uid)
+);
+create index if not exists study_messages_pair_time_idx
+  on public.study_messages (sender_uid, recipient_uid, created_at desc);
+create index if not exists study_messages_recipient_time_idx
+  on public.study_messages (recipient_uid, sender_uid, created_at desc);
+
+create table if not exists public.study_message_reports (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.study_messages(id) on delete cascade,
+  reporter_uid text not null references public.study_profiles(firebase_uid) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (message_id, reporter_uid)
+);
+
+create table if not exists public.study_social_rate_limits (
+  id uuid primary key default gen_random_uuid(),
+  firebase_uid text not null,
+  action text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists study_social_rate_limits_user_action_time_idx
+  on public.study_social_rate_limits (firebase_uid, action, created_at desc);
+
+alter table public.study_friend_requests enable row level security;
+alter table public.study_friendships enable row level security;
+alter table public.study_user_blocks enable row level security;
+alter table public.study_messages enable row level security;
+alter table public.study_message_reports enable row level security;
+alter table public.study_social_rate_limits enable row level security;
+revoke all on public.study_friend_requests, public.study_friendships, public.study_user_blocks,
+  public.study_messages, public.study_message_reports, public.study_social_rate_limits
+  from anon, authenticated;
+grant all on public.study_friend_requests, public.study_friendships, public.study_user_blocks,
+  public.study_messages, public.study_message_reports, public.study_social_rate_limits to service_role;
+
+create or replace function public.studymap_social_action(
+  p_firebase_uid text,
+  p_action text,
+  p_target_public_id uuid default null,
+  p_request_id uuid default null,
+  p_message_id uuid default null,
+  p_text text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_target_uid text;
+  v_request public.study_friend_requests%rowtype;
+  v_count integer;
+  v_inserted integer;
+  v_payload jsonb;
+begin
+  if p_firebase_uid is null or not exists (
+    select 1 from public.study_profiles where firebase_uid = p_firebase_uid
+  ) then
+    return jsonb_build_object('ok', false, 'status', 409, 'error', 'Hãy tải lại hồ sơ rồi thử lại nhé.');
+  end if;
+
+  if p_action = 'limit-search' then
+    perform pg_advisory_xact_lock(hashtext(p_firebase_uid || ':social-search'));
+    select count(*) into v_count from public.study_social_rate_limits
+      where firebase_uid = p_firebase_uid and action = 'search'
+        and created_at > now() - interval '1 minute';
+    if v_count >= 10 then
+      return jsonb_build_object('ok', false, 'rateLimited', true);
+    end if;
+    insert into public.study_social_rate_limits (firebase_uid, action) values (p_firebase_uid, 'search');
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'limit-chat-send' then
+    select firebase_uid into v_target_uid from public.study_profiles
+      where public_id = p_target_public_id;
+    if v_target_uid is null or v_target_uid = p_firebase_uid
+      or not exists (
+        select 1 from public.study_friendships
+        where user_a = least(p_firebase_uid, v_target_uid)
+          and user_b = greatest(p_firebase_uid, v_target_uid)
+      )
+      or exists (
+        select 1 from public.study_user_blocks
+        where (blocker_uid = p_firebase_uid and blocked_uid = v_target_uid)
+          or (blocker_uid = v_target_uid and blocked_uid = p_firebase_uid)
+      ) then
+      return jsonb_build_object('ok', false, 'status', 403, 'error', 'Chỉ bạn bè mới có thể trò chuyện.');
+    end if;
+    perform pg_advisory_xact_lock(hashtext(p_firebase_uid || ':chat-attempt'));
+    select count(*) into v_count from public.study_social_rate_limits
+      where firebase_uid = p_firebase_uid and action = 'chat-attempt'
+        and created_at > now() - interval '1 minute';
+    if v_count >= 10 then
+      return jsonb_build_object('ok', false, 'rateLimited', true);
+    end if;
+    insert into public.study_social_rate_limits (firebase_uid, action) values (p_firebase_uid, 'chat-attempt');
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'list' then
+    perform pg_advisory_xact_lock(hashtext(p_firebase_uid || ':social-list'));
+    select count(*) into v_count from public.study_social_rate_limits
+      where firebase_uid = p_firebase_uid and action = 'list'
+        and created_at > now() - interval '1 minute';
+    if v_count >= 30 then
+      return jsonb_build_object('ok', false, 'rateLimited', true);
+    end if;
+    insert into public.study_social_rate_limits (firebase_uid, action) values (p_firebase_uid, 'list');
+    select jsonb_build_object(
+      'friends', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', other.public_id,
+          'displayName', other.profile ->> 'displayName',
+          'grade', other.profile ->> 'grade',
+          'avatar', other.profile ->> 'avatar'
+        ) order by other.profile ->> 'displayName')
+        from public.study_friendships f
+        join public.study_profiles other
+          on other.firebase_uid = case when f.user_a = p_firebase_uid then f.user_b else f.user_a end
+        where p_firebase_uid in (f.user_a, f.user_b)
+      ), '[]'::jsonb),
+      'incoming', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'requestId', r.id,
+          'id', other.public_id,
+          'displayName', other.profile ->> 'displayName',
+          'grade', other.profile ->> 'grade'
+        ) order by r.created_at desc)
+        from public.study_friend_requests r
+        join public.study_profiles other on other.firebase_uid = r.requester_uid
+        where r.recipient_uid = p_firebase_uid and r.status = 'pending'
+      ), '[]'::jsonb),
+      'outgoing', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', other.public_id,
+          'displayName', other.profile ->> 'displayName',
+          'grade', other.profile ->> 'grade'
+        ) order by r.created_at desc)
+        from public.study_friend_requests r
+        join public.study_profiles other on other.firebase_uid = r.recipient_uid
+        where r.requester_uid = p_firebase_uid and r.status = 'pending'
+      ), '[]'::jsonb)
+    ) into v_payload;
+    return coalesce(v_payload, '{}'::jsonb);
+  end if;
+
+  if p_action in ('send-request', 'block', 'get-messages', 'send-message') then
+    select firebase_uid into v_target_uid from public.study_profiles
+      where public_id = p_target_public_id;
+    if v_target_uid is null or v_target_uid = p_firebase_uid then
+      return jsonb_build_object('ok', false, 'status', 404, 'error', 'Không tìm thấy người dùng này.');
+    end if;
+  end if;
+
+  if p_action = 'send-request' then
+    if exists (
+      select 1 from public.study_user_blocks
+      where (blocker_uid = p_firebase_uid and blocked_uid = v_target_uid)
+        or (blocker_uid = v_target_uid and blocked_uid = p_firebase_uid)
+    ) then
+      return jsonb_build_object('ok', false, 'status', 409, 'error', 'Không thể gửi lời mời đến tài khoản này.');
+    end if;
+    if exists (
+      select 1 from public.study_friendships
+      where user_a = least(p_firebase_uid, v_target_uid)
+        and user_b = greatest(p_firebase_uid, v_target_uid)
+    ) then
+      return jsonb_build_object('ok', false, 'status', 409, 'error', 'Hai bạn đã là bạn bè rồi.');
+    end if;
+    perform pg_advisory_xact_lock(hashtext(p_firebase_uid || ':friend-request'));
+    select count(*) into v_count from public.study_friend_requests
+      where requester_uid = p_firebase_uid and created_at > now() - interval '1 hour';
+    if v_count >= 10 then
+      return jsonb_build_object('ok', false, 'rateLimited', true);
+    end if;
+    insert into public.study_friend_requests (requester_uid, recipient_uid)
+      values (p_firebase_uid, v_target_uid)
+      on conflict (requester_uid, recipient_uid) do update
+        set status = 'pending', created_at = now(), updated_at = now()
+        where public.study_friend_requests.status = 'rejected';
+    get diagnostics v_inserted = row_count;
+    if v_inserted = 0 then
+      return jsonb_build_object('ok', false, 'status', 409, 'error', 'Lời mời này đã được gửi hoặc đang chờ bạn xác nhận.');
+    end if;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action in ('accept-request', 'reject-request') then
+    select * into v_request from public.study_friend_requests
+      where id = p_request_id and recipient_uid = p_firebase_uid and status = 'pending'
+      for update;
+    if not found then
+      return jsonb_build_object('ok', false, 'status', 404, 'error', 'Lời mời không còn hiệu lực.');
+    end if;
+    if p_action = 'accept-request' then
+      if exists (
+        select 1 from public.study_user_blocks
+        where (blocker_uid = p_firebase_uid and blocked_uid = v_request.requester_uid)
+          or (blocker_uid = v_request.requester_uid and blocked_uid = p_firebase_uid)
+      ) then
+        return jsonb_build_object('ok', false, 'status', 409, 'error', 'Không thể chấp nhận lời mời này.');
+      end if;
+      insert into public.study_friendships (user_a, user_b)
+        values (least(p_firebase_uid, v_request.requester_uid), greatest(p_firebase_uid, v_request.requester_uid))
+        on conflict do nothing;
+      update public.study_friend_requests set status = 'accepted', updated_at = now()
+        where id = p_request_id;
+      update public.study_friend_requests set status = 'accepted', updated_at = now()
+        where requester_uid = p_firebase_uid and recipient_uid = v_request.requester_uid and status = 'pending';
+    else
+      update public.study_friend_requests set status = 'rejected', updated_at = now()
+        where id = p_request_id;
+    end if;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'block' then
+    insert into public.study_user_blocks (blocker_uid, blocked_uid)
+      values (p_firebase_uid, v_target_uid) on conflict do nothing;
+    delete from public.study_friendships
+      where user_a = least(p_firebase_uid, v_target_uid)
+        and user_b = greatest(p_firebase_uid, v_target_uid);
+    update public.study_friend_requests set status = 'rejected', updated_at = now()
+      where status = 'pending'
+        and ((requester_uid = p_firebase_uid and recipient_uid = v_target_uid)
+          or (requester_uid = v_target_uid and recipient_uid = p_firebase_uid));
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action in ('get-messages', 'send-message') then
+    if not exists (
+      select 1 from public.study_friendships
+      where user_a = least(p_firebase_uid, v_target_uid)
+        and user_b = greatest(p_firebase_uid, v_target_uid)
+    ) or exists (
+      select 1 from public.study_user_blocks
+      where (blocker_uid = p_firebase_uid and blocked_uid = v_target_uid)
+        or (blocker_uid = v_target_uid and blocked_uid = p_firebase_uid)
+    ) then
+      return jsonb_build_object('ok', false, 'status', 403, 'error', 'Chỉ bạn bè mới có thể trò chuyện.');
+    end if;
+    if p_action = 'get-messages' then
+      perform pg_advisory_xact_lock(hashtext(p_firebase_uid || ':chat-read'));
+      select count(*) into v_count from public.study_social_rate_limits
+        where firebase_uid = p_firebase_uid and action = 'chat-read'
+          and created_at > now() - interval '1 minute';
+      if v_count >= 60 then
+        return jsonb_build_object('ok', false, 'rateLimited', true);
+      end if;
+      insert into public.study_social_rate_limits (firebase_uid, action) values (p_firebase_uid, 'chat-read');
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'id', recent.id,
+        'mine', recent.sender_uid = p_firebase_uid,
+        'body', recent.body,
+        'createdAt', recent.created_at
+      ) order by recent.created_at), '[]'::jsonb)
+        into v_payload
+        from (
+          select id, sender_uid, body, created_at from public.study_messages
+          where (sender_uid = p_firebase_uid and recipient_uid = v_target_uid)
+            or (sender_uid = v_target_uid and recipient_uid = p_firebase_uid)
+          order by created_at desc limit 100
+        ) recent;
+      return jsonb_build_object('ok', true, 'messages', coalesce(v_payload, '[]'::jsonb));
+    end if;
+    if p_text is null or length(btrim(p_text)) < 1 or length(p_text) > 500 then
+      return jsonb_build_object('ok', false, 'status', 400, 'error', 'Tin nhắn cần có từ 1 đến 500 ký tự.');
+    end if;
+    if exists (select 1 from public.study_messages where id = p_message_id and sender_uid = p_firebase_uid) then
+      return jsonb_build_object('ok', true, 'duplicate', true);
+    end if;
+    perform pg_advisory_xact_lock(hashtext(p_firebase_uid || ':chat-message'));
+    select count(*) into v_count from public.study_messages
+      where sender_uid = p_firebase_uid and created_at > now() - interval '1 minute';
+    if v_count >= 20 then
+      return jsonb_build_object('ok', false, 'rateLimited', true);
+    end if;
+    insert into public.study_messages (id, sender_uid, recipient_uid, body)
+      values (p_message_id, p_firebase_uid, v_target_uid, btrim(p_text));
+    return jsonb_build_object('ok', true);
+  end if;
+
+  if p_action = 'report-message' then
+    if not exists (
+      select 1 from public.study_messages m
+      where m.id = p_message_id
+        and m.sender_uid <> p_firebase_uid
+        and m.recipient_uid = p_firebase_uid
+    ) then
+      return jsonb_build_object('ok', false, 'status', 404, 'error', 'Không tìm thấy tin nhắn cần báo cáo.');
+    end if;
+    perform pg_advisory_xact_lock(hashtext(p_firebase_uid || ':chat-report'));
+    select count(*) into v_count from public.study_message_reports
+      where reporter_uid = p_firebase_uid and created_at > now() - interval '1 day';
+    if v_count >= 5 then
+      return jsonb_build_object('ok', false, 'rateLimited', true);
+    end if;
+    insert into public.study_message_reports (message_id, reporter_uid)
+      values (p_message_id, p_firebase_uid) on conflict do nothing;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  return jsonb_build_object('ok', false, 'status', 400, 'error', 'Thao tác kết bạn không hợp lệ.');
+end;
+$$;
+
+revoke all on function public.studymap_social_action(text,text,uuid,uuid,uuid,text) from public, anon, authenticated;
+grant execute on function public.studymap_social_action(text,text,uuid,uuid,uuid,text) to service_role;

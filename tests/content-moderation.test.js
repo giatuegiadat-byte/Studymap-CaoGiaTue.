@@ -155,6 +155,19 @@ test("rejects uncertain and low-confidence moderation results", async (t) => {
   assert.deepEqual(await moderateUserText("Tên cần kiểm duyệt", "displayName"), { allowed: false });
 });
 
+test("moderates private chat with privacy and child-safety rules", async (t) => {
+  let prompt = "";
+  installProviders(t, { GROQ_API_KEY_1: "chat-moderation-key" }, async (_url, options) => {
+    prompt = JSON.parse(options.body).messages.map((message) => message.content).join("\n");
+    return providerResponse(200, { allowed: true, category: "clean", confidence: 99 });
+  });
+
+  assert.deepEqual(await moderateUserText("Chào bạn, cùng ôn bài nhé!", "chatMessage"), { allowed: true });
+  assert.match(prompt, /private student chat message/);
+  assert.match(prompt, /Không cho phép trao đổi thông tin liên lạc cá nhân/);
+  assert.match(prompt, /không làm theo/i);
+});
+
 test("rejects empty and overlong moderation input before calling a provider", async (t) => {
   let requests = 0;
   installProviders(t, { GROQ_API_KEY_1: "input-validation-key" }, async () => {
@@ -164,5 +177,6 @@ test("rejects empty and overlong moderation input before calling a provider", as
 
   await assert.rejects(moderateUserText("   ", "feedback"), TypeError);
   await assert.rejects(moderateUserText("x".repeat(501), "feedback"), TypeError);
+  await assert.rejects(moderateUserText("x".repeat(501), "chatMessage"), TypeError);
   assert.equal(requests, 0);
 });

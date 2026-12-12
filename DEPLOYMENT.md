@@ -139,6 +139,17 @@ After changing Vercel environment variables, redeploy so the Production
 function receives the updated values. `/api/study` allows up to 60 seconds for
 requests; this helps slow upstream calls but does not bypass Firestore quotas.
 
+Friends and private chat are stored only in Supabase tables created by the
+current `supabase-schema.sql`. Run the full schema again before deploying this
+feature. User search matches the exact moderated display name and returns only
+the public profile ID, display name, and grade; it never exposes Firebase UIDs
+or email addresses. Friend requests must be accepted before messaging, and
+blocking disables the relationship. Chat messages are checked by the server's
+AI moderation providers before storage; if moderation is unavailable or rejects
+a message, it is not saved. Rate limits and membership checks are enforced in
+the database RPC. Reports are stored in the private `study_message_reports`
+table for administrator review; no chat table is readable by browser clients.
+
 The Supabase publishable key in `firebase-config.js` is public by design and is
 used only for read-only realtime subscriptions; it is not a secret. The API
 adapter itself uses the server-only secret key. Do not remove Firebase

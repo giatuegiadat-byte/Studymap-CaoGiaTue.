@@ -128,6 +128,10 @@
   let leaderboardUnsubscribe = null;
   let leaderboardListenerKey = "";
   let leaderboardSnapshotCache = null;
+  let socialState = { friends: [], incoming: [], outgoing: [] };
+  let selectedSocialFriend = null;
+  let socialMessages = [];
+  let socialRequestSequence = 0;
   let leaderboardRefreshTimer = null;
   const leaderboardRequestsInFlight = new Set();
   let rewardQueue = Promise.resolve();
@@ -344,7 +348,16 @@
       "poll-vote",
       "poll-stats",
       "feedback-submit",
-      "feedback-list"
+      "feedback-list",
+      "friends-search",
+      "friends-list",
+      "friends-request",
+      "friends-accept",
+      "friends-reject",
+      "friends-block",
+      "chat-messages",
+      "chat-send",
+      "chat-report"
     ]);
     const accountMutationActions = new Set([
       "profile-update",
@@ -725,6 +738,19 @@
         </details>
       </section>
       <p class="sf-status" id="sf-status" aria-live="polite"></p>
+      <section class="sf-social-card" aria-labelledby="sf-social-title">
+        <header class="sf-social-heading"><div><span aria-hidden="true">💬</span><div><h4 id="sf-social-title">Bạn bè & trò chuyện</h4><p>Tìm đúng tên hiển thị, gửi lời mời trước khi nhắn tin.</p></div></div><button class="nut-phu" id="sf-social-refresh" type="button">↻ Làm mới</button></header>
+        <div class="sf-social-search">
+          <label for="sf-social-name">Tìm chính xác theo tên hiển thị</label>
+          <div><input id="sf-social-name" maxlength="40" autocomplete="off" placeholder="Nhập đúng tên hồ sơ"><button class="nut-chinh" id="sf-social-search" type="button">Tìm bạn</button></div>
+          <small>Chỉ hiện tên và khối học. Không tìm theo email; chỉ bạn bè đã chấp nhận mới trò chuyện được.</small>
+        </div>
+        <p class="sf-social-status" id="sf-social-status" aria-live="polite"></p>
+        <div class="sf-social-columns">
+          <div><h5>Lời mời đến</h5><ul class="sf-social-list" id="sf-social-incoming"></ul><h5>Đã gửi</h5><ul class="sf-social-list" id="sf-social-outgoing"></ul><h5>Bạn bè</h5><ul class="sf-social-list" id="sf-social-friends"></ul></div>
+          <section class="sf-chat" aria-label="Trò chuyện"><h5 id="sf-chat-title">Chọn một người bạn để trò chuyện</h5><ol class="sf-chat-messages" id="sf-chat-messages" aria-live="polite"></ol><div class="sf-chat-compose"><textarea id="sf-chat-input" maxlength="500" placeholder="Viết lời nhắn lịch sự..." disabled></textarea><button class="nut-chinh" id="sf-chat-send" type="button" disabled>Gửi · AI kiểm duyệt</button></div><small class="sf-chat-safety">Tin nhắn được AI kiểm tra trước khi lưu. Không gửi số điện thoại, email, địa chỉ hoặc tài khoản mạng xã hội.</small></section>
+        </div>
+      </section>
       <button class="sf-farm-entry" id="sf-open-farm" type="button">
         <span class="sf-farm-entry-art" aria-hidden="true"><i>🌤️</i><b>🌱</b><em>🐓</em></span>
         <span class="sf-farm-entry-copy"><small>GÓC THƯ GIÃN · CHĂM CÂY, NUÔI VẬT</small><strong>Khu vườn của mình</strong><span>Gieo hạt, chăm sóc vườn cây và gặp những người bạn nông trại.</span></span>
@@ -806,6 +832,15 @@
     document.body.append(farmPage);
     createSelectOptions();
     document.getElementById("sf-save-profile").addEventListener("click", saveProfile);
+    document.getElementById("sf-social-search").addEventListener("click", searchSocialUsers);
+    document.getElementById("sf-social-name").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        void searchSocialUsers();
+      }
+    });
+    document.getElementById("sf-social-refresh").addEventListener("click", loadSocial);
+    document.getElementById("sf-chat-send").addEventListener("click", sendSocialMessage);
     document.getElementById("sf-board-scope").addEventListener("change", () => {
       leaderboardPage = 0;
       setupLeaderboardRealtime();
@@ -870,6 +905,249 @@
       option.value = key;
       pet.append(option);
     });
+  }
+
+  function socialNotice(message, isError = false) {
+    const target = document.getElementById("sf-social-status");
+    if (!target) return;
+    target.textContent = message;
+    target.classList.toggle("is-error", isError);
+  }
+
+  function socialButton(label, action, className = "nut-phu") {
+    const button = node("button", label, className);
+    button.type = "button";
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  function renderSocialList(id, items, kind) {
+    const list = document.getElementById(id);
+    if (!list) return;
+    list.replaceChildren();
+    if (!items.length) {
+      list.append(node("li", kind === "friends" ? "Chưa có bạn bè." : "Chưa có lời mời.", "sf-social-empty"));
+      return;
+    }
+    items.forEach((item) => {
+      const row = node("li", undefined, "sf-social-person");
+      const details = node("span", undefined, "sf-social-person-info");
+      details.append(
+        node("strong", item.displayName || "Học sinh StudyMap"),
+        node("small", item.grade ? `Lớp ${item.grade}` : "Thành viên StudyMap")
+      );
+      row.append(details);
+      if (kind === "incoming") {
+        row.append(
+          socialButton("Chấp nhận", async () => {
+            try {
+              await api("friends-accept", { requestId: item.requestId });
+              socialNotice("Đã chấp nhận lời mời. Hai bạn có thể trò chuyện.");
+              await loadSocial();
+            } catch (error) {
+              socialNotice(error.message, true);
+            }
+          }, "nut-chinh"),
+          socialButton("Từ chối", async () => {
+            try {
+              await api("friends-reject", { requestId: item.requestId });
+              await loadSocial();
+            } catch (error) {
+              socialNotice(error.message, true);
+            }
+          }),
+          socialButton("Chặn", async () => {
+            try {
+              await api("friends-block", { targetId: item.id });
+              socialNotice("Đã chặn tài khoản này.");
+              await loadSocial();
+            } catch (error) {
+              socialNotice(error.message, true);
+            }
+          })
+        );
+      } else if (kind === "outgoing") {
+        row.append(node("small", "Đang chờ xác nhận"));
+      } else {
+        row.append(
+          socialButton("Nhắn tin", () => openSocialChat(item)),
+          socialButton("Chặn", async () => {
+            try {
+              await api("friends-block", { targetId: item.id });
+              if (selectedSocialFriend?.id === item.id) {
+                selectedSocialFriend = null;
+                socialMessages = [];
+                renderSocialChat();
+              }
+              socialNotice("Đã chặn tài khoản này; lời mời và trò chuyện sẽ dừng.");
+              await loadSocial();
+            } catch (error) {
+              socialNotice(error.message, true);
+            }
+          })
+        );
+      }
+      list.append(row);
+    });
+  }
+
+  function renderSocialChat() {
+    const title = document.getElementById("sf-chat-title");
+    const messages = document.getElementById("sf-chat-messages");
+    const input = document.getElementById("sf-chat-input");
+    const send = document.getElementById("sf-chat-send");
+    if (!title || !messages || !input || !send) return;
+    title.textContent = selectedSocialFriend
+      ? `Trò chuyện với ${selectedSocialFriend.displayName}`
+      : "Chọn một người bạn để trò chuyện";
+    input.disabled = !selectedSocialFriend;
+    send.disabled = !selectedSocialFriend;
+    messages.replaceChildren();
+    if (!selectedSocialFriend) return;
+    if (!socialMessages.length) {
+      messages.append(node("li", "Bắt đầu bằng một lời chào thân thiện nhé.", "sf-chat-empty"));
+      return;
+    }
+    socialMessages.forEach((message) => {
+      const item = node("li", undefined, `sf-chat-message${message.mine ? " is-mine" : ""}`);
+      item.append(node("p", message.body));
+      if (!message.mine) {
+        item.append(socialButton("Báo cáo", async () => {
+          try {
+            await api("chat-report", { messageId: message.id });
+            socialNotice("Đã ghi nhận báo cáo để quản trị viên kiểm tra.");
+          } catch (error) {
+            socialNotice(error.message, true);
+          }
+        }, "sf-chat-report"));
+      }
+      messages.append(item);
+    });
+    messages.scrollTop = messages.scrollHeight;
+  }
+
+  async function loadSocial() {
+    const sequence = ++socialRequestSequence;
+    if (!user) {
+      socialState = { friends: [], incoming: [], outgoing: [] };
+      renderSocialList("sf-social-incoming", [], "incoming");
+      renderSocialList("sf-social-outgoing", [], "outgoing");
+      renderSocialList("sf-social-friends", [], "friends");
+      selectedSocialFriend = null;
+      socialMessages = [];
+      renderSocialChat();
+      socialNotice("Đăng nhập để tìm bạn, nhận lời mời và trò chuyện.");
+      return;
+    }
+    try {
+      const result = await api("friends-list");
+      if (sequence !== socialRequestSequence) return;
+      socialState = {
+        friends: Array.isArray(result.friends) ? result.friends : [],
+        incoming: Array.isArray(result.incoming) ? result.incoming : [],
+        outgoing: Array.isArray(result.outgoing) ? result.outgoing : []
+      };
+      renderSocialList("sf-social-incoming", socialState.incoming, "incoming");
+      renderSocialList("sf-social-outgoing", socialState.outgoing, "outgoing");
+      renderSocialList("sf-social-friends", socialState.friends, "friends");
+      socialNotice("");
+      if (selectedSocialFriend && !socialState.friends.some((friend) => friend.id === selectedSocialFriend.id)) {
+        selectedSocialFriend = null;
+        socialMessages = [];
+      }
+      renderSocialChat();
+    } catch (error) {
+      if (sequence === socialRequestSequence) socialNotice(`Chưa tải được bạn bè: ${error.message}`, true);
+    }
+  }
+
+  async function searchSocialUsers() {
+    const nameInput = document.getElementById("sf-social-name");
+    const name = nameInput?.value.trim();
+    if (!name) {
+      socialNotice("Nhập đúng tên hiển thị bạn muốn tìm nhé.", true);
+      return;
+    }
+    const button = document.getElementById("sf-social-search");
+    button.disabled = true;
+    try {
+      const result = await api("friends-search", { name });
+      const container = document.getElementById("sf-social-search-results");
+      if (container) container.remove();
+      const results = node("ul", undefined, "sf-social-list sf-social-results");
+      results.id = "sf-social-search-results";
+      const matches = Array.isArray(result.matches) ? result.matches : [];
+      if (!matches.length) {
+        results.append(node("li", "Không tìm thấy hồ sơ khớp chính xác với tên này.", "sf-social-empty"));
+      }
+      matches.forEach((match) => {
+        const row = node("li", undefined, "sf-social-person");
+        const details = node("span", undefined, "sf-social-person-info");
+        details.append(
+          node("strong", match.displayName),
+          node("small", match.grade ? `Lớp ${match.grade}` : "Thành viên StudyMap")
+        );
+        row.append(details, socialButton("Gửi lời mời", async (event) => {
+          const sendButton = event.currentTarget;
+          sendButton.disabled = true;
+          try {
+            await api("friends-request", { targetId: match.id });
+            socialNotice("Đã gửi lời mời. Bạn có thể trò chuyện sau khi người đó chấp nhận.");
+            await loadSocial();
+          } catch (error) {
+            socialNotice(error.message, true);
+            sendButton.disabled = false;
+          }
+        }, "nut-chinh"));
+        results.append(row);
+      });
+      document.getElementById("sf-social-search-results")?.remove();
+      document.querySelector(".sf-social-search")?.append(results);
+      socialNotice(matches.length ? "Kết quả tên khớp chính xác:" : "Chưa có kết quả.");
+    } catch (error) {
+      socialNotice(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function openSocialChat(friend) {
+    selectedSocialFriend = friend;
+    socialMessages = [];
+    renderSocialChat();
+    try {
+      const result = await api("chat-messages", { targetId: friend.id });
+      if (selectedSocialFriend?.id !== friend.id) return;
+      socialMessages = Array.isArray(result.messages) ? result.messages : [];
+      renderSocialChat();
+    } catch (error) {
+      socialNotice(error.message, true);
+    }
+  }
+
+  async function sendSocialMessage() {
+    if (!selectedSocialFriend) return;
+    const input = document.getElementById("sf-chat-input");
+    const send = document.getElementById("sf-chat-send");
+    const message = input.value.trim();
+    if (!message) return;
+    send.disabled = true;
+    try {
+      await api("chat-send", {
+        targetId: selectedSocialFriend.id,
+        message,
+        messageId: crypto.randomUUID()
+      });
+      input.value = "";
+      const result = await api("chat-messages", { targetId: selectedSocialFriend.id });
+      socialMessages = Array.isArray(result.messages) ? result.messages : [];
+      renderSocialChat();
+      socialNotice("Tin nhắn đã được kiểm duyệt và gửi.");
+    } catch (error) {
+      socialNotice(error.message, true);
+    } finally {
+      send.disabled = !selectedSocialFriend;
+    }
   }
 
   function openFarmPage() {
@@ -1161,6 +1439,7 @@
     if (!user) {
       profile = localProfile();
       renderProfile();
+      void loadSocial();
       await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus()]);
       await loadFarm();
       return;
@@ -1202,6 +1481,7 @@
       showNotice(`Không kết nối được hồ sơ đám mây: ${error.message} Dữ liệu cục bộ vẫn dùng được.`, true);
     }
     await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus(), loadFarm()]);
+    void loadSocial();
   }
 
   function setupProfileRealtime(uid) {
@@ -3812,6 +4092,7 @@
         profile = null;
         profile = localProfile();
         renderProfile();
+        void loadSocial();
         void loadLeaderboard();
         void loadFarm();
         renderStats();
