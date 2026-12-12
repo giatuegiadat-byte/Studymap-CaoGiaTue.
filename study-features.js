@@ -3497,9 +3497,13 @@
 
   function setupQuickNavigation() {
     const scrollToTarget = (target) => {
-      target.scrollIntoView({
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-        block: "start"
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const stickyNav = document.querySelector(".home-quick-nav");
+      const navBottom = stickyNav?.getBoundingClientRect().bottom || 0;
+      const targetTop = target.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo({
+        top: Math.max(0, targetTop - navBottom - 20),
+        behavior: reduceMotion ? "auto" : "smooth"
       });
     };
     const targetIds = new Set(["sf-open-farm", "sf-board-card", "binh-luan-gop-y"]);
@@ -3517,7 +3521,7 @@
         target.classList.add("sf-feedback-target-flash");
         window.setTimeout(() => target.classList.remove("sf-feedback-target-flash"), 1900);
       }
-      scrollToTarget(target);
+      window.requestAnimationFrame(() => scrollToTarget(target));
     });
     const initialTargetId = window.location.hash.slice(1);
     if (targetIds.has(initialTargetId)) {
@@ -3530,7 +3534,7 @@
           target.classList.add("sf-feedback-target-flash");
           window.setTimeout(() => target.classList.remove("sf-feedback-target-flash"), 1900);
         }
-        scrollToTarget(target);
+        window.requestAnimationFrame(() => scrollToTarget(target));
       });
     }
   }

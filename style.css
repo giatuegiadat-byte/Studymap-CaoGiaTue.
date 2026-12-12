@@ -2425,6 +2425,8 @@ html {
 }
 
 .home-quick-nav a {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   min-height: 42px;
   align-items: center;
@@ -2439,6 +2441,39 @@ html {
   text-decoration: none;
   white-space: nowrap;
   transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.home-quick-nav a.home-nav-feedback {
+  border-color: #b7a9ff;
+  background: linear-gradient(110deg, #fff 12%, #f5f1ff 52%, #fff 88%);
+  box-shadow: 0 0 0 2px rgba(117, 86, 235, .10), 0 5px 16px rgba(91, 53, 232, .14);
+}
+
+.home-quick-nav a.home-nav-feedback::after {
+  position: absolute;
+  z-index: 1;
+  top: -45%;
+  bottom: -45%;
+  left: -45%;
+  width: 34%;
+  border-radius: 999px;
+  background: linear-gradient(105deg, transparent, rgba(255,255,255,.98) 42%, rgba(181,160,255,.72) 58%, transparent);
+  content: "";
+  pointer-events: none;
+  transform: skewX(-18deg);
+  animation: home-nav-feedback-shine 2.2s ease-in-out infinite;
+}
+
+.home-quick-nav a.home-nav-feedback > span {
+  position: relative;
+  z-index: 2;
+}
+
+@keyframes home-nav-feedback-shine {
+  0%, 12% { left: -45%; opacity: 0; }
+  20% { opacity: 1; }
+  72% { opacity: 1; }
+  88%, 100% { left: 115%; opacity: 0; }
 }
 
 .home-nav-label-short {
@@ -2674,6 +2709,10 @@ html {
   }
 
   .sf-feedback-details.sf-feedback-target-flash::after {
+    animation: none !important;
+  }
+
+  .home-quick-nav a.home-nav-feedback::after {
     animation: none !important;
   }
 }
