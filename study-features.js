@@ -3514,6 +3514,7 @@
       if (!target) return;
       event.preventDefault();
       window.history.pushState(null, "", link.hash);
+      link.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
       if (link.hash === "#binh-luan-gop-y") {
         target.open = true;
         target.classList.remove("sf-feedback-target-flash");
@@ -3521,7 +3522,10 @@
         target.classList.add("sf-feedback-target-flash");
         window.setTimeout(() => target.classList.remove("sf-feedback-target-flash"), 1900);
       }
-      window.requestAnimationFrame(() => scrollToTarget(target));
+      const scrollTarget = link.hash === "#binh-luan-gop-y"
+        ? target.closest(".sf-poll-public") || target
+        : target;
+      window.requestAnimationFrame(() => scrollToTarget(scrollTarget));
     });
     const initialTargetId = window.location.hash.slice(1);
     if (targetIds.has(initialTargetId)) {
@@ -3534,7 +3538,10 @@
           target.classList.add("sf-feedback-target-flash");
           window.setTimeout(() => target.classList.remove("sf-feedback-target-flash"), 1900);
         }
-        window.requestAnimationFrame(() => scrollToTarget(target));
+        const scrollTarget = initialTargetId === "binh-luan-gop-y"
+          ? target.closest(".sf-poll-public") || target
+          : target;
+        window.requestAnimationFrame(() => scrollToTarget(scrollTarget));
       });
     }
   }

@@ -2415,18 +2415,26 @@ html {
   top: 0;
   z-index: 80;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 8px;
-  padding: 10px max(16px, calc((100% - 900px) / 2));
+  overflow-x: auto;
+  padding: 10px 16px;
   border-bottom: 1px solid rgba(226, 229, 251, 0.9);
   background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 6px 18px rgba(31, 42, 92, 0.08);
   backdrop-filter: blur(14px);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.home-quick-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .home-quick-nav a {
   position: relative;
   overflow: hidden;
+  flex: 0 0 auto;
   display: inline-flex;
   min-height: 42px;
   align-items: center;
@@ -2452,16 +2460,23 @@ html {
 .home-quick-nav a.home-nav-feedback::after {
   position: absolute;
   z-index: 1;
-  top: -45%;
-  bottom: -45%;
-  left: -45%;
-  width: 34%;
+  top: -35%;
+  bottom: -35%;
+  left: 0;
+  width: 42%;
   border-radius: 999px;
-  background: linear-gradient(105deg, transparent, rgba(255,255,255,.98) 42%, rgba(181,160,255,.72) 58%, transparent);
+  background: linear-gradient(105deg,
+    transparent 0%,
+    rgba(255,255,255,.18) 22%,
+    rgba(255,255,255,.98) 46%,
+    rgba(165,139,255,.78) 55%,
+    rgba(255,255,255,.24) 72%,
+    transparent 100%);
+  box-shadow: 0 0 12px rgba(145,119,255,.3);
   content: "";
   pointer-events: none;
-  transform: skewX(-18deg);
-  animation: home-nav-feedback-shine 2.2s ease-in-out infinite;
+  transform: translateX(-140%) skewX(-18deg);
+  animation: home-nav-feedback-shine 2.1s ease-in-out infinite;
 }
 
 .home-quick-nav a.home-nav-feedback > span {
@@ -2470,10 +2485,10 @@ html {
 }
 
 @keyframes home-nav-feedback-shine {
-  0%, 12% { left: -45%; opacity: 0; }
-  20% { opacity: 1; }
-  72% { opacity: 1; }
-  88%, 100% { left: 115%; opacity: 0; }
+  0%, 8% { transform: translateX(-140%) skewX(-18deg); opacity: 0; }
+  18% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateX(260%) skewX(-18deg); opacity: 0; }
 }
 
 .home-nav-label-short {
