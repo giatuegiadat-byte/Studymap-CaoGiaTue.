@@ -1004,10 +1004,6 @@
       }
     }
   }
-  const subscription = pollStatsSubscriptions.get(lessonId);
-  if (subscription && liveStats !== null) subscription.stats = stats;
-  else if (subscription && remoteAvailable) subscription.stats = stats;
-
   function gradeChanged(grade) {
     const validGrade = String(grade);
     if (!["6", "7", "8", "9"].includes(validGrade)) return;
@@ -3038,6 +3034,8 @@
         : remoteAvailable
           ? "Chưa có lượt bình chọn. Các tỷ lệ hiện là 0% và sẽ được tính lại sau mỗi lượt mới."
         : "Chưa tải được số liệu chung. Thống kê sẽ tự thử kết nối lại khi máy chủ sẵn sàng."));
+    const subscription = pollStatsSubscriptions.get(lessonId);
+    if (subscription && (liveStats !== null || remoteAvailable)) subscription.stats = stats;
   }
 
   function setupPollStatsRealtime(container, lessonId) {
