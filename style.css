@@ -2471,12 +2471,6 @@ html {
   transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 
-.home-quick-nav a.home-nav-feedback {
-  border-color: #b7a9ff;
-  background: linear-gradient(110deg, #fff, #f8f6ff 50%, #fff);
-  box-shadow: none;
-}
-
 @keyframes home-nav-shine {
   0%, 8% { background-position: 100% 0; }
   92%, 100% { background-position: 0 0; }
