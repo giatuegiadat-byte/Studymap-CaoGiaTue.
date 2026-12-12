@@ -83,8 +83,14 @@ contribute. Each account is limited to 50 poll submissions per rolling 24-hour
 window to protect the service from rapid automated activity. If the API is
 unavailable, pending votes and feedback are kept on that browser and retried
 periodically after sign-in; pending poll votes are not shared until the API
-accepts them. On
-wider screens, the ballot and feedback form sit
+accepts them. Pending local votes are shown separately and never added to the
+shared totals or percentages, so one device's unsynced ballots cannot make its
+statistics differ from the server-confirmed results shown to other devices.
+When Firestore is over quota, purchases are not queued or reported as successful:
+the server rejects the transaction and the user must retry after service
+recovers. Purchase transactions avoid unrelated leaderboard writes, and API
+actions that read their own profile inside a transaction skip a redundant
+pre-transaction profile read. On wider screens, the ballot and feedback form sit
 side by side above the poll statistics; narrow screens stack them for easier
 touch use. Feedback text and display names are checked in the browser and
 again by the Admin API; direct browser writes to `studyFeedback` are denied by

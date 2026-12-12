@@ -663,8 +663,15 @@ async function handler(req, res) {
     }
 
     const profileRef = db.collection("studyProfiles").doc(uid);
-    const profileSnapshot = await profileRef.get();
-    const profile = profileSnapshot.exists
+    const profileRequiredActions = new Set([
+      "profile-get",
+      "profile-update",
+      "feedback-submit",
+      "weekly-reward-status",
+      "claim-weekly-reward"
+    ]);
+    const profileSnapshot = profileRequiredActions.has(action) ? await profileRef.get() : null;
+    const profile = profileSnapshot?.exists
       ? profileSnapshot.data()
       : defaultProfile(uid, user.name, req.body.grade, req.body.legacyGems);
 
@@ -672,10 +679,12 @@ async function handler(req, res) {
       const verifiedProfile = profile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
         ? profile
         : await verifyProfileDisplayName(profile);
-      if (!profileSnapshot.exists || verifiedProfile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION) {
+      const needsProfileUpgrade = !profileSnapshot.exists
+        || profile.displayNameModerationVersion !== DISPLAY_NAME_MODERATION_VERSION;
+      if (needsProfileUpgrade) {
         await profileRef.set(verifiedProfile, { merge: true });
+        await updateLeaderboard(db, uid, verifiedProfile);
       }
-      await updateLeaderboard(db, uid, verifiedProfile);
       return json(res, 200, { profile: { ...verifiedProfile, createdAt: undefined, updatedAt: undefined } });
     }
 
@@ -882,7 +891,6 @@ async function handler(req, res) {
         return { profile: updated };
       });
       if (result.error) return json(res, 409, { error: result.error, gems: result.profile.gems });
-      await updateLeaderboard(db, uid, result.profile);
       return json(res, 200, { profile: { gems: result.profile.gems, owned: result.profile.owned } });
     }
 
@@ -908,7 +916,6 @@ async function handler(req, res) {
         return { profile: updated };
       });
       if (result.error) return json(res, 409, { error: result.error });
-      await updateLeaderboard(db, uid, result.profile);
       return json(res, 200, { profile: { gems: result.profile.gems, owned: result.profile.owned } });
     }
 
@@ -925,7 +932,6 @@ async function handler(req, res) {
         return { profile: updated };
       });
       if (result.error) return json(res, 409, { error: result.error, gems: result.profile.gems });
-      await updateLeaderboard(db, uid, result.profile);
       return json(res, 200, { gems: result.profile.gems });
     }
 
@@ -1474,7 +1480,17 @@ async function handler(req, res) {
     console.error("StudyMap API error:", error);
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (error?.code === 8 || error?.code === "8" || errorMessage.includes("RESOURCE_EXHAUSTED")) {
-      return json(res, 503, { error: "Firestore đang tạm hết hạn mức. Dữ liệu đã lưu trên thiết bị sẽ được thử đồng bộ lại sau." });
+      if (["poll-vote", "feedback-submit"].includes(action)) {
+        return json(res, 503, {
+          error: "Firestore đang tạm hết hạn mức. Máy chủ chưa ghi nhận yêu cầu; ứng dụng sẽ thử lưu bình chọn hoặc góp ý trên thiết bị để đồng bộ lại sau."
+        });
+      }
+      if (["shop-redeem", "pet-sell", "game-purchase", "farm-action"].includes(action)) {
+        return json(res, 503, {
+          error: "Firestore đang tạm hết hạn mức nên giao dịch chưa được máy chủ xác nhận. Vật phẩm và kim cương chưa thay đổi; hãy thử lại khi máy chủ hoạt động."
+        });
+      }
+      return json(res, 503, { error: "Firestore đang tạm hết hạn mức nên máy chủ chưa xác nhận yêu cầu. Hãy thử lại khi máy chủ hoạt động." });
     }
     if (errorMessage.includes("FIREBASE_SERVICE_ACCOUNT")
       || errorMessage.includes("Service account")

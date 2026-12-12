@@ -2896,12 +2896,22 @@
       || error.message.includes("Không kết nối được");
   }
 
+  function isFirestoreQuotaError(error) {
+    const code = String(error?.code || "").toLowerCase();
+    const message = String(error?.message || "").toLowerCase();
+    return code === "8" || code === "resource-exhausted"
+      || message.includes("resource_exhausted")
+      || message.includes("hết hạn mức")
+      || message.includes("quota exceeded");
+  }
+
   async function renderPollStats(container, lessonId, liveStats = null, allowApi = true) {
     if (!container?.isConnected) return;
     const renderSequence = Number(container.dataset.renderSequence || 0) + 1;
     container.dataset.renderSequence = String(renderSequence);
     const statsCacheKey = `studymap-poll-stats-cache-v1:${lessonId}`;
     const cachedStats = readLocal(statsCacheKey, null);
+    const hasCachedSharedStats = Boolean(cachedStats && typeof cachedStats === "object");
     let stats = cachedStats && typeof cachedStats === "object"
       ? cachedStats
       : { votes: 0, satisfaction: 0, options: {} };
@@ -2925,31 +2935,15 @@
     }
     if (!container.isConnected || Number(container.dataset.renderSequence) !== renderSequence) return;
     const local = readLocal(LOCAL_POLLS_KEY, {})[lessonId] || { votes: 0, options: {}, satisfaction: 0, satisfactionCounts: {} };
-    if (local.votes) {
-      const remoteVotes = Number(stats.votes) || 0;
-      const localVotes = Number(local.votes) || 0;
-      const satisfactionTotal = (Number(stats.satisfactionTotal) || (Number(stats.satisfaction) || 0) * remoteVotes)
-        + (Number(local.satisfaction) || 0);
-      stats = {
-        myVote: stats.myVote || null,
-        votes: remoteVotes + localVotes,
-        satisfactionTotal,
-        satisfaction: remoteVotes + localVotes ? Math.round(satisfactionTotal / (remoteVotes + localVotes)) : 0,
-        satisfactionCounts: Object.fromEntries([1, 2, 3, 4, 5].map((rating) => [
-          rating,
-          (Number(stats.satisfactionCounts?.[rating]) || 0) + (Number(local.satisfactionCounts?.[rating]) || 0)
-        ])),
-        options: Object.fromEntries(Object.keys(OPTION_LABELS).map((key) => [
-          key,
-          (Number(stats.options?.[key]) || 0) + (Number(local.options?.[key]) || 0)
-        ]))
-      };
-    }
     const sharedStatsLabel = lessonId === "general" ? "Thống kê chung StudyMap" : "Thống kê chung";
-    const effectiveLocalVotes = Number(local.votes) || 0;
-    const statsLabel = effectiveLocalVotes
-        ? remoteAvailable ? `${sharedStatsLabel} + lượt trên thiết bị này` : "Thống kê trên thiết bị này"
-        : remoteAvailable ? sharedStatsLabel : "Chưa kết nối được thống kê chung";
+    const pendingVotes = Array.isArray(local.pendingVotes)
+      ? local.pendingVotes.length
+      : local.pendingVote ? 1 : Math.max(0, Number(local.votes) || 0);
+    const statsLabel = remoteAvailable
+      ? sharedStatsLabel
+      : hasCachedSharedStats
+        ? `${sharedStatsLabel} · dữ liệu đồng bộ gần nhất`
+        : "Chưa kết nối được thống kê chung";
     container.replaceChildren(node("strong", `${statsLabel} · ${stats.votes || 0} lượt bình chọn`));
     const satisfactionCounts = stats.satisfactionCounts || {};
     const ratedVotes = [1, 2, 3, 4, 5].reduce((total, rating) => total + (Number(satisfactionCounts[rating]) || 0), 0);
@@ -3008,11 +3002,14 @@
         row.append(heading, bar);
         container.append(row);
     });
+    if (pendingVotes) {
+      container.append(node("small", `${pendingVotes} lượt bình chọn đang chờ đồng bộ trên thiết bị này; chưa được tính vào thống kê chung.`));
+    }
     container.append(node("small", stats.votes
-        ? `${effectiveLocalVotes && remoteAvailable ? "Lượt trên thiết bị này chưa được tính vào thống kê chung. · " : ""}Có thể chọn nhiều phương án nên tổng tỷ lệ phần yêu thích không nhất thiết bằng 100%.`
+        ? "Có thể chọn nhiều phương án nên tổng tỷ lệ phần yêu thích không nhất thiết bằng 100%."
         : remoteAvailable
           ? "Chưa có lượt bình chọn. Các tỷ lệ hiện là 0% và sẽ được tính lại sau mỗi lượt mới."
-        : "Chưa tải được số liệu. Thống kê sẽ tự thử kết nối lại khi máy chủ sẵn sàng."));
+        : "Chưa tải được số liệu chung. Thống kê sẽ tự thử kết nối lại khi máy chủ sẵn sàng."));
   }
 
   function combinePollStats(base = {}, shards = []) {
@@ -3086,7 +3083,7 @@
       subscription.unsubscribers.forEach((unsubscribe) => unsubscribe());
       subscription.unsubscribers = [];
       for (const target of subscription.containers) {
-        if (target.isConnected) void renderPollStats(target, lessonId);
+        if (target.isConnected) void renderPollStats(target, lessonId, null, !isFirestoreQuotaError(error));
       }
     };
     const pollRef = db.collection("studyPolls").doc(lessonId);
