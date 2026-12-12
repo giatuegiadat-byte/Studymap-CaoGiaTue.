@@ -2835,19 +2835,19 @@
     if (!container?.isConnected) return;
     const renderSequence = Number(container.dataset.renderSequence || 0) + 1;
     container.dataset.renderSequence = String(renderSequence);
-    let stats = { votes: 0, satisfaction: 0, options: {} };
+    const statsCacheKey = `studymap-poll-stats-cache-v1:${lessonId}`;
+    const cachedStats = readLocal(statsCacheKey, null);
+    let stats = cachedStats && typeof cachedStats === "object"
+      ? cachedStats
+      : { votes: 0, satisfaction: 0, options: {} };
     let remoteAvailable = Boolean(liveStats);
     if (liveStats) {
       stats = liveStats;
-      try {
-        const personalStats = await api("poll-stats", { lessonId }, true);
-        stats = { ...stats, myVote: personalStats.myVote || null };
-      } catch (error) {
-        stats = { ...stats, myVote: null };
-      }
+      writeLocal(statsCacheKey, stats);
     } else {
       try {
         stats = await api("poll-stats", { lessonId }, true);
+        writeLocal(statsCacheKey, stats);
         remoteAvailable = true;
         pollStatsWarnings.delete(lessonId);
       } catch (error) {
@@ -3012,12 +3012,6 @@
         }
         else subscription.containers.delete(target);
       }
-      if (subscription.base.votes > 0 && !subscription.base.satisfactionCounts && !subscription.migrationStarted) {
-        subscription.migrationStarted = true;
-        api("poll-stats", { lessonId }, true).catch((error) => {
-          console.warn("Không thể khôi phục phân loại bình chọn cũ:", error.message);
-        });
-      }
     };
     const onError = (error) => {
       console.warn("Không thiết lập được thống kê bình chọn real-time:", error.message);
@@ -3057,10 +3051,13 @@
       const stats = panel.querySelector(".sf-poll-results");
       if (stats) {
         activeLessonIds.add(panel.dataset.lessonId);
-        void renderPollStats(stats, panel.dataset.lessonId);
         const subscription = pollStatsSubscriptions.get(panel.dataset.lessonId);
-        if (subscription && !subscription.failed) subscription.containers.add(stats);
-        else setupPollStatsRealtime(stats, panel.dataset.lessonId);
+        if (subscription && !subscription.failed) {
+          subscription.containers.add(stats);
+          if (subscription.stats) void renderPollStats(stats, panel.dataset.lessonId, subscription.stats);
+        } else {
+          setupPollStatsRealtime(stats, panel.dataset.lessonId);
+        }
       }
     });
     for (const [lessonId, subscription] of pollStatsSubscriptions) {
@@ -3475,7 +3472,7 @@
       void createPoll(publicFeedbackRoot, "general", "StudyMap", null, false, true);
     }
     watchLessonCompletion();
-    window.setInterval(refreshVisiblePolls, 30_000);
+    window.setInterval(refreshVisiblePolls, 5 * 60_000);
     document.addEventListener("visibilitychange", refreshVisiblePolls);
     document.addEventListener("change", (event) => {
       if (event.target.id === "sf-grade" && !user) app?.setGrade?.(event.target.value);
