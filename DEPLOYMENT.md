@@ -141,6 +141,13 @@ add these server-only Production environment variables:
   key). Never use a secret/service-role key in browser assets, chat, source
   control, or build-time public variables.
 
+Set `SUPABASE_URL` to the exact Project URL shown in Supabase settings, with no
+`/rest/v1` suffix or other path. The API validates this format and includes the
+underlying network error code in server logs when a connection cannot be made.
+After changing Vercel environment variables, redeploy so the Production
+function receives the updated values. `/api/study` allows up to 60 seconds for
+requests; this helps slow upstream calls but does not bypass Firestore quotas.
+
 The Supabase publishable key in `firebase-config.js` is public by design and is
 used only for read-only realtime subscriptions; it is not a secret. The API
 adapter itself uses the server-only secret key. Do not remove Firebase

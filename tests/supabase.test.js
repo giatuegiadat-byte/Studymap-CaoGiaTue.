@@ -30,6 +30,22 @@ test("requires a server-only Supabase secret", async () => {
     error instanceof SupabaseRequestError && error.code === "CONFIGURATION");
 });
 
+test("rejects malformed or non-HTTPS Supabase project URLs before fetching", async () => {
+  process.env.SUPABASE_URL = "http://example.supabase.co";
+  process.env.SUPABASE_SECRET_KEY = "server-secret";
+  let fetchCalled = false;
+  global.fetch = async () => {
+    fetchCalled = true;
+    return new Response("[]", { status: 200 });
+  };
+
+  await assert.rejects(request("study_poll_stats"), (error) =>
+    error instanceof SupabaseRequestError
+      && error.code === "CONFIGURATION"
+      && error.message.includes("HTTPS"));
+  assert.equal(fetchCalled, false);
+});
+
 test("uses the Supabase secret for server requests and parses JSON", async () => {
   process.env.SUPABASE_URL = "https://example.supabase.co/";
   process.env.SUPABASE_SECRET_KEY = "server-secret";
@@ -54,4 +70,18 @@ test("only falls back when Supabase confirms a request was rejected before commi
   assert.equal(canFallbackWrite(new SupabaseRequestError("rate", 429)), true);
   assert.equal(canFallbackWrite(new SupabaseRequestError("timeout", 504, "TIMEOUT")), false);
   assert.equal(canFallbackWrite(new SupabaseRequestError("network", 0, "NETWORK")), false);
+});
+
+test("includes the network error code when Supabase connection fails", async () => {
+  process.env.SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SECRET_KEY = "server-secret";
+  global.fetch = async () => {
+    const cause = Object.assign(new Error("DNS lookup failed"), { code: "ENOTFOUND" });
+    throw Object.assign(new TypeError("fetch failed"), { cause });
+  };
+
+  await assert.rejects(request("study_poll_stats"), (error) =>
+    error instanceof SupabaseRequestError
+      && error.code === "NETWORK"
+      && error.message.includes("ENOTFOUND"));
 });

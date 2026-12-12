@@ -20,7 +20,25 @@ function config() {
       "CONFIGURATION"
     );
   }
-  return { url: url.replace(/\/+$/, ""), key };
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    throw new SupabaseRequestError(
+      "SUPABASE_URL không phải URL hợp lệ. Kiểm tra giá trị Project URL trên Vercel.",
+      0,
+      "CONFIGURATION"
+    );
+  }
+  if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password
+    || parsedUrl.search || parsedUrl.hash || parsedUrl.pathname !== "/") {
+    throw new SupabaseRequestError(
+      "SUPABASE_URL phải là HTTPS Project URL, không kèm đường dẫn, query hoặc thông tin đăng nhập.",
+      0,
+      "CONFIGURATION"
+    );
+  }
+  return { url: parsedUrl.origin, key };
 }
 
 async function request(path, { method = "GET", body, prefer, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
@@ -43,8 +61,11 @@ async function request(path, { method = "GET", body, prefer, timeoutMs = DEFAULT
     });
   } catch (error) {
     const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+    const causeCode = typeof error?.cause?.code === "string" ? ` (${error.cause.code})` : "";
     throw new SupabaseRequestError(
-      timedOut ? "Supabase không phản hồi trong thời gian cho phép." : "Không kết nối được Supabase.",
+      timedOut
+        ? "Supabase không phản hồi trong thời gian cho phép."
+        : `Không kết nối được Supabase${causeCode}.`,
       timedOut ? 504 : 0,
       timedOut ? "TIMEOUT" : "NETWORK"
     );

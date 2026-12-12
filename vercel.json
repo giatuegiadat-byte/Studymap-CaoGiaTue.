@@ -18,7 +18,7 @@
       "maxDuration": 60
     },
     "api/study.js": {
-      "maxDuration": 30
+      "maxDuration": 60
     }
   }
 }
