@@ -92,10 +92,17 @@
   const LOCAL_FEEDBACK_KEY = "studymap-feedback-local-v1";
   const LOCAL_PENDING_FEEDBACK_KEY = "studymap-feedback-pending-v1";
   const LOCAL_POLLS_KEY = "studymap-polls-local-v1";
+  const POLL_REALTIME_SHARD_COUNT = 8;
+  const POLL_SHARD_COMPACTION_VERSION = 1;
   const FARM_WEATHER_INTERVAL_MS = 30 * 60 * 1000;
   const pollStatsWarnings = new Set();
   const pollStatsSubscriptions = new Map();
   const pollVoteSyncs = new Set();
+  const pollVoteSyncLastAttempt = new Map();
+  const POLL_SYNC_RETRY_INTERVAL_MS = 5 * 60_000;
+  const MAX_POLL_SYNC_BATCH = 5;
+  const MAX_FEEDBACK_SYNC_BATCH = 4;
+  let feedbackSyncLastAttempt = 0;
   let app = null;
   let user = null;
   let auth = null;
@@ -2729,16 +2736,17 @@
       voteButton.disabled = true;
       try {
         let savedLocally = false;
+        const voteId = createPollVoteId();
         try {
-          await api("poll-vote", { lessonId, choices: selected, satisfaction: rating }, true);
+          await api("poll-vote", { lessonId, choices: selected, satisfaction: rating, voteId }, true);
         } catch (error) {
           if (error.status && error.status < 500 && error.status !== 404) throw error;
           console.error("Không gửi được bình chọn lên máy chủ; sẽ lưu trên thiết bị này:", error);
           savedLocally = true;
-          saveLocalPollVote(lessonId, selected, rating);
+          saveLocalPollVote(lessonId, selected, rating, voteId);
         }
         voteButton.disabled = false;
-        void renderPollStats(stats, lessonId);
+        if (savedLocally) void renderPollStats(stats, lessonId, null, false);
         showNotice(savedLocally
           ? user
             ? "Cảm ơn bạn! Máy chủ chưa nhận được bình chọn; bình chọn đã lưu trên thiết bị này và chưa được tính vào thống kê chung."
@@ -2779,7 +2787,15 @@
       .slice(0, 90) || "general";
   }
 
-  function saveLocalPollVote(lessonId, choices, satisfaction) {
+  function createPollVoteId() {
+    return globalThis.crypto?.randomUUID?.()
+      || "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (character) => {
+        const random = Math.floor(Math.random() * 16);
+        return (character === "x" ? random : (random & 0x3) | 0x8).toString(16);
+      });
+  }
+
+  function saveLocalPollVote(lessonId, choices, satisfaction, voteId) {
     const all = readLocal(LOCAL_POLLS_KEY, {});
     const poll = all[lessonId] || { votes: 0, options: {}, satisfaction: 0, satisfactionCounts: {}, pendingVotes: [] };
     poll.votes += 1;
@@ -2789,7 +2805,7 @@
     choices.forEach((key) => { poll.options[key] = (poll.options[key] || 0) + 1; });
     poll.voted = true;
     poll.pendingVotes = Array.isArray(poll.pendingVotes) ? poll.pendingVotes : [];
-    poll.pendingVotes.push({ choices, satisfaction });
+    poll.pendingVotes.push({ voteId, choices, satisfaction });
     all[lessonId] = poll;
     if (!writeLocal(LOCAL_POLLS_KEY, all)) {
       throw new Error("Không lưu được bình chọn trên thiết bị. Hãy kiểm tra dung lượng trình duyệt rồi thử lại.");
@@ -2799,21 +2815,71 @@
   async function syncPendingLocalPollVote(lessonId, container) {
     if (!user) return;
     if (pollVoteSyncs.has(lessonId)) return;
+    const lastAttempt = pollVoteSyncLastAttempt.get(lessonId) || 0;
+    if (Date.now() - lastAttempt < POLL_SYNC_RETRY_INTERVAL_MS) return;
     const all = readLocal(LOCAL_POLLS_KEY, {});
     const local = all[lessonId];
     if (!local?.voted) return;
     let pendingVotes = Array.isArray(local.pendingVotes) ? local.pendingVotes : [];
     if (!pendingVotes.length && local.pendingVote) pendingVotes = [local.pendingVote];
     if (!pendingVotes.length) return;
+    pendingVotes = pendingVotes.map((pending) => ({
+      ...pending,
+      voteId: pending.voteId || createPollVoteId()
+    }));
+    local.pendingVotes = pendingVotes;
+    delete local.pendingVote;
+    all[lessonId] = local;
+    if (!writeLocal(LOCAL_POLLS_KEY, all)) {
+      console.error("Không thể cập nhật hàng đợi bình chọn trên thiết bị.");
+      return;
+    }
+    pollVoteSyncLastAttempt.set(lessonId, Date.now());
     pollVoteSyncs.add(lessonId);
     try {
+      let syncedVotes = 0;
       for (const pending of pendingVotes) {
+        if (syncedVotes >= MAX_POLL_SYNC_BATCH) break;
         if (!pending?.choices?.length || !Number.isInteger(Number(pending.satisfaction))) continue;
         await api("poll-vote", {
           lessonId,
+          voteId: pending.voteId,
           choices: pending.choices,
           satisfaction: Number(pending.satisfaction)
         }, true);
+        syncedVotes += 1;
+        const latest = readLocal(LOCAL_POLLS_KEY, {});
+        const current = latest[lessonId];
+        if (!current) continue;
+        const remaining = (Array.isArray(current.pendingVotes) ? current.pendingVotes : [])
+          .filter((entry) => entry.voteId !== pending.voteId);
+        if (!remaining.length) {
+          delete latest[lessonId];
+        } else {
+          const refreshed = {
+            ...current,
+            votes: 0,
+            options: {},
+            satisfaction: 0,
+            satisfactionCounts: {},
+            pendingVotes: remaining
+          };
+          remaining.forEach((entry) => {
+            const rating = Number(entry.satisfaction);
+            if (!Array.isArray(entry.choices) || !Number.isInteger(rating) || rating < 1 || rating > 5) return;
+            refreshed.votes += 1;
+            refreshed.satisfaction += rating;
+            refreshed.satisfactionCounts[rating] = (Number(refreshed.satisfactionCounts[rating]) || 0) + 1;
+            entry.choices.forEach((key) => {
+              refreshed.options[key] = (Number(refreshed.options[key]) || 0) + 1;
+            });
+          });
+          latest[lessonId] = refreshed;
+        }
+        if (!writeLocal(LOCAL_POLLS_KEY, latest)) {
+          console.error("Không thể xóa bình chọn đã đồng bộ khỏi hàng đợi trên thiết bị.");
+          return;
+        }
       }
     } catch (error) {
       console.warn("Chưa đồng bộ được bình chọn đã lưu trên thiết bị:", error.message);
@@ -2821,9 +2887,7 @@
     } finally {
       pollVoteSyncs.delete(lessonId);
     }
-    const latest = readLocal(LOCAL_POLLS_KEY, {});
-    delete latest[lessonId];
-    if (writeLocal(LOCAL_POLLS_KEY, latest)) void renderPollStats(container, lessonId);
+    void renderPollStats(container, lessonId, null, false);
   }
 
   function isBackendUnavailable(error) {
@@ -2832,7 +2896,7 @@
       || error.message.includes("Không kết nối được");
   }
 
-  async function renderPollStats(container, lessonId, liveStats = null) {
+  async function renderPollStats(container, lessonId, liveStats = null, allowApi = true) {
     if (!container?.isConnected) return;
     const renderSequence = Number(container.dataset.renderSequence || 0) + 1;
     container.dataset.renderSequence = String(renderSequence);
@@ -2845,7 +2909,7 @@
     if (liveStats) {
       stats = liveStats;
       writeLocal(statsCacheKey, stats);
-    } else {
+    } else if (allowApi) {
       try {
         stats = await api("poll-stats", { lessonId }, true);
         writeLocal(statsCacheKey, stats);
@@ -2994,22 +3058,24 @@
     subscription = {
       containers: new Set([container]),
       base: {},
-      shards: [],
+      shards: Array.from({ length: POLL_REALTIME_SHARD_COUNT }, () => ({})),
       baseLoaded: false,
-      shardsLoaded: false,
-      migrationStarted: false,
+      compactionComplete: false,
+      compactionStarted: false,
+      compactionInFlight: false,
+      loadedShardIds: new Set(),
       stats: null,
       failed: false,
       unsubscribers: []
     };
     pollStatsSubscriptions.set(lessonId, subscription);
     const publish = () => {
-      if (!subscription.baseLoaded || !subscription.shardsLoaded) return;
+      if (!subscription.baseLoaded || !subscription.compactionComplete
+        || subscription.loadedShardIds.size !== POLL_REALTIME_SHARD_COUNT) return;
       subscription.stats = combinePollStats(subscription.base, subscription.shards);
       for (const target of subscription.containers) {
         if (target.isConnected) {
           void renderPollStats(target, lessonId, subscription.stats);
-          void syncPendingLocalPollVote(lessonId, target);
         }
         else subscription.containers.delete(target);
       }
@@ -3028,14 +3094,27 @@
       pollRef.onSnapshot((snapshot) => {
         subscription.base = snapshot.exists ? snapshot.data() : {};
         subscription.baseLoaded = true;
-        publish();
-      }, onError),
-      pollRef.collection("shards").onSnapshot((snapshot) => {
-        subscription.shards = snapshot.docs.map((shard) => shard.data());
-        subscription.shardsLoaded = true;
+        if (Number(subscription.base.shardsCompactedVersion) >= POLL_SHARD_COMPACTION_VERSION) {
+          subscription.compactionComplete = true;
+        } else if (!subscription.compactionStarted) {
+          subscription.compactionStarted = true;
+          subscription.compactionInFlight = true;
+          void renderPollStats(container, lessonId).finally(() => {
+            subscription.compactionInFlight = false;
+          });
+        }
         publish();
       }, onError)
     );
+    for (let index = 0; index < POLL_REALTIME_SHARD_COUNT; index += 1) {
+      subscription.unsubscribers.push(
+        pollRef.collection("shards").doc(String(index)).onSnapshot((snapshot) => {
+          subscription.shards[index] = snapshot.exists ? snapshot.data() : {};
+          subscription.loadedShardIds.add(index);
+          publish();
+        }, onError)
+      );
+    }
   }
 
   function refreshVisiblePolls() {
@@ -3056,6 +3135,12 @@
         if (subscription && !subscription.failed) {
           subscription.containers.add(stats);
           if (subscription.stats) void renderPollStats(stats, panel.dataset.lessonId, subscription.stats);
+          else if (!subscription.compactionComplete && !subscription.compactionInFlight) {
+            subscription.compactionInFlight = true;
+            void renderPollStats(stats, panel.dataset.lessonId).finally(() => {
+              subscription.compactionInFlight = false;
+            });
+          }
         } else {
           setupPollStatsRealtime(stats, panel.dataset.lessonId);
         }
@@ -3259,9 +3344,11 @@
 
   async function syncPendingLocalFeedback() {
     if (!user) return;
+    if (Date.now() - feedbackSyncLastAttempt < POLL_SYNC_RETRY_INTERVAL_MS) return;
     const pending = readLocal(LOCAL_PENDING_FEEDBACK_KEY, []);
     if (!Array.isArray(pending) || !pending.length) return;
-    for (const item of [...pending]) {
+    feedbackSyncLastAttempt = Date.now();
+    for (const item of pending.slice(0, MAX_FEEDBACK_SYNC_BATCH)) {
       try {
         await api("feedback-submit", { text: item.text });
         const latest = readLocal(LOCAL_PENDING_FEEDBACK_KEY, []);
@@ -3369,7 +3456,7 @@
       const db = window.firebase.firestore();
       feedbackUnsubscribe = db.collection("studyFeedback")
         .orderBy("createdAt", "desc")
-        .limit(40)
+        .limit(20)
         .onSnapshot((snapshot) => {
           receivedSnapshot = true;
           clearTimeout(fallbackTimer);
@@ -3517,7 +3604,7 @@
           if (target.isConnected) void syncPendingLocalPollVote(lessonId, target);
         }
       }
-    }, 60_000);
+    }, POLL_SYNC_RETRY_INTERVAL_MS);
     document.addEventListener("visibilitychange", refreshVisiblePolls);
     document.addEventListener("change", (event) => {
       if (event.target.id === "sf-grade" && !user) app?.setGrade?.(event.target.value);

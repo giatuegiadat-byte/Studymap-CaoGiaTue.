@@ -71,15 +71,19 @@ The public StudyMap feedback poll appears on the home page; optional lesson
 polls appear after a curriculum lesson or practice test. Signed-in learning
 rewards, votes, and learning feedback are recorded in Firestore; leaderboard,
 feedback lists, and poll totals update from Firestore changes without periodic
-API polling. Each
-poll vote is protected by a transaction and written to one of 32 counter
-shards, avoiding a single shared-counter write bottleneck. Votes are
-deduplicated by Firebase UID. Anonymous users cannot submit polls; users must
-sign in with Google or a verified email link to contribute. Each account is
-limited to 50 poll submissions per rolling 24-hour window to protect the service
-from rapid automated activity. If the API is unavailable, a pending vote is
-kept on that browser and retried after sign-in or when the poll loads again; it
-is not shown as a shared vote until the API accepts it. On
+API polling. Each poll vote is protected by a transaction and written to one of
+eight counter shards. Realtime clients listen to those eight shards instead of
+the previous 32. On first stats access after deployment, legacy shard documents
+are compacted into the poll summary document and removed; this one-time
+migration reduces subsequent listener reads. Each submitted ballot is a vote,
+and a ballot may include multiple choices. Retries reuse an idempotency ID so a
+network timeout cannot count the same submission twice. Anonymous users cannot
+submit polls; users must sign in with Google or a verified email link to
+contribute. Each account is limited to 50 poll submissions per rolling 24-hour
+window to protect the service from rapid automated activity. If the API is
+unavailable, pending votes and feedback are kept on that browser and retried
+periodically after sign-in; pending poll votes are not shared until the API
+accepts them. On
 wider screens, the ballot and feedback form sit
 side by side above the poll statistics; narrow screens stack them for easier
 touch use. Feedback text and display names are checked in the browser and

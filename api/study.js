@@ -18,11 +18,14 @@ const {
 let firebaseAdmin;
 let firebaseAdminPromise;
 let FieldValue;
+let FieldPath;
 let getAuth;
 let getFirestore;
 
 const FIREBASE_PROJECT_ID = "studymap-caogiatue-160413";
-const POLL_SHARD_COUNT = 32;
+const POLL_SHARD_COUNT = 8;
+const LEGACY_POLL_SHARD_COUNT = 32;
+const POLL_SHARD_COMPACTION_VERSION = 1;
 const DISPLAY_NAME_MODERATION_VERSION = 2;
 const SAFE_DEFAULT_DISPLAY_NAME = "Học sinh StudyMap";
 const GRADES = new Set(["6", "7", "8", "9"]);
@@ -116,6 +119,7 @@ async function loadFirebaseAdmin() {
       getAuth = authModule.getAuth;
       getFirestore = firestoreModule.getFirestore;
       FieldValue = firestoreModule.FieldValue;
+      FieldPath = firestoreModule.FieldPath;
       return firebaseAdmin;
     }).catch((error) => {
       firebaseAdminPromise = undefined;
@@ -336,7 +340,7 @@ function emptySatisfactionCounts() {
 
 async function recoverSatisfactionCounts(db, lessonId) {
   const votesByUser = new Map();
-  const voterSnapshot = await db.collection("studyPollVoters").get();
+  const voterSnapshot = await db.collection("studyPollVoters").where("lessonId", "==", lessonId).get();
   for (const voter of voterSnapshot.docs) {
     if (!voter.id.endsWith(`_${lessonId}`)) continue;
     const data = voter.data();
@@ -361,6 +365,69 @@ async function recoverSatisfactionCounts(db, lessonId) {
   const counts = emptySatisfactionCounts();
   for (const rating of votesByUser.values()) counts[rating] += 1;
   return counts;
+}
+
+async function compactLegacyPollShards(db, pollRef, lessonId, pollData) {
+  const legacyShardIds = Array.from(
+    { length: LEGACY_POLL_SHARD_COUNT - POLL_SHARD_COUNT },
+    (_, index) => String(index + POLL_SHARD_COUNT)
+  );
+  const legacyCheck = await pollRef.collection("shards")
+    .where(FieldPath.documentId(), "in", legacyShardIds)
+    .limit(1)
+    .get();
+  if (legacyCheck.empty) {
+    await pollRef.set({ shardsCompactedVersion: POLL_SHARD_COMPACTION_VERSION }, { merge: true });
+    return;
+  }
+
+  const recoveredSatisfactionCounts = !pollData.satisfactionCounts
+    ? await recoverSatisfactionCounts(db, lessonId)
+    : null;
+  await db.runTransaction(async (transaction) => {
+    const pollSnapshot = await transaction.get(pollRef);
+    const shardRefs = legacyShardIds.map((id) => pollRef.collection("shards").doc(id));
+    const shards = await Promise.all(shardRefs.map((ref) => transaction.get(ref)));
+    const data = pollSnapshot.exists ? pollSnapshot.data() : {};
+    if (Number(data.shardsCompactedVersion) >= POLL_SHARD_COMPACTION_VERSION) {
+      return;
+    }
+
+    const legacyShards = shards;
+    const counts = { ...(data.counts || {}) };
+    let satisfactionCounts = data.satisfactionCounts
+      ? { ...data.satisfactionCounts }
+      : recoveredSatisfactionCounts ? { ...recoveredSatisfactionCounts } : null;
+    let votes = Math.max(0, Number(data.votes) || 0);
+    let satisfactionTotal = Math.max(0, Number(data.satisfactionTotal) || 0);
+    for (const shardSnapshot of legacyShards) {
+      if (!shardSnapshot.exists) continue;
+      const shard = shardSnapshot.data();
+      votes += Math.max(0, Number(shard.votes) || 0);
+      satisfactionTotal += Math.max(0, Number(shard.satisfactionTotal) || 0);
+      for (const key of POLL_OPTIONS) {
+        counts[key] = (Number(counts[key]) || 0) + Math.max(0, Number(shard.counts?.[key]) || 0);
+      }
+      if (satisfactionCounts || shard.satisfactionCounts) {
+        satisfactionCounts = satisfactionCounts || emptySatisfactionCounts();
+        for (const rating of [1, 2, 3, 4, 5]) {
+          satisfactionCounts[rating] = (Number(satisfactionCounts[rating]) || 0)
+            + Math.max(0, Number(shard.satisfactionCounts?.[rating]) || 0);
+        }
+      }
+    }
+
+    transaction.set(pollRef, {
+      votes,
+      counts,
+      satisfactionTotal,
+      ...(satisfactionCounts ? { satisfactionCounts } : {}),
+      shardsCompactedVersion: POLL_SHARD_COMPACTION_VERSION
+    }, { merge: true });
+    legacyShards.forEach((shardSnapshot) => {
+      if (shardSnapshot.exists) transaction.delete(shardSnapshot.ref);
+    });
+  });
 }
 
 function defaultProfile(uid, displayName, grade, legacyGems) {
@@ -536,10 +603,13 @@ async function handler(req, res) {
     if (action === "poll-stats") {
       const lessonId = validDocumentId(req.body.lessonId) ? req.body.lessonId : "general";
       const pollRef = db.collection("studyPolls").doc(lessonId);
-      const [snapshot, shardSnapshot] = await Promise.all([
-        pollRef.get(),
-        pollRef.collection("shards").get()
-      ]);
+      let snapshot = await pollRef.get();
+      const pollData = snapshot.exists ? snapshot.data() : {};
+      if (Number(pollData.shardsCompactedVersion) < POLL_SHARD_COMPACTION_VERSION) {
+        await compactLegacyPollShards(db, pollRef, lessonId, pollData);
+        snapshot = await pollRef.get();
+      }
+      const shardSnapshot = await pollRef.collection("shards").get();
       const data = snapshot.exists ? snapshot.data() : {};
       const shardData = shardSnapshot.docs.map((shard) => shard.data());
       const sumField = (field) => shardData.reduce((total, shard) => total + Math.max(0, Number(shard[field]) || 0), 0);
@@ -567,25 +637,6 @@ async function handler(req, res) {
           + shardData.reduce((total, shard) => total + Math.max(0, Number(shard.satisfactionCounts?.[rating]) || 0), 0);
       }
       const satisfactionTotal = Math.max(0, Number(data.satisfactionTotal) || 0) + sumField("satisfactionTotal");
-      let myVote = null;
-      if (uid) {
-        const [voterSnapshot, legacySnapshot] = await Promise.all([
-          db.collection("studyPollVoters").doc(`${uid}_${lessonId}`).get(),
-          db.collection("studyPollVotes").doc(`${uid}_${lessonId}`).get()
-        ]);
-        const voteData = voterSnapshot.exists ? voterSnapshot.data() : (legacySnapshot.exists ? legacySnapshot.data() : null);
-        if (voteData) {
-          const voteSatisfaction = Number(voteData.satisfaction);
-          myVote = {
-            choices: Array.isArray(voteData.choices)
-              ? [...new Set(voteData.choices.filter((choice) => POLL_OPTIONS.has(choice)))]
-              : [],
-            satisfaction: Number.isInteger(voteSatisfaction) && voteSatisfaction >= 1 && voteSatisfaction <= 5
-              ? voteSatisfaction
-              : null
-          };
-        }
-      }
       return json(res, 200, {
         votes,
         satisfactionTotal,
@@ -594,13 +645,12 @@ async function handler(req, res) {
           rating,
           Math.max(0, Number(satisfactionCounts[rating]) || 0)
         ])),
-        options: Object.fromEntries([...POLL_OPTIONS].map((key) => [key, Math.max(0, Number(counts[key]) || 0)])),
-        myVote
+        options: Object.fromEntries([...POLL_OPTIONS].map((key) => [key, Math.max(0, Number(counts[key]) || 0)]))
       });
     }
 
     if (action === "feedback-list") {
-      const snapshot = await db.collection("studyFeedback").orderBy("createdAt", "desc").limit(40).get();
+      const snapshot = await db.collection("studyFeedback").orderBy("createdAt", "desc").limit(20).get();
       return json(res, 200, {
         feedback: snapshot.docs.map((item) => ({
           text: item.data().text,
@@ -1064,11 +1114,17 @@ async function handler(req, res) {
         return json(res, 400, { error: "Chọn ít nhất một điểm yêu thích và mức độ hài lòng từ 1 đến 5." });
       }
       const pollRef = db.collection("studyPolls").doc(lessonId);
-      const voterRef = db.collection("studyPollVoters").doc(`${uid}_${lessonId}_${now}`);
+      const now = Date.now();
+      const requestedVoteId = req.body.voteId;
+      const voteId = typeof requestedVoteId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedVoteId)
+        ? requestedVoteId
+        : crypto.randomUUID();
+      const voterRef = db.collection("studyPollVoters").doc(voteId);
       const rateLimitRef = db.collection("studyPollRateLimits").doc(uid);
       const shardRef = pollRef.collection("shards").doc(String(crypto.randomInt(POLL_SHARD_COUNT)));
-      const now = Date.now();
       const result = await db.runTransaction(async (transaction) => {
+        const existingVote = await transaction.get(voterRef);
+        if (existingVote.exists) return { duplicate: true };
         const [rateLimit, shard] = await Promise.all([
           transaction.get(rateLimitRef),
           transaction.get(shardRef)
@@ -1091,7 +1147,7 @@ async function handler(req, res) {
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
         transaction.set(voterRef, {
-          uid, lessonId, choices, satisfaction,
+          uid, lessonId, voteId, choices, satisfaction,
           shardId: shardRef.id, createdAt: FieldValue.serverTimestamp()
         });
         transaction.set(rateLimitRef, {
@@ -1101,7 +1157,7 @@ async function handler(req, res) {
         return { accepted: true };
       });
       if (result.rateLimited) return json(res, 429, { error: "Bạn đã gửi tối đa 50 bình chọn trong 24 giờ gần đây. Hãy thử lại sau nhé." });
-      return json(res, 200, { ok: true });
+      return json(res, 200, { ok: true, duplicate: Boolean(result.duplicate) });
     }
 
     if (action === "feedback-submit") {
@@ -1417,6 +1473,9 @@ async function handler(req, res) {
   } catch (error) {
     console.error("StudyMap API error:", error);
     const errorMessage = error instanceof Error ? error.message : String(error);
+    if (error?.code === 8 || error?.code === "8" || errorMessage.includes("RESOURCE_EXHAUSTED")) {
+      return json(res, 503, { error: "Firestore đang tạm hết hạn mức. Dữ liệu đã lưu trên thiết bị sẽ được thử đồng bộ lại sau." });
+    }
     if (errorMessage.includes("FIREBASE_SERVICE_ACCOUNT")
       || errorMessage.includes("Service account")
       || errorMessage.includes("private_key")
