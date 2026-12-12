@@ -2,10 +2,9 @@
 
 StudyMap is a static HTML/CSS/JavaScript application served by Vercel. There is
 no front-end bundler or compile step. Vercel also deploys the Node.js handlers
-under `api/`; `api/study.js` uses Firebase Admin for authenticated rewards,
-leaderboard writes, public lesson polls, limited items, and farm transactions.
-The browser sends authenticated feedback through the Admin API and listens
-for public feedback, leaderboard, and signed-in profile changes in real time.
+under `api/`; the browser uses Firebase Authentication for sign-in and sends
+cloud data requests through the Admin API. Public shared data uses Supabase
+first, with Firebase as a server-side fallback where the API supports it.
 
 ## Firebase setup
 
@@ -37,45 +36,35 @@ service-account private key in that file or in any other browser asset.
    `studymap-caogiatue-160413`. If the service-account JSON contains escaped
    `\n` sequences in `private_key`, the API converts them to PEM newlines.
    Never commit the service-account JSON or its private key.
-5. Deploy `firestore.rules` to the same Firebase project. Public clients may
-   read leaderboard and feedback entries; feedback creation and all profile,
-   score, reward, and leaderboard writes go through the Admin API. Profile
-   reads are limited to the owner. Publish rules after every change with
+5. Keep `firestore.rules` deployed for the server-side Firebase fallback and
+   authenticated transactions. Browser clients no longer load the Firestore
+   Web SDK or read Firestore directly. Publish rules after every change with
    `firebase deploy --only firestore:rules`.
-   The leaderboard and feedback use Firestore `onSnapshot` listeners, so the
-   deployed rules must allow public reads of `studyWeeklyLeaderboards` entries
-   and `studyFeedback` documents for live updates to reach signed-out visitors.
-   Poll totals also use public read-only listeners on
-   `studyPolls/{lessonId}/shards/{shardId}`; the rules above include this path.
    Deploy the Firestore composite index for weekly rankings with
    `firebase deploy --only firestore:rules,firestore:indexes`. Weekly rankings
    sort by points descending; when points are equal, the earlier verified
    correct-answer timestamp (`updatedAt`) ranks first.
 
-The existing Firebase browser configuration and existing user/attempt
-permissions remain in place. When the Vercel Admin variables are missing, the
+Firebase Authentication remains required for sign-in and server-side token
+verification. When the Vercel Admin variables are missing, the
 site still serves and keeps local learning data; cross-account rankings,
 shared polls, server-checked store transactions, and farm synchronization
 report that the server is unavailable instead of treating a failed request as
 a successful cloud write.
 
-Public leaderboard reads and feedback-list reads use the Firebase Web SDK
-directly so they can subscribe to Firestore changes without depending on the
-Vercel API. The Vercel API remains required for authenticated score/reward and
-leaderboard writes. If `/api/study` returns a Vercel
+Public leaderboard, feedback, and poll reads use Supabase realtime and the
+StudyMap API; the browser no longer creates Firestore listeners. The Vercel API
+remains required for authenticated score/reward and leaderboard writes. If
+`/api/study` returns a Vercel
 `FUNCTION_INVOCATION_FAILED` page, check the Vercel Function Logs, verify the
 project uses Node.js 22, and confirm the Firebase Admin environment variables
 above are set for the Production environment before redeploying.
 
 The public StudyMap feedback poll appears on the home page; optional lesson
-polls appear after a curriculum lesson or practice test. Signed-in learning
-rewards, votes, and learning feedback are recorded in Firestore; leaderboard,
-feedback lists, and poll totals update from Firestore changes without periodic
-API polling. Each poll vote is protected by a transaction and written to one of
-eight counter shards. Realtime clients listen to those eight shards instead of
-the previous 32. On first stats access after deployment, legacy shard documents
-are compacted into the poll summary document and removed; this one-time
-migration reduces subsequent listener reads. Each submitted ballot is a vote,
+polls appear after a curriculum lesson or practice test. Votes and feedback
+are written to Supabase first, with Firebase fallback for definitive
+pre-commit failures. Public lists and poll totals use Supabase first; the API
+can read and import legacy Firestore rows when needed. Each submitted ballot is a vote,
 and a ballot may include multiple choices. Retries reuse an idempotency ID so a
 network timeout cannot count the same submission twice. Anonymous users cannot
 submit polls; users must sign in with Google or a verified email link to

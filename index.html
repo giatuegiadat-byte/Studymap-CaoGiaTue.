@@ -413,7 +413,6 @@
     onerror="window.__studyMapMathJaxFailed=true; if(window.hienThiCongThucFallback) window.hienThiCongThucFallback()"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
     onload="window.dispatchEvent(new Event('studyMapSupabaseReady'))"></script>
   <script src="firebase-config.js?v=20261212-supabase-migration-v1"></script>
@@ -426,7 +425,6 @@
         window.studyMapApp = {
           getFirebase: function () {
             return {
-              db: window.firebase.firestore(),
               auth: window.firebase.auth()
             };
           }
@@ -515,8 +513,8 @@
   </div>
 
   <script src="data/question-bank.js?v=20261212-server-grading"></script>
-  <script src="script.js?v=20261212-server-answer-validation"></script>
+  <script src="script.js?v=20261212-supabase-first-client-v1"></script>
   <script src="farm-catalog.js?v=20261212-animal-breeding"></script>
-  <script src="study-features.js?v=20261212-supabase-realtime-v20"></script>
+  <script src="study-features.js?v=20261212-supabase-first-client-v1"></script>
 </body>
 </html>

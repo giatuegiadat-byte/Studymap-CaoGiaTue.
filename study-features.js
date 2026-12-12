@@ -124,17 +124,13 @@
   let leaderboardListenerKey = "";
   let leaderboardSnapshotCache = null;
   let leaderboardRefreshTimer = null;
-  let leaderboardLegacyUnsubscribe = null;
-  let leaderboardLegacyListenerKey = "";
   let rewardQueue = Promise.resolve();
   let feedbackUnsubscribe = null;
-  let feedbackLegacyUnsubscribe = null;
   let publicFeedbackSnapshot = null;
   let publicFeedbackWarning = "";
   let feedbackRefreshTimer = null;
   let feedbackRefreshInFlight = false;
   let feedbackRefreshRequested = false;
-  let profileUnsubscribe = null;
   let initialized = false;
 
   function node(tag, text, className) {
@@ -221,45 +217,6 @@
     return monday.toISOString().slice(0, 10);
   }
 
-  function stopLegacyLeaderboardRealtime() {
-    leaderboardLegacyUnsubscribe?.();
-    leaderboardLegacyUnsubscribe = null;
-    leaderboardLegacyListenerKey = "";
-  }
-
-  function watchLegacyLeaderboard(db, week, scope) {
-    const listenerKey = `${week}_${scope}`;
-    if (leaderboardLegacyUnsubscribe && leaderboardLegacyListenerKey === listenerKey) return;
-    stopLegacyLeaderboardRealtime();
-    const query = db.collection("studyWeeklyLeaderboards").doc(`${listenerKey}`)
-      .collection("entries")
-      .orderBy("points", "desc")
-      .limit(30);
-    leaderboardLegacyListenerKey = listenerKey;
-    leaderboardLegacyUnsubscribe = query.onSnapshot(() => {
-      if (weekKey() === week && document.getElementById("sf-board-scope")?.value === scope) {
-        void loadLeaderboardFromApi(scope);
-      }
-    }, (error) => {
-      console.warn("Không thiết lập được realtime bảng xếp hạng Firestore cũ:", error);
-    });
-  }
-
-  function stopLegacyFeedbackRealtime() {
-    feedbackLegacyUnsubscribe?.();
-    feedbackLegacyUnsubscribe = null;
-  }
-
-  function watchLegacyFeedback(db) {
-    if (feedbackLegacyUnsubscribe) return;
-    feedbackLegacyUnsubscribe = db.collection("studyFeedback")
-      .orderBy("createdAt", "desc")
-      .limit(20)
-      .onSnapshot(() => { void refreshPublicFeedback(); }, (error) => {
-        console.warn("Không thiết lập được realtime góp ý Firestore cũ:", error);
-      });
-  }
-
   async function readSupabaseLeaderboard(scope) {
     const supabase = getSupabaseClient();
     if (!supabase) return null;
@@ -275,7 +232,7 @@
     if (error) throw error;
     const weekEndsAt = new Date(`${week}T00:00:00.000Z`);
     weekEndsAt.setUTCDate(weekEndsAt.getUTCDate() + 7);
-    let entries = (Array.isArray(data) ? data : []).map((row) => ({
+    const entries = (Array.isArray(data) ? data : []).map((row) => ({
       uid: row.firebase_uid,
       displayName: row.display_name || "Học sinh StudyMap",
       grade: row.grade || "",
@@ -285,38 +242,6 @@
       points: Math.max(0, Number(row.points) || 0),
       updatedAt: Date.parse(row.updated_at) || 0
     }));
-    const db = window.firebase?.firestore?.();
-    if (entries.length < 30) {
-      try {
-        if (db) {
-          const legacy = await db.collection("studyWeeklyLeaderboards").doc(`${week}_${scope}`)
-            .collection("entries")
-            .orderBy("points", "desc")
-            .limit(30)
-            .get();
-          const knownUids = new Set(entries.map((entry) => entry.uid));
-          entries.push(...legacy.docs.map((doc) => {
-            const row = doc.data();
-            return {
-              uid: doc.id,
-              displayName: row.displayName || "Học sinh StudyMap",
-              grade: row.grade || "",
-              avatar: row.avatar || "default",
-              pet: row.pet || "",
-              frame: row.frame === "rainbow" ? "rainbow" : "",
-              points: Math.max(0, Number(row.points) || 0),
-              updatedAt: row.updatedAt?.toMillis?.() || 0
-            };
-          }).filter((entry) => !knownUids.has(entry.uid)));
-          entries.sort(compareLeaderboardEntries);
-          watchLegacyLeaderboard(db, week, scope);
-        }
-      } catch (legacyError) {
-        console.warn("Không đọc được bảng xếp hạng Firestore cũ:", legacyError);
-      }
-    } else {
-      stopLegacyLeaderboardRealtime();
-    }
     return {
       entries,
       week,
@@ -333,67 +258,7 @@
       .eq("lesson_id", lessonId)
       .maybeSingle();
     if (error) throw error;
-    if (!data) {
-      try {
-        const db = window.firebase?.firestore?.();
-        if (db) {
-          const ref = db.collection("studyPolls").doc(lessonId);
-          const subscription = pollStatsSubscriptions.get(lessonId);
-          if (subscription && !subscription.legacyUnsubscribers.length) {
-            const refreshLegacy = () => {
-              subscription.containers.forEach((target) => {
-                if (target.isConnected) void renderPollStats(target, lessonId);
-              });
-            };
-            subscription.legacyUnsubscribers.push(
-              ref.onSnapshot(refreshLegacy, (legacyError) => {
-                console.warn("Realtime bình chọn Firestore cũ bị gián đoạn:", legacyError);
-              }),
-              ref.collection("shards").onSnapshot(refreshLegacy, (legacyError) => {
-                console.warn("Realtime thống kê phân mảnh Firestore cũ bị gián đoạn:", legacyError);
-              })
-            );
-          }
-          const [snapshot, shards] = await Promise.all([
-            ref.get(),
-            ref.collection("shards").get()
-          ]);
-          if (snapshot.exists || !shards.empty) {
-            const stored = snapshot.exists ? snapshot.data() : {};
-            const shardRows = shards.docs.map((item) => item.data());
-            const total = (field) => shardRows.reduce((sum, item) =>
-              sum + Math.max(0, Number(item[field]) || 0), 0);
-            const satisfactionCounts = { ...(stored.satisfactionCounts || {}) };
-            const options = { ...(stored.counts || {}) };
-            [1, 2, 3, 4, 5].forEach((rating) => {
-              satisfactionCounts[rating] = Math.max(0, Number(satisfactionCounts[rating]) || 0)
-                + shardRows.reduce((sum, item) =>
-                  sum + Math.max(0, Number(item.satisfactionCounts?.[rating]) || 0), 0);
-            });
-            Object.keys(OPTION_LABELS).forEach((key) => {
-              options[key] = Math.max(0, Number(options[key]) || 0)
-                + shardRows.reduce((sum, item) =>
-                  sum + Math.max(0, Number(item.counts?.[key]) || 0), 0);
-            });
-            const votes = Math.max(0, Number(stored.votes) || 0) + total("votes");
-            const satisfactionTotal = Math.max(0, Number(stored.satisfactionTotal) || 0)
-              + total("satisfactionTotal");
-            return {
-              votes,
-              satisfactionTotal,
-              satisfaction: votes ? Math.round(satisfactionTotal / votes) : 0,
-              satisfactionCounts,
-              options
-            };
-          }
-        }
-      } catch (legacyError) {
-        console.warn("Không đọc được thống kê bình chọn Firestore cũ:", legacyError);
-        return null;
-      }
-    }
-    const subscription = pollStatsSubscriptions.get(lessonId);
-    subscription?.legacyUnsubscribers.splice(0).forEach((unsubscribe) => unsubscribe());
+    if (!data) return null;
     const votes = Math.max(0, Number(data?.votes) || 0);
     const satisfactionTotal = Math.max(0, Number(data?.satisfaction_total) || 0);
     return {
@@ -425,33 +290,6 @@
       displayName: item.display_name || "Học sinh StudyMap",
       createdAt: item.created_at || ""
     }));
-    const db = window.firebase?.firestore?.();
-    if (feedback.length < 20) {
-      try {
-        if (db) {
-          const legacy = await db.collection("studyFeedback")
-            .orderBy("createdAt", "desc")
-            .limit(20)
-            .get();
-          const knownFeedback = new Set(feedback.map((item) => `${item.displayName}\u0000${item.text}`));
-          feedback.push(...legacy.docs.map((doc) => {
-            const item = doc.data();
-            return {
-              text: item.text,
-              displayName: item.displayName || "Học sinh StudyMap",
-              createdAt: item.createdAt?.toDate?.().toISOString() || ""
-            };
-          }).filter((item) => !knownFeedback.has(`${item.displayName}\u0000${item.text}`)));
-          feedback.sort((left, right) =>
-            (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0));
-          watchLegacyFeedback(db);
-        }
-      } catch (legacyError) {
-        console.warn("Không đọc được góp ý Firestore cũ:", legacyError);
-      }
-    } else {
-      stopLegacyFeedbackRealtime();
-    }
     return feedback;
   }
 
@@ -550,6 +388,8 @@
       }
       return result;
     }
+
+    throw new Error("Hành động StudyMap chưa được đăng ký qua API máy chủ.");
 
     if (action === "leaderboard") {
       const scope = data.scope;
@@ -1266,10 +1106,6 @@
     const generation = ++userGeneration;
     leaderboardRequestSequence += 1;
     farmRequestSequence += 1;
-    if (profileUnsubscribe) {
-      profileUnsubscribe();
-      profileUnsubscribe = null;
-    }
     user = nextUser || null;
     auth = currentAuth();
     profile = null;
@@ -1281,7 +1117,6 @@
       await loadFarm();
       return;
     }
-    setupProfileRealtime(user.uid);
     showNotice("Đang tải hồ sơ và phần thưởng đồng bộ…");
     try {
       const result = await api("profile-get", {
@@ -1290,6 +1125,10 @@
       });
       if (generation !== userGeneration) return;
       profile = result.profile;
+      const gradeSelect = document.getElementById("khoi-hoc");
+      if (gradeSelect && ["6", "7", "8", "9"].includes(String(profile.grade))) {
+        gradeSelect.value = String(profile.grade);
+      }
       if (!profile.pet && app?.getState?.().pet) {
         profile.pet = app.getState().pet;
         void updateQuickProfile({ pet: profile.pet });
@@ -1449,7 +1288,6 @@
     leaderboardUnsubscribe?.();
     clearInterval(leaderboardRefreshTimer);
     leaderboardUnsubscribe = null;
-    stopLegacyLeaderboardRealtime();
     leaderboardListenerKey = listenerKey;
     leaderboardSnapshotCache = null;
     const refresh = () => {
@@ -3314,7 +3152,6 @@
       containers: new Set([container]),
       stats: null,
       failed: false,
-      legacyUnsubscribers: [],
       baseLoaded: true,
       compactionComplete: true,
       compactionInFlight: false,
@@ -3355,7 +3192,6 @@
     if (document.visibilityState !== "visible") {
       for (const [lessonId, subscription] of pollStatsSubscriptions) {
         subscription.unsubscribers.forEach((unsubscribe) => unsubscribe());
-        subscription.legacyUnsubscribers.splice(0).forEach((unsubscribe) => unsubscribe());
         pollStatsSubscriptions.delete(lessonId);
       }
       return;
@@ -3387,7 +3223,6 @@
       }
       if (!activeLessonIds.has(lessonId) || !subscription.containers.size) {
         subscription.unsubscribers.forEach((unsubscribe) => unsubscribe());
-        subscription.legacyUnsubscribers.splice(0).forEach((unsubscribe) => unsubscribe());
         pollStatsSubscriptions.delete(lessonId);
       }
     }
@@ -3913,10 +3748,6 @@
       if (firebaseUser && !firebaseUser.isAnonymous) {
         void setUser(firebaseUser);
       } else {
-        if (profileUnsubscribe) {
-          profileUnsubscribe();
-          profileUnsubscribe = null;
-        }
         user = null;
         profile = null;
         profile = localProfile();

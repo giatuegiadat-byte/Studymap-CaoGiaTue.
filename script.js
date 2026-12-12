@@ -663,7 +663,6 @@ let cauHoiDangSua = -1;
 let tiengAnMuted = false;
 let boPhatAmAnMung = null;
 let firebaseAuth = null;
-let firebaseDb = null;
 let baiLamCaNhan = [];
 const EMAIL_LINK_STORAGE_KEY = "studymap-email-link-signin";
 const trangChu = document.getElementById("trang-chu");
@@ -887,19 +886,6 @@ async function dangXuatGoogle() {
   }
 }
 
-async function capNhatHoSoFirebase(user, khoi) {
-  if (!firebaseDb || !user || !["6", "7", "8", "9"].includes(khoi)) return;
-  try {
-    await firebaseDb.collection("users").doc(user.uid).set({
-      khoi,
-      capNhatLuc: new Date().toISOString()
-    }, { merge: true });
-  } catch (error) {
-    console.error("Không lưu được hồ sơ học tập:", error);
-    capNhatTrangThaiTaiKhoan(`Không lưu được hồ sơ: ${error.message}`, true);
-  }
-}
-
 async function napTienDoFirebase(user) {
   const theHeTaiKhoan = ++taiKhoanNapTheHe;
   taiKhoanDangNhap = user;
@@ -925,50 +911,19 @@ async function napTienDoFirebase(user) {
     return;
   }
 
-  capNhatTrangThaiTaiKhoan(`Đang tải lộ trình cho ${user.displayName || user.email || "tài khoản của bạn"}…`);
-  try {
-    const profile = await firebaseDb.collection("users").doc(user.uid).get();
-    if (theHeTaiKhoan !== taiKhoanNapTheHe) return;
-    const profileData = profile.exists ? profile.data() : {};
-    const savedGrade = profileData.khoi;
-    if (["6", "7", "8", "9"].includes(savedGrade)) {
-      document.getElementById("khoi-hoc").value = savedGrade;
-    }
-    if (profileData.gameState && typeof profileData.gameState === "object") {
-      localStorage.setItem(khoaChuoiHocHienTai(), JSON.stringify({
-        ...trangThaiChuoiMacDinh(),
-        ...profileData.gameState,
-        claimed: profileData.gameState.claimed || {}
-      }));
-    } else {
-      saveChuoiHoc(readChuoiHoc());
-    }
-    renderChuoiHoc(readChuoiHoc());
-    const snapshots = await firebaseDb.collection("users").doc(user.uid)
-      .collection("attempts").orderBy("thoiGian", "desc").limit(500).get();
-    if (theHeTaiKhoan !== taiKhoanNapTheHe) return;
-    baiLamCaNhan = snapshots.docs.map((snapshot) => snapshot.data());
-    ghiLuuTru(khoaBaiLamHienTai(), baiLamCaNhan);
-    moPopupPetNeuCan(user);
-    capNhatTrangThaiTaiKhoan(`Đã đăng nhập: ${user.displayName || user.email}. Hồ sơ và phần thưởng được quản lý an toàn; lịch sử bài làm lưu trên thiết bị này.`);
-    veLoTrinhCaNhan(baiLamCaNhan);
-    window.studyMapFeatures?.setUser(user);
-  } catch (error) {
-    if (theHeTaiKhoan !== taiKhoanNapTheHe) return;
-    console.error("Không tải được lộ trình cá nhân từ Firebase:", error);
-    baiLamCaNhan = docLuuTru(khoaBaiLamHienTai(), []);
-    renderChuoiHoc(readChuoiHoc());
-    moPopupPetNeuCan(user);
-    capNhatTrangThaiTaiKhoan(`Không tải được dữ liệu đám mây: ${error.message}. Kiểm tra Firestore Rules; tiến độ cục bộ vẫn được giữ.`, true);
-    veLoTrinhCaNhan(Array.isArray(baiLamCaNhan) ? baiLamCaNhan : []);
-    window.studyMapFeatures?.setUser(user);
-  }
+  baiLamCaNhan = docLuuTru(khoaBaiLamHienTai(), []);
+  renderChuoiHoc(readChuoiHoc());
+  moPopupPetNeuCan(user);
+  capNhatTrangThaiTaiKhoan(`Đã đăng nhập: ${user.displayName || user.email}. Lịch sử bài làm được lưu trên thiết bị này.`);
+  veLoTrinhCaNhan(Array.isArray(baiLamCaNhan) ? baiLamCaNhan : []);
+  window.studyMapFeatures?.setUser(user);
+  if (theHeTaiKhoan !== taiKhoanNapTheHe) return;
 }
 
 async function khoiTaoFirebase() {
   const config = window.studyMapFirebaseConfig;
   if (!laFirebaseConfigHopLe(config) || !window.firebase?.initializeApp
-    || !window.firebase.auth || !window.firebase.firestore) {
+    || !window.firebase.auth) {
     capNhatTrangThaiTaiKhoan("Lộ trình vẫn hoạt động cục bộ. Để đăng nhập và đồng bộ, cần kết nối Firebase trước.");
     veLoTrinhCaNhan(docLuuTru(keyBaiLam, []));
     return;
@@ -977,7 +932,6 @@ async function khoiTaoFirebase() {
   try {
     const app = window.firebase.apps.length ? window.firebase.app() : window.firebase.initializeApp(config);
     firebaseAuth = app.auth();
-    firebaseDb = app.firestore();
     const loginButton = document.getElementById("nut-dang-nhap-google");
     const emailLoginButton = document.getElementById("nut-dang-nhap-email");
     loginButton.disabled = true;
@@ -1024,11 +978,11 @@ window.studyMapApp = {
     renderChuoiHoc(state);
     setPetCompanion(state, "vui", state.pet ? `Mình là ${state.petName}, cùng học nhé!` : "Hẹn gặp lại bạn đồng hành nhé!");
   },
-  getFirebase: () => ({ auth: firebaseAuth, db: firebaseDb }),
+  getFirebase: () => ({ auth: firebaseAuth }),
   setGrade: (grade) => {
     if (!["6", "7", "8", "9"].includes(String(grade))) return;
     document.getElementById("khoi-hoc").value = String(grade);
-    if (taiKhoanDangNhap) void capNhatHoSoFirebase(taiKhoanDangNhap, String(grade));
+    if (taiKhoanDangNhap) window.studyMapFeatures?.gradeChanged(String(grade));
   },
   setHeartCount: (hearts) => {
     const state = readChuoiHoc();
@@ -3185,7 +3139,6 @@ document.getElementById("nut-dang-xuat-google").addEventListener("click", dangXu
 document.getElementById("khoi-hoc").addEventListener("change", () => {
   veLoTrinhCaNhan(taiKhoanDangNhap ? baiLamCaNhan : docLuuTru(keyBaiLam, []));
   const grade = document.getElementById("khoi-hoc").value;
-  if (taiKhoanDangNhap) capNhatHoSoFirebase(taiKhoanDangNhap, grade);
   window.studyMapFeatures?.gradeChanged(grade);
 });
 const phienBanNganHang = napNganHangDaLuu();
