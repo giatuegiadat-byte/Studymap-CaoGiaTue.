@@ -128,8 +128,6 @@
   let leaderboardUnsubscribe = null;
   let leaderboardListenerKey = "";
   let leaderboardSnapshotCache = null;
-  let socialState = { friends: [], incoming: [], outgoing: [] };
-  let socialRequestSequence = 0;
   let leaderboardRefreshTimer = null;
   const leaderboardRequestsInFlight = new Set();
   let rewardQueue = Promise.resolve();
@@ -329,13 +327,7 @@
       "poll-vote",
       "poll-stats",
       "feedback-submit",
-      "feedback-list",
-      "friends-search",
-      "friends-list",
-      "friends-request",
-      "friends-accept",
-      "friends-reject",
-      "friends-block"
+      "feedback-list"
     ]);
     const accountMutationActions = new Set([
       "profile-update",
@@ -716,16 +708,6 @@
         </details>
       </section>
       <p class="sf-status" id="sf-status" aria-live="polite"></p>
-      <section class="sf-social-card" aria-labelledby="sf-social-title">
-        <header class="sf-social-heading"><div><span aria-hidden="true">👥</span><div><h4 id="sf-social-title">Bạn bè</h4><p>Tìm người dùng theo đúng tên hiển thị và quản lý lời mời kết bạn.</p></div></div><button class="nut-phu" id="sf-social-refresh" type="button">↻ Làm mới</button></header>
-        <div class="sf-social-search">
-          <label for="sf-social-name">Tìm chính xác theo tên hiển thị</label>
-          <div><input id="sf-social-name" maxlength="40" autocomplete="off" placeholder="Nhập đúng tên hồ sơ"><button class="nut-chinh" id="sf-social-search" type="button">Tìm bạn</button></div>
-          <small>Chỉ hiện tên và khối học. Không tìm theo email.</small>
-        </div>
-        <p class="sf-social-status" id="sf-social-status" aria-live="polite"></p>
-        <div class="sf-social-columns"><div><h5>Lời mời đến</h5><ul class="sf-social-list" id="sf-social-incoming"></ul><h5>Đã gửi</h5><ul class="sf-social-list" id="sf-social-outgoing"></ul><h5>Bạn bè</h5><ul class="sf-social-list" id="sf-social-friends"></ul></div></div>
-      </section>
       <button class="sf-farm-entry" id="sf-open-farm" type="button">
         <span class="sf-farm-entry-art" aria-hidden="true"><i>🌤️</i><b>🌱</b><em>🐓</em></span>
         <span class="sf-farm-entry-copy"><small>GÓC THƯ GIÃN · CHĂM CÂY, NUÔI VẬT</small><strong>Khu vườn của mình</strong><span>Gieo hạt, chăm sóc vườn cây và gặp những người bạn nông trại.</span></span>
@@ -807,14 +789,6 @@
     document.body.append(farmPage);
     createSelectOptions();
     document.getElementById("sf-save-profile").addEventListener("click", saveProfile);
-    document.getElementById("sf-social-search").addEventListener("click", searchSocialUsers);
-    document.getElementById("sf-social-name").addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        void searchSocialUsers();
-      }
-    });
-    document.getElementById("sf-social-refresh").addEventListener("click", loadSocial);
     document.getElementById("sf-board-scope").addEventListener("change", () => {
       leaderboardPage = 0;
       setupLeaderboardRealtime();
@@ -879,161 +853,6 @@
       option.value = key;
       pet.append(option);
     });
-  }
-
-  function socialNotice(message, isError = false) {
-    const target = document.getElementById("sf-social-status");
-    if (!target) return;
-    target.textContent = message;
-    target.classList.toggle("is-error", isError);
-  }
-
-  function socialButton(label, action, className = "nut-phu") {
-    const button = node("button", label, className);
-    button.type = "button";
-    button.addEventListener("click", action);
-    return button;
-  }
-
-  function renderSocialList(id, items, kind) {
-    const list = document.getElementById(id);
-    if (!list) return;
-    list.replaceChildren();
-    if (!items.length) {
-      list.append(node("li", kind === "friends" ? "Chưa có bạn bè." : "Chưa có lời mời.", "sf-social-empty"));
-      return;
-    }
-    items.forEach((item) => {
-      const row = node("li", undefined, "sf-social-person");
-      const details = node("span", undefined, "sf-social-person-info");
-      details.append(
-        node("strong", item.displayName || "Học sinh StudyMap"),
-        node("small", item.grade ? `Lớp ${item.grade}` : "Thành viên StudyMap")
-      );
-      row.append(details);
-      if (kind === "incoming") {
-        row.append(
-          socialButton("Chấp nhận", async () => {
-            try {
-              await api("friends-accept", { requestId: item.requestId });
-              socialNotice("Đã chấp nhận lời mời kết bạn.");
-              await loadSocial();
-            } catch (error) {
-              socialNotice(error.message, true);
-            }
-          }, "nut-chinh"),
-          socialButton("Từ chối", async () => {
-            try {
-              await api("friends-reject", { requestId: item.requestId });
-              await loadSocial();
-            } catch (error) {
-              socialNotice(error.message, true);
-            }
-          }),
-          socialButton("Chặn", async () => {
-            try {
-              await api("friends-block", { targetId: item.id });
-              socialNotice("Đã chặn tài khoản này.");
-              await loadSocial();
-            } catch (error) {
-              socialNotice(error.message, true);
-            }
-          })
-        );
-      } else if (kind === "outgoing") {
-        row.append(node("small", "Đang chờ xác nhận"));
-      } else {
-        row.append(
-          socialButton("Chặn", async () => {
-            try {
-              await api("friends-block", { targetId: item.id });
-              socialNotice("Đã chặn tài khoản này.");
-              await loadSocial();
-            } catch (error) {
-              socialNotice(error.message, true);
-            }
-          })
-        );
-      }
-      list.append(row);
-    });
-  }
-
-  async function loadSocial() {
-    const sequence = ++socialRequestSequence;
-    if (!user) {
-      socialState = { friends: [], incoming: [], outgoing: [] };
-      renderSocialList("sf-social-incoming", [], "incoming");
-      renderSocialList("sf-social-outgoing", [], "outgoing");
-      renderSocialList("sf-social-friends", [], "friends");
-      socialNotice("Đăng nhập để tìm bạn và quản lý lời mời kết bạn.");
-      return;
-    }
-    try {
-      const result = await api("friends-list");
-      if (sequence !== socialRequestSequence) return;
-      socialState = {
-        friends: Array.isArray(result.friends) ? result.friends : [],
-        incoming: Array.isArray(result.incoming) ? result.incoming : [],
-        outgoing: Array.isArray(result.outgoing) ? result.outgoing : []
-      };
-      renderSocialList("sf-social-incoming", socialState.incoming, "incoming");
-      renderSocialList("sf-social-outgoing", socialState.outgoing, "outgoing");
-      renderSocialList("sf-social-friends", socialState.friends, "friends");
-      socialNotice("");
-    } catch (error) {
-      if (sequence === socialRequestSequence) socialNotice(`Chưa tải được bạn bè: ${error.message}`, true);
-    }
-  }
-
-  async function searchSocialUsers() {
-    const nameInput = document.getElementById("sf-social-name");
-    const name = nameInput?.value.trim();
-    if (!name) {
-      socialNotice("Nhập đúng tên hiển thị bạn muốn tìm nhé.", true);
-      return;
-    }
-    const button = document.getElementById("sf-social-search");
-    button.disabled = true;
-    try {
-      const result = await api("friends-search", { name });
-      const container = document.getElementById("sf-social-search-results");
-      if (container) container.remove();
-      const results = node("ul", undefined, "sf-social-list sf-social-results");
-      results.id = "sf-social-search-results";
-      const matches = Array.isArray(result.matches) ? result.matches : [];
-      if (!matches.length) {
-        results.append(node("li", "Không tìm thấy hồ sơ khớp chính xác với tên này.", "sf-social-empty"));
-      }
-      matches.forEach((match) => {
-        const row = node("li", undefined, "sf-social-person");
-        const details = node("span", undefined, "sf-social-person-info");
-        details.append(
-          node("strong", match.displayName),
-          node("small", match.grade ? `Lớp ${match.grade}` : "Thành viên StudyMap")
-        );
-        row.append(details, socialButton("Gửi lời mời", async (event) => {
-          const sendButton = event.currentTarget;
-          sendButton.disabled = true;
-          try {
-            await api("friends-request", { targetId: match.id });
-            socialNotice("Đã gửi lời mời kết bạn.");
-            await loadSocial();
-          } catch (error) {
-            socialNotice(error.message, true);
-            sendButton.disabled = false;
-          }
-        }, "nut-chinh"));
-        results.append(row);
-      });
-      document.getElementById("sf-social-search-results")?.remove();
-      document.querySelector(".sf-social-search")?.append(results);
-      socialNotice(matches.length ? "Kết quả tên khớp chính xác:" : "Chưa có kết quả.");
-    } catch (error) {
-      socialNotice(error.message, true);
-    } finally {
-      button.disabled = false;
-    }
   }
 
   function openFarmPage() {
@@ -1325,7 +1144,6 @@
     if (!user) {
       profile = localProfile();
       renderProfile();
-      void loadSocial();
       await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus()]);
       await loadFarm();
       return;
@@ -1367,7 +1185,6 @@
       showNotice(`Không kết nối được hồ sơ đám mây: ${error.message} Dữ liệu cục bộ vẫn dùng được.`, true);
     }
     await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus(), loadFarm()]);
-    void loadSocial();
   }
 
   function setupProfileRealtime(uid) {
@@ -3970,7 +3787,6 @@
         profile = null;
         profile = localProfile();
         renderProfile();
-        void loadSocial();
         void loadLeaderboard();
         void loadFarm();
         renderStats();

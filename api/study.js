@@ -26,10 +26,7 @@ const {
 } = require("./supabase");
 const {
   CHAT_DISABLED_MESSAGE,
-  DISABLED_CHAT_ACTIONS,
-  SOCIAL_ACTIONS,
-  SocialRequestError,
-  handleSocialAction
+  DISABLED_SOCIAL_ACTIONS
 } = require("./social");
 
 let firebaseAdmin;
@@ -795,30 +792,8 @@ async function handler(req, res) {
     const uid = user?.uid;
     authenticatedUid = uid || null;
 
-    if (DISABLED_CHAT_ACTIONS.has(action)) {
+    if (DISABLED_SOCIAL_ACTIONS.has(action)) {
       return json(res, 410, { error: CHAT_DISABLED_MESSAGE });
-    }
-
-    if (SOCIAL_ACTIONS.has(action)) {
-      try {
-        const firebaseProfile = await db.collection("studyProfiles").doc(uid).get();
-        if (!firebaseProfile.exists) {
-          return json(res, 409, {
-            error: "Hồ sơ chưa được tạo trên máy chủ. Hãy lưu tên hiển thị trong mục Hồ sơ rồi thử lại."
-          });
-        }
-        await mirrorAccountSnapshots({
-          firebaseUid: uid,
-          profileRevision: firestoreRevision(firebaseProfile),
-          profile: serializeFirestoreValue(firebaseProfile.data())
-        });
-        return json(res, 200, await handleSocialAction(uid, action, req.body));
-      } catch (error) {
-        if (error instanceof SocialRequestError) {
-          return json(res, error.status, { error: error.message });
-        }
-        throw error;
-      }
     }
 
     const aiRateLimits = {
