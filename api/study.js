@@ -718,12 +718,17 @@ async function handler(req, res) {
   }
   const { action } = req.body;
   const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list"]);
+  let supabaseLeaderboardFallback = null;
   let app;
   try {
     if (publicActions.has(action)) {
       try {
         const sharedData = await readSupabaseAction(action, req.body);
-        if (sharedData) return json(res, 200, sharedData);
+        if (action === "leaderboard") {
+          if (sharedData?.entries?.length) return json(res, 200, sharedData);
+        } else if (sharedData) {
+          return json(res, 200, sharedData);
+        }
       } catch (error) {
         if (!(error instanceof SupabaseRequestError)) throw error;
         console.warn(`Supabase ${action} unavailable; using Firebase fallback:`, error.message);
@@ -1740,6 +1745,10 @@ async function handler(req, res) {
     return json(res, 400, { error: "Thao tác StudyMap không hợp lệ." });
   } catch (error) {
     console.error("StudyMap API error:", error);
+    if (action === "leaderboard" && supabaseLeaderboardFallback) {
+      console.warn("Firebase leaderboard unavailable; returning the Supabase backup.");
+      return json(res, 200, supabaseLeaderboardFallback);
+    }
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (error?.code === 8 || error?.code === "8" || errorMessage.includes("RESOURCE_EXHAUSTED")) {
       if (["poll-vote", "feedback-submit"].includes(action)) {
