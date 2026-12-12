@@ -84,11 +84,14 @@ create table if not exists public.study_transactions (
   request_id uuid primary key,
   firebase_uid text not null,
   action text not null,
+  request_payload jsonb,
   status text not null check (status in ('pending', 'completed', 'failed')),
   result jsonb,
   created_at timestamptz not null default now(),
   completed_at timestamptz
 );
+alter table public.study_transactions
+  add column if not exists request_payload jsonb;
 create index if not exists study_transactions_user_time_idx
   on public.study_transactions (firebase_uid, created_at desc);
 
@@ -112,6 +115,7 @@ declare
   v_profile_revision bigint;
   v_farm_revision bigint;
   v_inserted integer;
+  v_request_payload jsonb;
 begin
   if p_firebase_uid is null or p_firebase_uid = ''
     or p_request_id is null
@@ -124,12 +128,20 @@ begin
     raise exception 'invalid_account_transaction' using errcode = '22023';
   end if;
 
+  v_request_payload := jsonb_build_object(
+    'profile', p_profile,
+    'farm', p_farm,
+    'expectedProfileRevision', p_expected_profile_revision,
+    'expectedFarmRevision', p_expected_farm_revision,
+    'result', p_result
+  );
+
   perform pg_advisory_xact_lock(hashtextextended('account:' || p_firebase_uid, 0));
 
   insert into public.study_transactions
-    (request_id, firebase_uid, action, status, result)
+    (request_id, firebase_uid, action, request_payload, status, result)
   values
-    (p_request_id, p_firebase_uid, p_action, 'pending', null)
+    (p_request_id, p_firebase_uid, p_action, v_request_payload, 'pending', null)
   on conflict (request_id) do nothing;
   get diagnostics v_inserted = row_count;
 
@@ -138,7 +150,10 @@ begin
     from public.study_transactions
     where request_id = p_request_id
     for update;
-    if v_existing.firebase_uid <> p_firebase_uid or v_existing.action <> p_action then
+    if v_existing.firebase_uid <> p_firebase_uid
+      or v_existing.action <> p_action
+      or v_existing.request_payload is null
+      or v_existing.request_payload <> v_request_payload then
       raise exception 'account_transaction_id_conflict' using errcode = '22023';
     end if;
     if v_existing.status = 'completed' then

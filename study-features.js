@@ -103,6 +103,7 @@
   const MAX_POLL_SYNC_BATCH = 5;
   const MAX_FEEDBACK_SYNC_BATCH = 4;
   let feedbackSyncLastAttempt = 0;
+  const pendingAccountRequestIds = new Map();
   let app = null;
   let user = null;
   let auth = null;
@@ -333,6 +334,7 @@
       "shop-redeem",
       "pet-sell",
       "game-purchase",
+      "claim-limited",
       "farm-read",
       "farm-action",
       "weekly-reward-status",
@@ -360,6 +362,13 @@
     }
     if (!isPublic && !currentUser) throw new Error("Hãy đăng nhập Google để đồng bộ tính năng này.");
     if (serverManagedActions.has(action)) {
+      const requestKey = accountMutationActions.has(action)
+        ? JSON.stringify([uid, action, data])
+        : "";
+      const requestId = requestKey
+        ? pendingAccountRequestIds.get(requestKey) || crypto.randomUUID()
+        : "";
+      if (requestKey) pendingAccountRequestIds.set(requestKey, requestId);
       const headers = { "Content-Type": "application/json" };
       if (!isPublic || action === "poll-vote") {
         if (!currentUser) throw new Error("Hãy đăng nhập Google để lưu bình chọn vào thống kê chung.");
@@ -370,7 +379,7 @@
         response = await fetch("/api/study", {
           method: "POST",
           headers,
-          body: JSON.stringify({ action, ...data })
+          body: JSON.stringify({ action, ...data, ...(requestId ? { requestId } : {}) })
         });
       } catch (cause) {
         const error = new Error("Không kết nối được API StudyMap. Hãy kiểm tra kết nối hoặc cấu hình triển khai Vercel.");
@@ -398,10 +407,14 @@
         throw error;
       }
       if (!response.ok) {
+        if (requestKey && response.status >= 400 && response.status < 500) {
+          pendingAccountRequestIds.delete(requestKey);
+        }
         const error = new Error(result.error || "Không thể hoàn tất yêu cầu lúc này.");
         error.status = response.status;
         throw error;
       }
+      if (requestKey) pendingAccountRequestIds.delete(requestKey);
       return result;
     }
 
