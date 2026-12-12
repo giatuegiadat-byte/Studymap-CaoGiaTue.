@@ -40,7 +40,7 @@
       { question: "Một người đi được $120\\,\\text{m}$ trong $20\\,\\text{s}$. Tốc độ là bao nhiêu?", options: ["$6\\,\\text{m/s}$", "$20\\,\\text{m/s}$", "$100\\,\\text{m/s}$", "$2\\,400\\,\\text{m/s}$"], answer: 0, topic: "Tốc độ", listenText: "Một người đi được một trăm hai mươi mét trong hai mươi giây. Tốc độ của người đó là bao nhiêu?", explanation: "$v=\\frac{s}{t}=\\frac{120}{20}=6\\,\\text{m/s}$." },
       { question: "Âm thanh truyền được qua những môi trường nào?", options: ["Chỉ chất rắn", "Chỉ chất lỏng", "Chất rắn, lỏng và khí", "Chân không"], answer: 2, topic: "Âm thanh", listenText: "Âm thanh truyền được qua những môi trường nào?", explanation: "Âm truyền qua chất rắn, chất lỏng và chất khí; không truyền được trong chân không." },
       { question: "Một xe đi $150\\,\\text{m}$ trong $10\\,\\text{s}$, sau đó đi tiếp $100\\,\\text{m}$ trong $10\\,\\text{s}$. Tốc độ trung bình là bao nhiêu?", options: ["$10\\,\\text{m/s}$", "$12{,}5\\,\\text{m/s}$", "$15\\,\\text{m/s}$", "$25\\,\\text{m/s}$"], answer: 1, topic: "Tốc độ trung bình", challenge: true, listenText: "Một xe đi một trăm năm mươi mét trong mười giây, sau đó đi tiếp một trăm mét trong mười giây. Tốc độ trung bình là bao nhiêu?", explanation: "$v_{tb}=\\frac{150+100}{10+10}=12{,}5\\,\\text{m/s}$." },
-      { question: "Nhiệt độ $25^\\circ\\text{C}$ tương đương bao nhiêu độ Fahrenheit? Dùng công thức $F=\\frac{9}{5}C+32$.", options: ["$45^\\circ\\text{F}$", "$57^\\circ\\text{F}$", "$77^\\circ\\text{F}$", "$100^\\circ\\text{F}$"], answer: 2, topic: "Nhiệt độ", listenText: "Nhiệt độ hai mươi lăm độ C tương đương bao nhiêu độ F? Dùng công thức F bằng chín phần năm nhân C cộng ba mươi hai.", explanation: "$F=\\frac{9}{5}\\times25+32=45+32=77^\\circ\\text{F}$." },
+      { question: "Nhiệt kế trong lớp chỉ $28^\\circ\\text{C}$. Đại lượng nào đang được đo?", options: ["Nhiệt độ", "Khối lượng", "Thời gian", "Độ dài"], answer: 0, topic: "Đo nhiệt độ", listenText: "Nhiệt kế trong lớp chỉ hai mươi tám độ C. Đại lượng nào đang được đo?", explanation: "Nhiệt kế dùng để đo nhiệt độ; độ C là đơn vị thường dùng để ghi nhiệt độ." },
       { question: "Một vật chuyển động đều với tốc độ $4\\,\\text{m/s}$ trong $30\\,\\text{s}$. Quãng đường vật đi được là bao nhiêu?", options: ["$7{,}5\\,\\text{m}$", "$26\\,\\text{m}$", "$120\\,\\text{m}$", "$240\\,\\text{m}$"], answer: 2, topic: "Quãng đường và tốc độ", challenge: true, listenText: "Một vật chuyển động đều với tốc độ bốn mét trên giây trong ba mươi giây. Quãng đường vật đi được là bao nhiêu?", explanation: "$s=v\\times t=4\\times30=120\\,\\text{m}$." }
     ],
     anh: [
@@ -194,7 +194,7 @@
         topic = "Phương trình bậc nhất";
         explanation = `$${coefficient}x=${right}-${constant}=${coefficient * result}$, suy ra $x=${result}$.`;
       } else if (khoi === "8" && type === 1) {
-        const scale = 1 + (index % 8);
+        const scale = 10 + Math.floor(index / 3);
         const a = 3 * scale;
         const b = 4 * scale;
         const result = 5 * scale;
@@ -240,7 +240,65 @@
         challenge: index % 5 === 4
       }));
     }
-    return questions;
+    return questions.concat(moRongHinhHocToan(khoi));
+  }
+
+  function moRongHinhHocToan(khoi) {
+    const questionsByGrade = {
+      "6": [
+        ["Một hình vuông có cạnh 9 cm. Chu vi hình vuông là bao nhiêu?", "36 cm", ["18 cm", "81 cm", "40 cm"], "Chu vi hình vuông", "Chu vi bằng 4 lần cạnh: 4 × 9 = 36 cm."],
+        ["Tam giác có độ dài ba cạnh lần lượt là 6 cm, 8 cm và 11 cm. Chu vi bằng bao nhiêu?", "25 cm", ["19 cm", "48 cm", "26 cm"], "Chu vi tam giác", "Chu vi bằng tổng ba cạnh: 6 + 8 + 11 = 25 cm."],
+        ["Một hình chữ nhật có chiều dài 12 cm, chiều rộng 5 cm. Diện tích là bao nhiêu?", "60 cm²", ["34 cm²", "17 cm²", "120 cm²"], "Diện tích hình chữ nhật", "Diện tích hình chữ nhật bằng chiều dài nhân chiều rộng: 12 × 5 = 60 cm²."],
+        ["Một hình vuông có chu vi 32 cm. Diện tích của hình vuông là bao nhiêu?", "64 cm²", ["32 cm²", "128 cm²", "16 cm²"], "Diện tích hình vuông", "Cạnh hình vuông là 32 : 4 = 8 cm; diện tích là 8 × 8 = 64 cm²."],
+        ["Một góc có số đo 127°. Góc đó thuộc loại nào?", "Góc tù", ["Góc nhọn", "Góc vuông", "Góc bẹt"], "Nhận biết góc", "Góc tù có số đo lớn hơn 90° và nhỏ hơn 180°."],
+        ["Một hình bình hành có đáy 14 cm và chiều cao tương ứng 6 cm. Diện tích là bao nhiêu?", "84 cm²", ["40 cm²", "168 cm²", "20 cm²"], "Diện tích hình bình hành", "Diện tích hình bình hành bằng đáy nhân chiều cao: 14 × 6 = 84 cm²."],
+        ["Một hình thoi có hai đường chéo dài 10 cm và 8 cm. Diện tích là bao nhiêu?", "40 cm²", ["80 cm²", "18 cm²", "36 cm²"], "Diện tích hình thoi", "Diện tích bằng nửa tích hai đường chéo: (10 × 8) : 2 = 40 cm²."],
+        ["Một hình thang có hai đáy 7 cm và 13 cm, chiều cao 5 cm. Diện tích là bao nhiêu?", "50 cm²", ["100 cm²", "25 cm²", "65 cm²"], "Diện tích hình thang", "Diện tích bằng tổng hai đáy nhân chiều cao rồi chia 2: (7 + 13) × 5 : 2 = 50 cm²."],
+        ["Một lục giác đều có cạnh 4 cm. Chu vi của hình là bao nhiêu?", "24 cm", ["16 cm", "20 cm", "12 cm"], "Chu vi đa giác đều", "Lục giác đều có 6 cạnh bằng nhau nên chu vi là 6 × 4 = 24 cm."],
+        ["Một nền nhà hình chữ nhật rộng 4 m, dài 7 m được lát bằng gạch vuông cạnh 1 m. Cần bao nhiêu viên gạch để phủ kín nền?", "28 viên", ["11 viên", "22 viên", "56 viên"], "Diện tích trong thực tiễn", "Diện tích nền là 4 × 7 = 28 m²; mỗi viên phủ 1 m² nên cần 28 viên."]
+      ],
+      "7": [
+        ["Hai góc trong một tam giác lần lượt là 48° và 67°. Góc còn lại bằng bao nhiêu?", "65°", ["55°", "75°", "115°"], "Tổng góc tam giác", "Tổng ba góc là 180° nên góc còn lại bằng 180° − 48° − 67° = 65°."],
+        ["Tam giác cân có góc ở đỉnh bằng 40°. Mỗi góc ở đáy bằng bao nhiêu?", "70°", ["80°", "60°", "140°"], "Tam giác cân", "Hai góc ở đáy bằng nhau và có tổng 180° − 40° = 140°, nên mỗi góc bằng 70°."],
+        ["Hai góc đối đỉnh, một góc bằng 73°. Góc còn lại bằng bao nhiêu?", "73°", ["107°", "17°", "146°"], "Góc đối đỉnh", "Hai góc đối đỉnh luôn bằng nhau."],
+        ["Hai cạnh của một tam giác dài 5 cm và 9 cm. Độ dài nguyên nào sau đây có thể là cạnh thứ ba?", "7 cm", ["4 cm", "14 cm", "3 cm"], "Bất đẳng thức tam giác", "Cạnh thứ ba x phải thỏa 9 − 5 < x < 9 + 5; trong các lựa chọn chỉ 7 thỏa mãn."],
+        ["Trọng tâm chia mỗi đường trung tuyến thành hai đoạn theo tỉ số tính từ đỉnh là bao nhiêu?", "2 : 1", ["1 : 1", "1 : 2", "3 : 1"], "Trọng tâm tam giác", "Trọng tâm nằm trên trung tuyến và chia trung tuyến theo tỉ số 2 : 1 tính từ đỉnh."],
+        ["Một điểm nằm trên đường trung trực của đoạn AB. Khoảng cách từ điểm đó đến A là 6 cm. Khoảng cách đến B bằng bao nhiêu?", "6 cm", ["3 cm", "12 cm", "Không xác định"], "Đường trung trực", "Mọi điểm trên đường trung trực của AB cách đều hai đầu mút A và B."],
+        ["Tam giác ABC có AB = AC và góc B bằng 54°. Góc C bằng bao nhiêu?", "54°", ["72°", "126°", "36°"], "Tam giác cân", "Hai cạnh AB và AC bằng nhau nên hai góc đối diện là góc B và C bằng nhau."],
+        ["Một tam giác có hai cạnh 7 cm và 10 cm. Độ dài nào sau đây không thể là cạnh thứ ba?", "18 cm", ["3 cm", "17 cm", "20 cm"], "Bất đẳng thức tam giác", "Cạnh thứ ba x phải thỏa 10 − 7 < x < 10 + 7, tức 3 < x < 17 cm."],
+        ["Hai tam giác có hai cạnh tương ứng bằng nhau và góc xen giữa bằng nhau. Trường hợp bằng nhau nào được áp dụng?", "Cạnh – góc – cạnh", ["Cạnh – cạnh – cạnh", "Góc – cạnh – góc", "Chỉ có một góc bằng nhau"], "Tam giác bằng nhau", "Hai cạnh và góc xen giữa tương ứng bằng nhau là trường hợp cạnh – góc – cạnh."],
+        ["Một góc ngoài của tam giác bằng 124°. Một góc trong không kề với góc ngoài đó bằng 53°. Góc trong còn lại bằng bao nhiêu?", "71°", ["53°", "109°", "124°"], "Góc ngoài tam giác", "Góc ngoài bằng tổng hai góc trong không kề; góc còn lại là 124° − 53° = 71°."]
+      ],
+      "8": [
+        ["Tứ giác có ba góc lần lượt là 82°, 91° và 103°. Góc thứ tư bằng bao nhiêu?", "84°", ["96°", "74°", "104°"], "Tổng góc tứ giác", "Tổng góc trong tứ giác là 360°; góc còn lại là 360° − 82° − 91° − 103° = 84°."],
+        ["Hình bình hành có một góc bằng 68°. Góc kề với nó bằng bao nhiêu?", "112°", ["68°", "22°", "292°"], "Hình bình hành", "Hai góc kề của hình bình hành bù nhau nên góc kề bằng 180° − 68° = 112°."],
+        ["Hình thoi có hai đường chéo dài 12 cm và 16 cm. Diện tích hình thoi bằng bao nhiêu?", "96 cm²", ["192 cm²", "56 cm²", "48 cm²"], "Diện tích hình thoi", "Diện tích bằng nửa tích hai đường chéo: 12 × 16 : 2 = 96 cm²."],
+        ["Một tam giác vuông có hai cạnh góc vuông 9 cm và 12 cm. Cạnh huyền dài bao nhiêu?", "15 cm", ["21 cm", "14 cm", "18 cm"], "Định lý Pythagore", "Theo định lý Pythagore, cạnh huyền bằng √(9² + 12²) = 15 cm."],
+        ["Trong tam giác ABC, DE song song BC, AD = 4 cm, DB = 6 cm và AE = 5 cm. Độ dài EC bằng bao nhiêu?", "7,5 cm", ["3 cm", "6 cm", "12 cm"], "Định lý Thales", "Theo định lý Thales, AD/DB = AE/EC; do đó 4/6 = 5/EC và EC = 7,5 cm."],
+        ["Hai tam giác đồng dạng có tỉ số độ dài tương ứng là 3 : 5. Tỉ số diện tích của chúng là bao nhiêu?", "9 : 25", ["3 : 5", "6 : 10", "9 : 15"], "Tam giác đồng dạng", "Tỉ số diện tích bằng bình phương tỉ số đồng dạng: 3² : 5² = 9 : 25."],
+        ["Một lăng trụ đứng có diện tích đáy 18 cm² và chiều cao 7 cm. Thể tích bằng bao nhiêu?", "126 cm³", ["25 cm³", "63 cm³", "252 cm³"], "Thể tích lăng trụ", "Thể tích lăng trụ bằng diện tích đáy nhân chiều cao: 18 × 7 = 126 cm³."],
+        ["Hình chóp có diện tích đáy 30 cm² và chiều cao 9 cm. Thể tích bằng bao nhiêu?", "90 cm³", ["270 cm³", "120 cm³", "39 cm³"], "Thể tích hình chóp", "Thể tích hình chóp bằng một phần ba diện tích đáy nhân chiều cao: 30 × 9 : 3 = 90 cm³."],
+        ["Một hình chữ nhật có hai cạnh 8 cm và 15 cm. Đường chéo dài bao nhiêu?", "17 cm", ["23 cm", "16 cm", "13 cm"], "Đường chéo hình chữ nhật", "Đường chéo là cạnh huyền của tam giác vuông: √(8² + 15²) = 17 cm."],
+        ["Tam giác có đáy 14 cm và đường cao tương ứng 9 cm. Diện tích bằng bao nhiêu?", "63 cm²", ["126 cm²", "46 cm²", "23 cm²"], "Diện tích tam giác", "Diện tích tam giác bằng đáy nhân chiều cao rồi chia 2: 14 × 9 : 2 = 63 cm²."]
+      ],
+      "9": [
+        ["Tam giác vuông có cạnh huyền 13 cm và một cạnh góc vuông 5 cm. Cạnh góc vuông còn lại bằng bao nhiêu?", "12 cm", ["8 cm", "18 cm", "10 cm"], "Định lý Pythagore", "Cạnh còn lại bằng √(13² − 5²) = √144 = 12 cm."],
+        ["Trong tam giác vuông, góc nhọn α có cạnh đối 6 cm và cạnh huyền 10 cm. sin α bằng bao nhiêu?", "0,6", ["0,4", "1,67", "0,8"], "Tỉ số lượng giác", "sin α = cạnh đối : cạnh huyền = 6 : 10 = 0,6."],
+        ["Đường tròn có bán kính 7 cm. Chu vi đường tròn là bao nhiêu?", "14π cm", ["49π cm", "7π cm", "28π cm"], "Chu vi đường tròn", "Chu vi đường tròn bằng 2πr = 2π × 7 = 14π cm."],
+        ["Góc ở tâm chắn một cung có số đo 100°. Góc nội tiếp cùng chắn cung đó bằng bao nhiêu?", "50°", ["100°", "200°", "40°"], "Góc nội tiếp", "Góc nội tiếp cùng chắn một cung bằng nửa góc ở tâm."],
+        ["Tiếp tuyến tại điểm A của đường tròn tâm O vuông góc với đoạn thẳng nào?", "OA", ["Một dây bất kỳ", "Đường kính song song OA", "Không có quan hệ vuông góc"], "Tiếp tuyến đường tròn", "Tiếp tuyến tại A vuông góc với bán kính OA."],
+        ["Một hình trụ có bán kính đáy 3 cm và chiều cao 8 cm. Thể tích bằng bao nhiêu?", "72π cm³", ["24π cm³", "48π cm³", "144π cm³"], "Thể tích hình trụ", "Thể tích hình trụ V = πr²h = π × 3² × 8 = 72π cm³."],
+        ["Hình nón có bán kính đáy 4 cm và chiều cao 9 cm. Thể tích bằng bao nhiêu?", "48π cm³", ["144π cm³", "36π cm³", "12π cm³"], "Thể tích hình nón", "V = πr²h : 3 = π × 4² × 9 : 3 = 48π cm³."],
+        ["Hai tiếp tuyến kẻ từ điểm P ngoài đường tròn tiếp xúc tại A và B. Nếu PA = 8 cm thì PB bằng bao nhiêu?", "8 cm", ["4 cm", "16 cm", "Không đủ dữ kiện"], "Hai tiếp tuyến cắt nhau", "Hai tiếp tuyến kẻ từ cùng một điểm ngoài đường tròn có độ dài bằng nhau."],
+        ["Hình cầu có bán kính 3 cm. Diện tích mặt cầu bằng bao nhiêu?", "36π cm²", ["12π cm²", "27π cm²", "108π cm²"], "Diện tích mặt cầu", "Diện tích mặt cầu S = 4πr² = 4π × 9 = 36π cm²."],
+        ["Tứ giác nội tiếp có một góc bằng 108°. Góc đối diện bằng bao nhiêu?", "72°", ["108°", "252°", "18°"], "Tứ giác nội tiếp", "Hai góc đối của tứ giác nội tiếp bù nhau nên góc đối diện bằng 180° − 108° = 72°."]
+      ]
+    };
+    const rows = questionsByGrade[khoi];
+    if (!rows) throw new Error(`Không có bộ câu hỏi hình học cho khối ${khoi}.`);
+    return rows.map(([question, answer, wrong, topic, explanation]) =>
+      taoCauTracNghiem(question, answer, wrong, topic, explanation, { challenge: true })
+    );
   }
   
   function moRongHSGToan(khoi) {
@@ -814,6 +872,56 @@
   
     return questions;
   }
+
+  function moRongKHTNBoSung(khoi) {
+    const questionsByGrade = {
+      "6": [
+        ["Kính hiển vi có vật kính 10× và thị kính 5×. Độ phóng đại toàn phần là bao nhiêu?", "50×", ["15×", "25×", "100×"], "Sử dụng kính hiển vi", "Độ phóng đại toàn phần bằng tích độ phóng đại vật kính và thị kính: 10 × 5 = 50."],
+        ["Muốn tách cát không tan ra khỏi nước, phương pháp phù hợp nhất là gì?", "Lọc", ["Cô cạn", "Chưng cất", "Dùng nam châm"], "Tách chất khỏi hỗn hợp", "Cát không tan và có hạt rắn nên có thể giữ lại trên giấy lọc."],
+        ["Muốn thu lại muối ăn từ nước muối, có thể dùng cách nào?", "Cô cạn nước", ["Lọc qua giấy", "Dùng nam châm", "Để yên cho muối nổi"], "Tách chất khỏi hỗn hợp", "Khi nước bay hơi, muối hòa tan còn lại trong dụng cụ."],
+        ["Một vật có khối lượng 180 g và thể tích 60 cm³. Khối lượng riêng của vật là bao nhiêu?", "3 g/cm³", ["0,33 g/cm³", "120 g/cm³", "10 800 g/cm³"], "Khối lượng riêng", "D = m : V = 180 : 60 = 3 g/cm³."],
+        ["Mực nước trong bình tăng từ 50 mL lên 74 mL khi thả chìm một viên đá. Thể tích viên đá là bao nhiêu?", "24 cm³", ["50 cm³", "74 cm³", "124 cm³"], "Đo thể tích vật rắn", "Thể tích vật bằng phần thể tích nước dâng lên: 74 − 50 = 24 mL = 24 cm³."],
+        ["Đèn pin dùng pin đang sáng. Năng lượng được chuyển hóa chủ yếu theo trình tự nào?", "Hóa năng → điện năng → quang năng", ["Quang năng → hóa năng → âm năng", "Nhiệt năng → hóa năng → điện năng", "Điện năng → hóa năng → cơ năng"], "Chuyển hóa năng lượng", "Pin cung cấp điện năng từ hóa năng; bóng đèn chuyển điện năng thành ánh sáng và một phần nhiệt."],
+        ["Trong chuỗi thức ăn cỏ → châu chấu → ếch, sinh vật nào nhận năng lượng trực tiếp từ cỏ?", "Châu chấu", ["Ếch", "Đất", "Nấm"], "Chuỗi thức ăn", "Mũi tên biểu thị chiều truyền vật chất và năng lượng từ thức ăn sang sinh vật tiêu thụ."],
+        ["Một vật có khối lượng riêng 0,8 g/cm³ được thả vào nước có khối lượng riêng khoảng 1 g/cm³. Vật sẽ như thế nào?", "Nổi một phần trên mặt nước", ["Chìm hoàn toàn", "Tan ngay trong nước", "Không chịu lực đẩy"], "Khối lượng riêng và sự nổi", "Vật có khối lượng riêng nhỏ hơn nước nên có thể nổi trên mặt nước."]
+      ],
+      "7": [
+        ["Một bạn đi 150 m trong 25 s rồi đi tiếp 210 m trong 35 s. Tốc độ trung bình cả hành trình là bao nhiêu?", "6 m/s", ["7 m/s", "12 m/s", "360 m/s"], "Tốc độ trung bình", "Tốc độ trung bình = tổng quãng đường : tổng thời gian = (150 + 210) : (25 + 35) = 6 m/s."],
+        ["Một nguồn âm dao động 440 lần trong 1 giây. Tần số dao động là bao nhiêu?", "440 Hz", ["1 Hz", "220 Hz", "441 Hz"], "Tần số âm", "Tần số là số dao động trong một giây, đơn vị là hertz (Hz)."],
+        ["Tia sáng chiếu tới gương phẳng với góc tới 35°. Góc phản xạ bằng bao nhiêu?", "35°", ["55°", "70°", "145°"], "Phản xạ ánh sáng", "Định luật phản xạ ánh sáng cho biết góc phản xạ bằng góc tới."],
+        ["Trong thí nghiệm, cây được che tối một phần nhưng các điều kiện khác không đổi. Yếu tố nào được thay đổi trực tiếp?", "Cường độ ánh sáng cây nhận được", ["Số lượng tế bào của cây", "Thành phần di truyền", "Độ dài ngày trong năm"], "Quang hợp", "Che một phần cây làm thay đổi lượng ánh sáng đến phần đó; đây là yếu tố ảnh hưởng đến quang hợp."],
+        ["Một chiếc thìa kim loại nóng dần lên khi đặt một đầu vào cốc nước nóng. Nhiệt truyền dọc thìa chủ yếu bằng cách nào?", "Dẫn nhiệt", ["Đối lưu", "Bức xạ", "Bay hơi"], "Truyền nhiệt", "Trong chất rắn, nhiệt truyền từ vùng nóng sang vùng lạnh chủ yếu bằng dẫn nhiệt."],
+        ["Hai cực Bắc của hai nam châm đặt gần nhau sẽ có tương tác nào?", "Đẩy nhau", ["Hút nhau", "Không tác dụng lực", "Luôn quay thành cực Nam"], "Lực từ", "Hai cực cùng tên của nam châm đẩy nhau; hai cực khác tên hút nhau."],
+        ["Tế bào cần oxygen để phân giải chất hữu cơ và giải phóng năng lượng. Quá trình đó là gì?", "Hô hấp tế bào", ["Quang hợp", "Thoát hơi nước", "Sinh sản vô tính"], "Hô hấp tế bào", "Hô hấp tế bào giải phóng năng lượng từ chất hữu cơ; ở nhiều sinh vật, quá trình này sử dụng oxygen."],
+        ["Một vật đi được 90 m trong 15 s. Nếu chuyển động đều, trong 10 s tiếp theo vật đi được bao nhiêu mét?", "60 m", ["6 m", "75 m", "150 m"], "Chuyển động đều", "Tốc độ là 90 : 15 = 6 m/s; trong 10 s vật đi được 6 × 10 = 60 m."]
+      ],
+      "8": [
+        ["Lực 400 N tác dụng đều lên diện tích 0,02 m². Áp suất bằng bao nhiêu?", "20 000 Pa", ["200 Pa", "8 000 Pa", "20 Pa"], "Áp suất", "p = F : S = 400 : 0,02 = 20 000 Pa."],
+        ["Một vật có khối lượng riêng 0,75 g/cm³ được thả vào nước. Nhận định nào phù hợp?", "Vật có xu hướng nổi", ["Vật chắc chắn chìm vì nhẹ", "Vật không chịu lực đẩy", "Khối lượng riêng của nước nhỏ hơn vật"], "Khối lượng riêng và lực đẩy", "Vật có khối lượng riêng nhỏ hơn nước nên có xu hướng nổi."],
+        ["Cân bằng phương trình H₂ + O₂ → H₂O bằng bộ hệ số tối giản nào?", "2 : 1 : 2", ["1 : 1 : 1", "1 : 2 : 1", "2 : 2 : 1"], "Phương trình hóa học", "Hai phân tử H₂O cần 4 nguyên tử H và 2 nguyên tử O, nên phương trình là 2H₂ + O₂ → 2H₂O."],
+        ["Có 9 g nước, biết khối lượng mol của nước là 18 g/mol. Số mol nước là bao nhiêu?", "0,5 mol", ["2 mol", "9 mol", "27 mol"], "Mol", "n = m : M = 9 : 18 = 0,5 mol."],
+        ["Hòa tan 15 g muối để thu được 150 g dung dịch. Nồng độ phần trăm là bao nhiêu?", "10%", ["1%", "15%", "90%"], "Nồng độ dung dịch", "C% = 15 : 150 × 100% = 10%."],
+        ["Dung dịch có pH = 3 được phân loại như thế nào?", "Có tính acid", ["Trung tính", "Có tính base", "Không chứa nước"], "Thang pH", "Dung dịch có pH nhỏ hơn 7 có tính acid."],
+        ["Một lực 60 N tác dụng lên bề mặt 0,5 m². Áp suất tác dụng là bao nhiêu?", "120 Pa", ["30 Pa", "60,5 Pa", "240 Pa"], "Áp suất", "p = F : S = 60 : 0,5 = 120 Pa."],
+        ["Khi acid phản ứng vừa đủ với base, hai nhóm sản phẩm thường gặp là gì?", "Muối và nước", ["Kim loại và oxygen", "Acid và hydrogen", "Chỉ có nước"], "Phản ứng trung hòa", "Phản ứng trung hòa acid-base tạo muối và nước."]
+      ],
+      "9": [
+        ["Hai điện trở 4 Ω và 6 Ω mắc nối tiếp vào nguồn 20 V. Cường độ dòng điện trong mạch là bao nhiêu?", "2 A", ["0,5 A", "10 A", "200 A"], "Mạch điện nối tiếp", "Điện trở tương đương là 4 + 6 = 10 Ω; theo định luật Ohm, I = 20 : 10 = 2 A."],
+        ["Hai điện trở 6 Ω mắc song song. Điện trở tương đương bằng bao nhiêu?", "3 Ω", ["12 Ω", "6 Ω", "36 Ω"], "Mạch điện song song", "Hai điện trở bằng nhau R mắc song song có điện trở tương đương R/2 = 3 Ω."],
+        ["Phép lai Aa × aa tạo đời con. Xác suất con có kiểu gene aa là bao nhiêu?", "1/2", ["1/4", "3/4", "1"], "Di truyền Mendel", "Cơ thể Aa tạo giao tử A và a; cơ thể aa chỉ tạo giao tử a, nên một nửa hợp tử là aa."],
+        ["Một thiết bị dùng hiệu điện thế 12 V và dòng điện 2 A. Công suất điện là bao nhiêu?", "24 W", ["6 W", "14 W", "48 W"], "Công suất điện", "P = U × I = 12 × 2 = 24 W."],
+        ["Vật đặt ngoài điểm 2F của thấu kính hội tụ tạo ảnh thật có tính chất nào?", "Ảnh ngược chiều và nhỏ hơn vật", ["Ảnh cùng chiều và lớn hơn vật", "Ảnh ảo, cùng chiều", "Không thể tạo ảnh"], "Thấu kính hội tụ", "Khi vật đặt ngoài 2F, ảnh thật nằm giữa F và 2F, ngược chiều và nhỏ hơn vật."],
+        ["Trong phép lai Aa × Aa, xác suất đời con có kiểu hình lặn (giả sử A trội hoàn toàn) là bao nhiêu?", "1/4", ["1/2", "3/4", "1"], "Quy luật phân li", "Tỉ lệ kiểu gene là 1 AA : 2 Aa : 1 aa; kiểu hình lặn chỉ có ở aa, chiếm 1/4."],
+        ["Trong chuỗi thức ăn, năng lượng truyền chủ yếu theo hướng nào?", "Từ sinh vật sản xuất đến các bậc tiêu thụ", ["Từ sinh vật tiêu thụ về Mặt Trời", "Luôn tuần hoàn nguyên vẹn", "Chỉ truyền giữa các động vật ăn thịt"], "Dòng năng lượng hệ sinh thái", "Năng lượng thường đi từ sinh vật sản xuất qua các bậc tiêu thụ và giảm dần qua mỗi bậc."],
+        ["Một mạch có hiệu điện thế 9 V và điện trở 3 Ω. Cường độ dòng điện là bao nhiêu?", "3 A", ["0,33 A", "6 A", "27 A"], "Định luật Ohm", "Theo định luật Ohm, I = U : R = 9 : 3 = 3 A."]
+      ]
+    };
+    const rows = questionsByGrade[khoi];
+    if (!rows) throw new Error(`Không có bộ câu hỏi KHTN bổ sung cho khối ${khoi}.`);
+    return rows.map(([question, answer, wrong, topic, explanation]) =>
+      taoCauTracNghiem(question, answer, wrong, topic, explanation, { challenge: true })
+    );
+  }
   
   function moRongBoTroToan(khoi, topic) {
     const questions = [];
@@ -907,7 +1015,7 @@
         listenText
       }));
     }
-    return questions;
+    return questions.concat(moRongKHTNBoSung(khoi));
   }
   
   function moRongKHTNBoMon(khoi, phanMon) {
@@ -1316,12 +1424,29 @@
       const companions = ["her cousin", "his sister", "their classmates", "her father", "his best friend", "their teacher", "his brother"];
       for (let index = 0; index < 35; index += 1) {
         const name = names[index % names.length];
-        const destination = destinations[Math.floor(index / names.length) % destinations.length];
-        const companion = companions[index % companions.length];
-        const options = [destination, ...destinations.filter((place) => place !== destination).slice(0, 3)];
-        const question = `Nghe và chọn nơi ${name} sẽ đến vào sáng thứ Bảy.`;
-        const listenText = `On Saturday morning, ${name} is going to ${destination} with ${companion}.`;
-        questions.push(taoCauTracNghiem(question, destination, options.slice(1), "Nghe hiểu địa điểm", `Bài nghe cho biết ${name} sẽ đến ${destination}.`, {
+        const group = Math.floor(index / names.length);
+        const destination = destinations[index % destinations.length];
+        const companion = companions[(index * 2) % companions.length];
+        const times = ["8:15", "9:30", "10:00", "11:20", "1:45", "2:30", "4:10"];
+        const items = ["a notebook", "a water bottle", "a camera", "a bus card", "a library book", "an umbrella", "a map"];
+        const reasons = [
+          "to find information for a science project",
+          "to return a borrowed book",
+          "to practise for a school performance",
+          "to meet a group for a class project",
+          "to choose a present for a friend",
+          "to take photos for the school noticeboard",
+          "to ask about a weekend activity"
+        ];
+        const values = [
+          { answer: destination, distractors: destinations.filter((place) => place !== destination), topic: "Nghe hiểu địa điểm", question: `Nghe và chọn nơi ${name} sẽ đến vào sáng thứ Bảy.`, detail: `will visit ${destination} with ${companion}` },
+          { answer: companion, distractors: companions.filter((person) => person !== companion), topic: "Nghe hiểu người đi cùng", question: `Nghe và chọn người sẽ đi cùng ${name} vào thứ Bảy.`, detail: `will go with ${companion} to ${destination}` },
+          { answer: times[index % times.length], distractors: times.filter((time) => time !== times[index % times.length]), topic: "Nghe hiểu thời gian", question: `Nghe và chọn giờ ${name} hẹn gặp nhóm ở ${destination}.`, detail: `will meet the group at ${times[index % times.length]} at ${destination}` },
+          { answer: items[index % items.length], distractors: items.filter((item) => item !== items[index % items.length]), topic: "Nghe hiểu vật dụng", question: `Nghe và chọn vật ${name} cần mang theo khi đến ${destination}.`, detail: `needs to bring ${items[index % items.length]} to ${destination}` },
+          { answer: reasons[index % reasons.length], distractors: reasons.filter((reason) => reason !== reasons[index % reasons.length]), topic: "Nghe hiểu mục đích", question: `Nghe và chọn lý do ${name} đến ${destination}.`, detail: `is going to ${destination} ${reasons[index % reasons.length]}` }
+        ][group];
+        const listenText = `On Saturday, ${name} ${values.detail}.`;
+        questions.push(taoCauTracNghiem(values.question, values.answer, values.distractors.slice(0, 3), values.topic, `Bài nghe cho biết ${name} ${values.detail}.`, {
           skill,
           listenText,
           challenge: index % 5 === 4
@@ -1335,7 +1460,7 @@
         const time = times[Math.floor(index / activities.length) % times.length];
         const speaking = `I enjoy ${activity} ${time}.`;
         questions.push({
-          question: "Đọc câu mẫu sau thành tiếng:",
+          question: `Luyện đọc thành tiếng: “${speaking}”`,
           options: [speaking, "Try again.", "Speak clearly.", "Well done."],
           answer: 0,
           topic: "Luyện nói câu hoàn chỉnh",
@@ -1349,15 +1474,115 @@
     return questions;
   }
   
+  const questionBankAdditions = {
+    "6": {
+      toan: [
+        ["Tìm số tự nhiên nhỏ nhất lớn hơn 1 chia hết cho cả 8 và 12.", "24", ["12", "16", "48"], "Bội chung nhỏ nhất", "BCNN(8,12)=24."],
+        ["Tính 3/5 của 40.", "24", ["8", "15", "25"], "Phân số", "3/5 của 40 bằng 40×3/5=24."],
+        ["Một hình chữ nhật có chu vi 30 cm, chiều dài 9 cm. Chiều rộng là bao nhiêu?", "6 cm", ["3 cm", "12 cm", "21 cm"], "Hình chữ nhật", "Nửa chu vi là 15 cm; chiều rộng bằng 15−9=6 cm."]
+      ],
+      khtn: [
+        ["Một cốc nước đá để ngoài phòng xuất hiện giọt nước ở mặt ngoài. Hơi nước trong không khí đã chuyển thể theo cách nào?", "Ngưng tụ", ["Bay hơi", "Nóng chảy", "Đông đặc"], "Sự chuyển thể", "Hơi nước gặp bề mặt lạnh chuyển từ thể khí sang thể lỏng."],
+        ["Một vật chìm hoàn toàn làm mực nước trong bình tăng từ 120 mL lên 158 mL. Thể tích vật là bao nhiêu?", "38 cm³", ["120 cm³", "158 cm³", "278 cm³"], "Đo thể tích vật rắn", "Thể tích vật bằng thể tích nước dâng: 158−120=38 mL=38 cm³."],
+        ["Trong chuỗi thức ăn lúa → chuột → rắn, sinh vật tiêu thụ bậc một là sinh vật nào?", "Chuột", ["Lúa", "Rắn", "Nấm"], "Chuỗi thức ăn", "Chuột ăn sinh vật sản xuất là lúa nên là sinh vật tiêu thụ bậc một."]
+      ],
+      anh: [
+        ["There ___ a science club at our school.", "is", ["are", "am", "be"], "There is / There are", "A science club là danh từ số ít nên dùng there is.", { skill: "doc" }],
+        ["Choose the correct question: ___ do you have English? — On Tuesday.", "When", ["Who", "Which", "How many"], "Wh-questions", "When hỏi về thời gian.", { skill: "doc" }],
+        ["Listen: What time does the school library close?", "At five o'clock.", ["On the second floor.", "It is very quiet.", "With my classmates."], "Nghe hiểu thời gian", "The librarian says the library closes at five o'clock.", { skill: "nghe", listenText: "The school library is open until five o'clock on weekdays. It closes earlier on Saturday." }],
+        ["Listen: What should Mai bring for the class picnic?", "A reusable water bottle.", ["A computer mouse.", "A history textbook.", "A pair of boots for snow."], "Nghe hiểu chi tiết", "Mai is asked to bring a reusable water bottle for the picnic.", { skill: "nghe", listenText: "Mai, please bring a reusable water bottle for our class picnic. The school will provide the food." }],
+        ["Say in English: “Tôi thường giúp em gái làm bài tập.”", "I often help my younger sister with her homework.", ["I often helps my younger sister with her homework.", "I am often help my younger sister with homework.", "I often helping my younger sister with her homework."], "Nói về thói quen", "Dùng hiện tại đơn với chủ ngữ I; help đi với tân ngữ và with.", { skill: "noi", speaking: "I often help my younger sister with her homework." }],
+        ["Say in English: “Chúng tôi đang chuẩn bị cho buổi biểu diễn.”", "We are preparing for the show.", ["We preparing for the show.", "We is preparing for the show.", "We are prepare for the show."], "Hiện tại tiếp diễn", "Hiện tại tiếp diễn có dạng am/is/are + V-ing.", { skill: "noi", speaking: "We are preparing for the show." }]
+      ]
+    },
+    "7": {
+      toan: [
+        ["Hai góc kề bù có số đo lần lượt là 3x° và 2x°. Tìm x.", "36", ["30", "45", "60"], "Góc kề bù", "Hai góc kề bù có tổng 180° nên 5x=180 và x=36."],
+        ["Một tam giác có hai cạnh dài 5 cm và 8 cm. Số nào sau đây có thể là độ dài cạnh thứ ba?", "6 cm", ["3 cm", "13 cm", "14 cm"], "Bất đẳng thức tam giác", "Cạnh thứ ba phải lớn hơn 8−5=3 và nhỏ hơn 8+5=13."],
+        ["Một túi có 3 viên bi đỏ và 2 viên bi xanh. Lấy ngẫu nhiên một viên. Xác suất lấy được bi xanh là bao nhiêu?", "2/5", ["1/5", "3/5", "2/3"], "Xác suất", "Có 2 kết quả thuận lợi trong tổng số 5 viên bi đồng khả năng."]
+      ],
+      khtn: [
+        ["Một bạn đi 360 m trong 60 s. Tốc độ trung bình của bạn là bao nhiêu?", "6 m/s", ["5 m/s", "60 m/s", "21 600 m/s"], "Tốc độ", "v=s/t=360/60=6 m/s."],
+        ["Một vật đặt cách gương phẳng 18 cm. Khoảng cách từ ảnh đến vật là bao nhiêu?", "36 cm", ["18 cm", "9 cm", "54 cm"], "Ảnh qua gương phẳng", "Ảnh cách gương 18 cm ở phía sau gương; ảnh và vật cách nhau 18+18=36 cm."],
+        ["Hai nguồn âm có cùng biên độ nhưng nguồn thứ nhất dao động nhanh hơn. Âm thứ nhất thường có đặc điểm nào?", "Cao hơn", ["To hơn", "Truyền xa hơn trong mọi môi trường", "Không truyền được"], "Độ cao của âm", "Tần số dao động lớn hơn tạo âm cao hơn; biên độ liên quan đến độ to."]
+      ],
+      anh: [
+        ["We ___ a documentary when the lights went out.", "were watching", ["watch", "are watching", "watched"], "Quá khứ tiếp diễn", "Hành động đang diễn ra trong quá khứ bị một sự việc khác xen vào: were watching.", { skill: "doc" }],
+        ["If it rains tomorrow, we ___ the school trip.", "will postpone", ["postponed", "would postpone", "postponing"], "Câu điều kiện loại 1", "Mệnh đề if dùng hiện tại đơn; mệnh đề chính dùng will + động từ nguyên mẫu.", { skill: "doc" }],
+        ["Listen: Why is the students' meeting moved to Friday?", "The hall is being repaired.", ["The teacher is ill.", "The students have an exam.", "The weather will be sunny."], "Nghe hiểu nguyên nhân", "The announcement says the meeting is moved because the hall is under repair.", { skill: "nghe", listenText: "The students' meeting will take place on Friday instead of Thursday because the main hall is being repaired." }],
+        ["Listen: Where should the team meet before the match?", "At the sports centre entrance.", ["At the school library.", "At the bus station.", "In the science laboratory."], "Nghe hiểu địa điểm", "The coach tells the team to meet at the sports centre entrance.", { skill: "nghe", listenText: "Please meet at the entrance of the sports centre at half past two. The coach will take everyone to the match." }],
+        ["Say in English: “Nếu chúng ta tái chế giấy, chúng ta sẽ giảm rác thải.”", "If we recycle paper, we will reduce waste.", ["If we will recycle paper, we reduce waste.", "If we recycled paper, we will reduce waste.", "If we recycle paper, we reduced waste."], "Câu điều kiện loại 1", "Mệnh đề if dùng hiện tại đơn; mệnh đề chính dùng will + động từ nguyên mẫu.", { skill: "noi", speaking: "If we recycle paper, we will reduce waste." }],
+        ["Say in English: “Bạn nên đội mũ bảo hiểm khi đi xe đạp.”", "You should wear a helmet when you ride a bike.", ["You should to wear a helmet when you ride a bike.", "You should wearing a helmet when you ride a bike.", "You should wears a helmet when you ride a bike."], "Đưa ra lời khuyên", "Should đi với động từ nguyên mẫu không to.", { skill: "noi", speaking: "You should wear a helmet when you ride a bike." }]
+      ]
+    },
+    "8": {
+      toan: [
+        ["Rút gọn (x²−9)/(x−3), với x≠3.", "x+3", ["x−3", "x²+3", "1"], "Phân thức đại số", "x²−9=(x−3)(x+3); rút gọn được x+3 khi x≠3."],
+        ["Tam giác vuông có hai cạnh góc vuông 9 cm và 12 cm. Cạnh huyền dài bao nhiêu?", "15 cm", ["14 cm", "18 cm", "21 cm"], "Định lí Pythagore", "Cạnh huyền bằng √(9²+12²)=√225=15 cm."],
+        ["Một hình thang có hai đáy 8 cm và 14 cm, chiều cao 5 cm. Diện tích là bao nhiêu?", "55 cm²", ["22 cm²", "70 cm²", "110 cm²"], "Diện tích hình thang", "S=(8+14)×5/2=55 cm²."]
+      ],
+      khtn: [
+        ["Một lực 300 N tác dụng vuông góc lên diện tích 0,015 m². Áp suất là bao nhiêu?", "20 000 Pa", ["4 500 Pa", "200 Pa", "45 000 Pa"], "Áp suất", "p=F/S=300/0,015=20 000 Pa."],
+        ["Cân bằng phương trình Fe + O₂ → Fe₂O₃ bằng hệ số nguyên tối giản.", "4 : 3 : 2", ["2 : 1 : 1", "1 : 1 : 1", "2 : 3 : 2"], "Phương trình hóa học", "Phương trình cân bằng là 4Fe+3O₂→2Fe₂O₃."],
+        ["Hòa tan 12 g chất tan để thu được 80 g dung dịch. Nồng độ phần trăm là bao nhiêu?", "15%", ["6,7%", "12%", "68%"], "Nồng độ dung dịch", "C%=12/80×100%=15%."]
+      ],
+      anh: [
+        ["They ___ in this neighbourhood since 2021.", "have lived", ["lived", "are living", "has lived"], "Hiện tại hoàn thành", "Since + mốc thời gian thường đi với hiện tại hoàn thành; chủ ngữ they dùng have.", { skill: "doc" }],
+        ["The old bridge ___ last year.", "was repaired", ["repaired", "is repairing", "has repair"], "Câu bị động", "Câu bị động quá khứ đơn có dạng was/were + past participle.", { skill: "doc" }],
+        ["Listen: What is the main purpose of the community garden?", "To grow vegetables for local families.", ["To sell sports equipment.", "To build a new car park.", "To teach people how to drive."], "Nghe hiểu mục đích", "The speaker explains that families can grow and share vegetables there.", { skill: "nghe", listenText: "The community garden gives local families a place to grow vegetables together. Volunteers also teach children how to care for plants." }],
+        ["Listen: How can visitors reduce plastic waste at the festival?", "Bring a reusable cup.", ["Use a plastic bag for each drink.", "Leave bottles on the ground.", "Ask for extra disposable plates."], "Nghe hiểu giải pháp", "Visitors are encouraged to bring reusable cups.", { skill: "nghe", listenText: "To reduce plastic waste at the festival, please bring a reusable cup. Water refill stations will be available near the main stage." }],
+        ["Say in English: “Cây cầu được xây dựng vào năm 1998.”", "The bridge was built in 1998.", ["The bridge built in 1998.", "The bridge was build in 1998.", "The bridge is built in 1998."], "Câu bị động quá khứ", "Câu bị động quá khứ dùng was/were + quá khứ phân từ; build có dạng built.", { skill: "noi", speaking: "The bridge was built in 1998." }],
+        ["Say in English: “Tôi đã sống ở đây được ba năm.”", "I have lived here for three years.", ["I lived here since three years.", "I have live here for three years.", "I am living here for three years."], "Hiện tại hoàn thành", "Dùng have + past participle với for + khoảng thời gian.", { skill: "noi", speaking: "I have lived here for three years." }]
+      ]
+    },
+    "9": {
+      toan: [
+        ["Giải phương trình x²−5x+6=0.", "x=2 hoặc x=3", ["x=−2 hoặc x=−3", "x=1 hoặc x=6", "x=−1 hoặc x=−6"], "Phương trình bậc hai", "Phân tích x²−5x+6=(x−2)(x−3), do đó x=2 hoặc x=3."],
+        ["Đường tròn tâm O bán kính 5 cm. Dây AB cách tâm O một khoảng 3 cm. Độ dài AB là bao nhiêu?", "8 cm", ["6 cm", "10 cm", "4 cm"], "Dây cung đường tròn", "Đường vuông góc từ tâm đến dây chia đôi dây; nửa dây bằng √(5²−3²)=4 cm."],
+        ["Trong tam giác vuông, cạnh đối góc α dài 5 cm, cạnh huyền 13 cm. sin α bằng bao nhiêu?", "5/13", ["12/13", "5/12", "13/5"], "Tỉ số lượng giác", "sin α=cạnh đối/cạnh huyền=5/13."]
+      ],
+      khtn: [
+        ["Điện trở 8 Ω mắc vào hiệu điện thế 12 V. Cường độ dòng điện là bao nhiêu?", "1,5 A", ["4 A", "20 A", "96 A"], "Định luật Ohm", "I=U/R=12/8=1,5 A."],
+        ["Một allele trội A quy định tính trạng trội. Phép lai Aa × aa cho tỉ lệ kiểu hình trội là bao nhiêu?", "1/2", ["1/4", "3/4", "1"], "Di truyền", "Đời con gồm 1/2 Aa và 1/2 aa; một nửa biểu hiện tính trạng trội."],
+        ["Trong lưới thức ăn, sinh vật phân giải có vai trò chính nào?", "Phân giải xác và chất thải, trả chất vô cơ về môi trường", ["Tạo ánh sáng cho sinh vật sản xuất", "Chỉ ăn sinh vật sản xuất", "Ngăn mọi dòng năng lượng"], "Hệ sinh thái", "Sinh vật phân giải phân hủy vật chất hữu cơ, góp phần tuần hoàn vật chất."]
+      ],
+      anh: [
+        ["If I ___ more free time, I would join the school photography club.", "had", ["have", "will have", "am having"], "Câu điều kiện loại 2", "Câu điều kiện loại 2 dùng if + quá khứ đơn, would + động từ nguyên mẫu.", { skill: "doc" }],
+        ["The science report ___ by our group yesterday.", "was completed", ["completed", "is completing", "has complete"], "Câu bị động", "Sự việc xảy ra yesterday nên dùng bị động quá khứ đơn was completed.", { skill: "doc" }],
+        ["Listen: Why has the outdoor event been moved indoors?", "Heavy rain is expected.", ["The guest speaker is late.", "The equipment has arrived.", "The event starts earlier."], "Nghe hiểu nguyên nhân", "The announcement says the event is moved indoors because heavy rain is expected.", { skill: "nghe", listenText: "Because heavy rain is expected this afternoon, the outdoor event will now take place in the school hall." }],
+        ["Listen: What must students submit by Monday?", "A short project proposal.", ["Their final examination.", "A permission form for a trip.", "A library card."], "Nghe hiểu yêu cầu", "Students are asked to submit a short project proposal by Monday.", { skill: "nghe", listenText: "Please submit a short proposal for your science project by Monday morning. The final project will be due next month." }],
+        ["Say in English: “Nếu tôi biết câu trả lời, tôi sẽ giải thích cho bạn.”", "If I knew the answer, I would explain it to you.", ["If I know the answer, I would explain it to you.", "If I knew the answer, I will explain it to you.", "If I would know the answer, I explained it to you."], "Câu điều kiện loại 2", "Dùng if + quá khứ đơn và would + động từ nguyên mẫu cho tình huống giả định.", { skill: "noi", speaking: "If I knew the answer, I would explain it to you." }],
+        ["Say in English: “Bức tranh này được vẽ bởi một học sinh lớp 9.”", "This picture was painted by a ninth-grade student.", ["This picture painted by a ninth-grade student.", "This picture was paint by a ninth-grade student.", "This picture is painting by a ninth-grade student."], "Câu bị động", "Câu bị động quá khứ đơn dùng was + past participle; paint → painted.", { skill: "noi", speaking: "This picture was painted by a ninth-grade student." }]
+      ]
+    }
+  };
+
   function moRongNganHang() {
     ["6", "7", "8", "9"].forEach((khoi) => {
       const bank = nganHangCauHoi[khoi];
-      if (bank.toan.length < 35) bank.toan.push(...moRongToan(khoi).slice(0, 35 - bank.toan.length));
-      if (bank.khtn.length < 35) bank.khtn.push(...moRongKHTN(khoi).slice(0, 35 - bank.khtn.length));
+      if (bank.toan.length < 50) bank.toan.push(...moRongToan(khoi).slice(0, 50 - bank.toan.length));
+      if (bank.khtn.length < 48) bank.khtn.push(...moRongKHTN(khoi).slice(0, 48 - bank.khtn.length));
       ["doc", "nghe", "noi"].forEach((skill) => {
         const skillBank = bank.anh.filter((question) => question.skill === skill);
         if (skillBank.length < 35) {
           bank.anh.push(...moRongTiengAnh(skill).slice(0, 35 - skillBank.length));
+        }
+      });
+      const additions = questionBankAdditions[khoi];
+      ["toan", "khtn"].forEach((subject) => {
+        const existing = new Set(bank[subject].map((item) => item.question.trim().toLocaleLowerCase("vi")));
+        additions[subject].forEach(([question, answer, wrong, topic, explanation]) => {
+          const key = question.trim().toLocaleLowerCase("vi");
+          if (!existing.has(key)) {
+            bank[subject].push(taoCauTracNghiem(question, answer, wrong, topic, explanation));
+            existing.add(key);
+          }
+        });
+      });
+      additions.anh.forEach(([question, answer, wrong, topic, explanation, extra]) => {
+        const key = question.trim().toLocaleLowerCase("vi");
+        if (!bank.anh.some((item) => item.question.trim().toLocaleLowerCase("vi") === key)) {
+          bank.anh.push(taoCauTracNghiem(question, answer, wrong, topic, explanation, extra));
         }
       });
     });
