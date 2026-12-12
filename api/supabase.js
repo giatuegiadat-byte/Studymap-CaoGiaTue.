@@ -1,0 +1,84 @@
+const DEFAULT_TIMEOUT_MS = 3000;
+
+class SupabaseRequestError extends Error {
+  constructor(message, status = 0, code = "") {
+    super(message);
+    this.name = "SupabaseRequestError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function config() {
+  const url = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SECRET_KEY?.trim()
+    || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) {
+    throw new SupabaseRequestError(
+      "Thiếu SUPABASE_URL hoặc SUPABASE_SECRET_KEY trên máy chủ.",
+      0,
+      "CONFIGURATION"
+    );
+  }
+  return { url: url.replace(/\/+$/, ""), key };
+}
+
+async function request(path, { method = "GET", body, prefer, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const { url, key } = config();
+  const headers = {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    Accept: "application/json"
+  };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (prefer) headers.Prefer = prefer;
+
+  let response;
+  try {
+    response = await fetch(`${url}/rest/v1/${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (error) {
+    const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+    throw new SupabaseRequestError(
+      timedOut ? "Supabase không phản hồi trong thời gian cho phép." : "Không kết nối được Supabase.",
+      timedOut ? 504 : 0,
+      timedOut ? "TIMEOUT" : "NETWORK"
+    );
+  }
+
+  const text = await response.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const message = typeof data?.message === "string"
+      ? data.message
+      : typeof data?.error === "string"
+        ? data.error
+        : `Supabase trả về HTTP ${response.status}.`;
+    throw new SupabaseRequestError(message, response.status, data?.code || "");
+  }
+  return data;
+}
+
+function rpc(name, args, options) {
+  return request(`rpc/${encodeURIComponent(name)}`, {
+    ...options,
+    method: "POST",
+    body: args
+  });
+}
+
+function canFallbackWrite(error) {
+  return error instanceof SupabaseRequestError
+    && (error.code === "CONFIGURATION" || error.status === 402 || error.status === 429);
+}
+
+module.exports = { request, rpc, canFallbackWrite, SupabaseRequestError };

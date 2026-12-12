@@ -91,12 +91,13 @@
   const LOCAL_PROFILE_KEY = "studymap-profile-local-v1";
   const LOCAL_FEEDBACK_KEY = "studymap-feedback-local-v1";
   const LOCAL_PENDING_FEEDBACK_KEY = "studymap-feedback-pending-v1";
+  const LOCAL_PUBLIC_FEEDBACK_CACHE_KEY = "studymap-feedback-public-cache-v1";
   const LOCAL_POLLS_KEY = "studymap-polls-local-v1";
-  const POLL_REALTIME_SHARD_COUNT = 8;
-  const POLL_SHARD_COMPACTION_VERSION = 1;
   const FARM_WEATHER_INTERVAL_MS = 30 * 60 * 1000;
   const pollStatsWarnings = new Set();
   const pollStatsSubscriptions = new Map();
+  let supabaseClient;
+  let supabaseClientUnavailable = false;
   const pollVoteSyncs = new Set();
   const pollVoteSyncLastAttempt = new Map();
   const POLL_SYNC_RETRY_INTERVAL_MS = 5 * 60_000;
@@ -123,10 +124,13 @@
   let leaderboardUnsubscribe = null;
   let leaderboardListenerKey = "";
   let leaderboardSnapshotCache = null;
+  let leaderboardRefreshTimer = null;
   let rewardQueue = Promise.resolve();
   let feedbackUnsubscribe = null;
   let publicFeedbackSnapshot = null;
   let publicFeedbackWarning = "";
+  let feedbackRefreshTimer = null;
+  let feedbackRefreshInFlight = false;
   let profileUnsubscribe = null;
   let initialized = false;
 
@@ -135,6 +139,25 @@
     if (text !== undefined) element.textContent = text;
     if (className) element.className = className;
     return element;
+  }
+
+  function getSupabaseClient() {
+    if (supabaseClient || supabaseClientUnavailable) return supabaseClient || null;
+    const config = window.studyMapSupabaseConfig;
+    const createClient = window.supabase?.createClient;
+    if (!config?.url || !config?.publishableKey || typeof createClient !== "function") {
+      supabaseClientUnavailable = true;
+      return null;
+    }
+    try {
+      supabaseClient = createClient(config.url, config.publishableKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+      });
+    } catch (error) {
+      supabaseClientUnavailable = true;
+      console.error("Không khởi tạo được kết nối realtime Supabase:", error);
+    }
+    return supabaseClient || null;
   }
 
   function readLocal(key, fallback) {
@@ -218,10 +241,9 @@
 
   async function api(action, data = {}, isPublic = false) {
     const fb = getFirebase();
-    if (!fb?.db) throw new Error("Chưa kết nối Firebase. Dữ liệu chỉ lưu cục bộ.");
-    const { db, auth: fbAuth } = fb;
+    const db = fb?.db;
+    const fbAuth = fb?.auth;
     const currentUser = fbAuth?.currentUser;
-    if (!isPublic && !currentUser) throw new Error("Hãy đăng nhập Google để đồng bộ tính năng này.");
     const uid = currentUser?.uid;
 
     const serverManagedActions = new Set([
@@ -241,6 +263,10 @@
       "feedback-submit",
       "feedback-list"
     ]);
+    if (!db && !serverManagedActions.has(action)) {
+      throw new Error("Chưa kết nối Firebase. Dữ liệu chỉ lưu cục bộ.");
+    }
+    if (!isPublic && !currentUser) throw new Error("Hãy đăng nhập Google để đồng bộ tính năng này.");
     if (serverManagedActions.has(action)) {
       const headers = { "Content-Type": "application/json" };
       if (!isPublic || action === "poll-vote") {
@@ -980,6 +1006,9 @@
       }
     }
   }
+  const subscription = pollStatsSubscriptions.get(lessonId);
+  if (subscription && liveStats !== null) subscription.stats = stats;
+  else if (subscription && remoteAvailable) subscription.stats = stats;
 
   function gradeChanged(grade) {
     const validGrade = String(grade);
@@ -1174,53 +1203,43 @@
 
   function setupLeaderboardRealtime() {
     const scopeSelect = document.getElementById("sf-board-scope");
-    if (!scopeSelect || !window.firebase?.firestore) return false;
+    if (!scopeSelect) return false;
     const scope = scopeSelect.value;
     const week = weekKey();
     const listenerKey = `${week}_${scope}`;
     if (leaderboardUnsubscribe && leaderboardListenerKey === listenerKey) return true;
     leaderboardUnsubscribe?.();
+    clearInterval(leaderboardRefreshTimer);
     leaderboardUnsubscribe = null;
     leaderboardListenerKey = listenerKey;
     leaderboardSnapshotCache = null;
-    const db = window.firebase.firestore();
-    const showSnapshot = (snapshot) => {
-      if (document.getElementById("sf-board-scope")?.value !== scope) return;
-      const currentWeek = weekKey();
-      const entries = snapshot.docs.map((doc) => {
-        const value = doc.data();
-        return {
-          uid: doc.id,
-          displayName: value.displayName || "Học sinh StudyMap",
-          grade: value.grade || "",
-          avatar: value.avatar || "default",
-          pet: value.pet || "",
-          frame: value.frame === "rainbow" ? "rainbow" : "",
-          points: Math.max(0, Number(value.points) || 0),
-          updatedAt: value.updatedAt?.toMillis?.() || 0
-        };
-      }).sort(compareLeaderboardEntries);
-      leaderboardSnapshotCache = { key: listenerKey, result: { entries, week: currentWeek } };
-      leaderboardRequestSequence += 1;
-      renderLeaderboard({ entries, week: currentWeek }, scope);
-    };
-    const onError = (error) => {
-      console.warn("Không thiết lập được lắng nghe bảng xếp hạng real-time:", error);
-      leaderboardUnsubscribe?.();
-      leaderboardUnsubscribe = null;
-      leaderboardListenerKey = "";
+    const refresh = () => {
       if (document.getElementById("sf-board-scope")?.value === scope) {
-        const list = document.getElementById("sf-board");
-        if (list) list.replaceChildren(node("li", `Không thể cập nhật bảng xếp hạng trực tiếp: ${error.message}`, "sf-empty"));
         void loadLeaderboardFromApi(scope);
       }
     };
-    leaderboardUnsubscribe = db.collection("studyWeeklyLeaderboards")
-      .doc(`${week}_${scope}`)
-      .collection("entries")
-      .orderBy("points", "desc")
-      .limit(30)
-      .onSnapshot(showSnapshot, onError);
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const channel = supabase.channel(`leaderboard:${listenerKey}`)
+        .on("postgres_changes", {
+          event: "*",
+          schema: "public",
+          table: "study_leaderboard_entries",
+          filter: `week_start=eq.${week}`
+        }, refresh)
+        .subscribe((status) => {
+          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            console.warn("Supabase realtime bảng xếp hạng bị gián đoạn; sẽ kiểm tra định kỳ.");
+          }
+        });
+      leaderboardUnsubscribe = () => { void supabase.removeChannel(channel); };
+    } else {
+      leaderboardUnsubscribe = () => {};
+    }
+    leaderboardRefreshTimer = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 30_000);
+    refresh();
     return true;
   }
 
@@ -1329,10 +1348,18 @@
       const result = await api("leaderboard", { scope }, true);
       if (sequence !== leaderboardRequestSequence) return;
       leaderboardSnapshotCache = { key: `${weekKey()}_${scope}`, result };
+      writeLocal(`studymap-leaderboard-cache-v1:${weekKey()}_${scope}`, result);
       renderLeaderboard(result, scope);
     } catch (error) {
       if (sequence !== leaderboardRequestSequence) return;
       console.error("Không tải được bảng xếp hạng:", error);
+      const cacheKey = `studymap-leaderboard-cache-v1:${weekKey()}_${scope}`;
+      const cached = readLocal(cacheKey, null);
+      if (cached && Array.isArray(cached.entries)) {
+        leaderboardSnapshotCache = { key: `${weekKey()}_${scope}`, result: cached };
+        renderLeaderboard(cached, scope);
+        return;
+      }
       const local = localProfile();
       podium.replaceChildren();
       const moreLabel = document.getElementById("sf-board-more-label");
@@ -2745,7 +2772,11 @@
         let savedLocally = false;
         const voteId = createPollVoteId();
         try {
-          await api("poll-vote", { lessonId, choices: selected, satisfaction: rating, voteId }, true);
+          const result = await api("poll-vote", { lessonId, choices: selected, satisfaction: rating, voteId }, true);
+          if (result.syncPending) {
+            savedLocally = true;
+            saveLocalPollVote(lessonId, selected, rating, voteId);
+          }
         } catch (error) {
           if (error.status && error.status < 500 && error.status !== 404) throw error;
           console.error("Không gửi được bình chọn lên máy chủ; sẽ lưu trên thiết bị này:", error);
@@ -2848,12 +2879,13 @@
       for (const pending of pendingVotes) {
         if (syncedVotes >= MAX_POLL_SYNC_BATCH) break;
         if (!pending?.choices?.length || !Number.isInteger(Number(pending.satisfaction))) continue;
-        await api("poll-vote", {
+        const syncResult = await api("poll-vote", {
           lessonId,
           voteId: pending.voteId,
           choices: pending.choices,
           satisfaction: Number(pending.satisfaction)
         }, true);
+        if (syncResult.syncPending) return;
         syncedVotes += 1;
         const latest = readLocal(LOCAL_POLLS_KEY, {});
         const current = latest[lessonId];
@@ -2901,15 +2933,6 @@
     return error.status === 404 || error.status >= 500
       || error.message.includes("chưa được cấu hình")
       || error.message.includes("Không kết nối được");
-  }
-
-  function isFirestoreQuotaError(error) {
-    const code = String(error?.code || "").toLowerCase();
-    const message = String(error?.message || "").toLowerCase();
-    return code === "8" || code === "resource-exhausted"
-      || message.includes("resource_exhausted")
-      || message.includes("hết hạn mức")
-      || message.includes("quota exceeded");
   }
 
   async function renderPollStats(container, lessonId, liveStats = null, allowApi = true) {
@@ -3019,28 +3042,6 @@
         : "Chưa tải được số liệu chung. Thống kê sẽ tự thử kết nối lại khi máy chủ sẵn sàng."));
   }
 
-  function combinePollStats(base = {}, shards = []) {
-    const sum = (field) => shards.reduce((total, shard) => total + (Number(shard[field]) || 0), 0);
-    const options = Object.fromEntries(Object.keys(OPTION_LABELS).map((key) => [
-      key,
-      (Number(base.counts?.[key]) || 0) + shards.reduce((total, shard) => total + (Number(shard.counts?.[key]) || 0), 0)
-    ]));
-    const satisfactionCounts = Object.fromEntries([1, 2, 3, 4, 5].map((rating) => [
-      rating,
-      (Number(base.satisfactionCounts?.[rating]) || 0)
-        + shards.reduce((total, shard) => total + (Number(shard.satisfactionCounts?.[rating]) || 0), 0)
-    ]));
-    const votes = Math.max(0, Number(base.votes) || 0) + sum("votes");
-    const satisfactionTotal = Math.max(0, Number(base.satisfactionTotal) || 0) + sum("satisfactionTotal");
-    return {
-      votes,
-      satisfactionTotal,
-      satisfaction: votes ? Math.round(satisfactionTotal / votes) : 0,
-      satisfactionCounts,
-      options
-    };
-  }
-
   function setupPollStatsRealtime(container, lessonId) {
     if (!container?.isConnected || !lessonId) return;
     let subscription = pollStatsSubscriptions.get(lessonId);
@@ -3054,71 +3055,45 @@
       pollStatsSubscriptions.delete(lessonId);
     }
 
-    const db = window.firebase?.firestore?.();
-    if (!db) {
-      void renderPollStats(container, lessonId);
-      return;
-    }
+    const supabase = getSupabaseClient();
     subscription = {
       containers: new Set([container]),
-      base: {},
-      shards: Array.from({ length: POLL_REALTIME_SHARD_COUNT }, () => ({})),
-      baseLoaded: false,
-      compactionComplete: false,
-      compactionStarted: false,
-      compactionInFlight: false,
-      loadedShardIds: new Set(),
       stats: null,
       failed: false,
+      baseLoaded: true,
+      compactionComplete: true,
+      compactionInFlight: false,
       unsubscribers: []
     };
     pollStatsSubscriptions.set(lessonId, subscription);
-    const publish = () => {
-      if (!subscription.baseLoaded || !subscription.compactionComplete
-        || subscription.loadedShardIds.size !== POLL_REALTIME_SHARD_COUNT) return;
-      subscription.stats = combinePollStats(subscription.base, subscription.shards);
+    const refresh = () => {
       for (const target of subscription.containers) {
-        if (target.isConnected) {
-          void renderPollStats(target, lessonId, subscription.stats);
-        }
+        if (target.isConnected) void renderPollStats(target, lessonId);
         else subscription.containers.delete(target);
       }
     };
-    const onError = (error) => {
-      console.warn("Không thiết lập được thống kê bình chọn real-time:", error.message);
-      subscription.failed = true;
-      subscription.unsubscribers.forEach((unsubscribe) => unsubscribe());
-      subscription.unsubscribers = [];
-      for (const target of subscription.containers) {
-        if (target.isConnected) void renderPollStats(target, lessonId, null, !isFirestoreQuotaError(error));
-      }
-    };
-    const pollRef = db.collection("studyPolls").doc(lessonId);
-    subscription.unsubscribers.push(
-      pollRef.onSnapshot((snapshot) => {
-        subscription.base = snapshot.exists ? snapshot.data() : {};
-        subscription.baseLoaded = true;
-        if (Number(subscription.base.shardsCompactedVersion) >= POLL_SHARD_COMPACTION_VERSION) {
-          subscription.compactionComplete = true;
-        } else if (!subscription.compactionStarted) {
-          subscription.compactionStarted = true;
-          subscription.compactionInFlight = true;
-          void renderPollStats(container, lessonId).finally(() => {
-            subscription.compactionInFlight = false;
-          });
-        }
-        publish();
-      }, onError)
-    );
-    for (let index = 0; index < POLL_REALTIME_SHARD_COUNT; index += 1) {
-      subscription.unsubscribers.push(
-        pollRef.collection("shards").doc(String(index)).onSnapshot((snapshot) => {
-          subscription.shards[index] = snapshot.exists ? snapshot.data() : {};
-          subscription.loadedShardIds.add(index);
-          publish();
-        }, onError)
-      );
+    if (supabase) {
+      const channel = supabase.channel(`poll-stats:${lessonId}`)
+        .on("postgres_changes", {
+          event: "*",
+          schema: "public",
+          table: "study_poll_stats",
+          filter: `lesson_id=eq.${lessonId}`
+        }, refresh)
+        .subscribe((status) => {
+          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            console.warn("Supabase realtime bình chọn bị gián đoạn; đang dùng kiểm tra dự phòng.");
+          }
+        });
+      subscription.unsubscribers.push(() => { void supabase.removeChannel(channel); });
+    } else {
+      console.warn("Supabase realtime chưa sẵn sàng; sẽ cập nhật thống kê qua API định kỳ.");
     }
+    const refreshTimer = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, supabase ? 30_000 : 10_000);
+    subscription.unsubscribers.push(() => clearInterval(refreshTimer));
+    refresh();
   }
 
   function refreshVisiblePolls() {
@@ -3290,12 +3265,20 @@
       showNotice("Góp ý chưa phù hợp, bạn hãy dùng lời lẽ văn minh và tích cực hơn nhé", false, status);
       return;
     }
+    const feedbackId = createPollVoteId();
     try {
       const currentUser = auth?.currentUser;
       if (!currentUser || currentUser.uid !== user.uid) {
         throw new Error("Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại rồi gửi góp ý.");
       }
-      await api("feedback-submit", { text });
+      const result = await api("feedback-submit", { text, feedbackId });
+      if (result.syncPending) {
+        saveLocalFeedback(text, feedbackId);
+        textarea.value = "";
+        await loadFeedback(list);
+        showNotice("Góp ý đã được lưu dự phòng; sẽ đồng bộ sang Supabase khi dịch vụ hoạt động lại.", true, status);
+        return;
+      }
       textarea.value = "";
       showNotice(user ? "Cảm ơn bạn! Góp ý đã được gửi." : "Đã lưu góp ý trên trình duyệt này. Đăng nhập để đồng bộ.", false, status);
       await loadFeedback(list);
@@ -3306,7 +3289,7 @@
       }
       if (error.status === 503) {
         try {
-          saveLocalFeedback(text);
+          saveLocalFeedback(text, feedbackId);
           textarea.value = "";
           await loadFeedback(list);
           showNotice("Máy chủ tạm vượt giới hạn; góp ý đã lưu trên thiết bị và sẽ tự đồng bộ lại.", true, status);
@@ -3317,7 +3300,7 @@
       }
       if (isBackendUnavailable(error)) {
         try {
-          saveLocalFeedback(text);
+          saveLocalFeedback(text, feedbackId);
           textarea.value = "";
           await loadFeedback(list);
           showNotice("Góp ý đã lưu trên thiết bị và sẽ hiển thị trong danh sách; máy chủ chưa gửi được dữ liệu realtime.", true, status);
@@ -3331,9 +3314,10 @@
     }
   }
 
-  function saveLocalFeedback(text) {
+  function saveLocalFeedback(text, feedbackId = createPollVoteId()) {
     const comments = readLocal(LOCAL_FEEDBACK_KEY, []);
     const item = {
+      feedbackId,
       text,
       displayName: profile?.displayName || localProfile().displayName,
       createdAt: new Date().toISOString()
@@ -3354,9 +3338,15 @@
     feedbackSyncLastAttempt = Date.now();
     for (const item of pending.slice(0, MAX_FEEDBACK_SYNC_BATCH)) {
       try {
-        await api("feedback-submit", { text: item.text });
+        if (!item.feedbackId) {
+          item.feedbackId = createPollVoteId();
+          writeLocal(LOCAL_PENDING_FEEDBACK_KEY, pending);
+        }
+        const result = await api("feedback-submit", { text: item.text, feedbackId: item.feedbackId });
+        if (result.syncPending) return;
         const latest = readLocal(LOCAL_PENDING_FEEDBACK_KEY, []);
         writeLocal(LOCAL_PENDING_FEEDBACK_KEY, latest.filter((entry) => entry !== item
+          && entry.feedbackId !== item.feedbackId
           && !(entry.text === item.text && entry.createdAt === item.createdAt)));
       } catch (error) {
         if (isBackendUnavailable(error)) return;
@@ -3403,89 +3393,68 @@
     if (warning) list.append(node("li", warning, "sf-empty"));
   }
 
-  async function loadFeedback(list) {
-    const stored = readLocal(LOCAL_FEEDBACK_KEY, []);
-    const localItems = Array.isArray(stored) ? stored : [];
-    renderFeedbackList(list, localItems, "Đang kết nối góp ý công khai…");
-    if (feedbackUnsubscribe) {
-      if (publicFeedbackSnapshot) {
-        renderFeedbackList(list, publicFeedbackSnapshot, publicFeedbackWarning);
-      }
-      return;
-    }
-    if (!window.firebase?.firestore) {
-      renderFeedbackList(list, localItems, "Firebase chưa sẵn sàng; chỉ hiển thị góp ý trên thiết bị này.");
-      return;
-    }
-
-    let receivedSnapshot = false;
-    let fallbackTimer;
-    const showItems = (publicItems, warning = "") => {
-      const currentStored = readLocal(LOCAL_FEEDBACK_KEY, []);
-      const currentLocalItems = Array.isArray(currentStored) ? currentStored : [];
-      const merged = [...publicItems, ...currentLocalItems]
+  async function refreshPublicFeedback() {
+    if (feedbackRefreshInFlight) return;
+    feedbackRefreshInFlight = true;
+    try {
+      const result = await api("feedback-list", {}, true);
+      const publicItems = Array.isArray(result.feedback) ? result.feedback : [];
+      writeLocal(LOCAL_PUBLIC_FEEDBACK_CACHE_KEY, publicItems);
+      publicFeedbackSnapshot = publicItems;
+      publicFeedbackWarning = publicItems.length ? "" : "Chưa có góp ý công khai.";
+    } catch (error) {
+      console.error("Không tải được góp ý công khai qua máy chủ:", error);
+      const cached = readLocal(LOCAL_PUBLIC_FEEDBACK_CACHE_KEY, []);
+      publicFeedbackSnapshot = Array.isArray(cached) ? cached : [];
+      publicFeedbackWarning = publicFeedbackSnapshot.length
+        ? "Đang hiển thị góp ý đã lưu gần nhất; chưa kết nối được máy chủ."
+        : `Không thể tải góp ý công khai: ${error.message}`;
+    } finally {
+      feedbackRefreshInFlight = false;
+      const stored = readLocal(LOCAL_FEEDBACK_KEY, []);
+      const localItems = Array.isArray(stored) ? stored : [];
+      const merged = [...(publicFeedbackSnapshot || []), ...localItems]
         .filter((item) => item && typeof item.text === "string" && isCivilFeedback(item.text))
         .filter((item, index, items) => items.findIndex((entry) => entry.text === item.text
           && (entry.displayName || "") === (item.displayName || "")) === index)
         .sort((left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0))
         .slice(0, 20);
-      publicFeedbackSnapshot = merged;
-      publicFeedbackWarning = warning;
       document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
-        renderFeedbackList(feedbackList, merged, warning);
+        renderFeedbackList(feedbackList, merged, publicFeedbackWarning);
       });
-    };
-    const loadApiFallback = async (warning) => {
-      if (receivedSnapshot) return;
-      try {
-        const result = await api("feedback-list", {}, true);
-        if (receivedSnapshot) return;
-        const publicItems = Array.isArray(result.feedback) ? result.feedback : [];
-        const status = publicItems.length
-          ? warning
-          : "Máy chủ chưa có góp ý công khai; đang chờ đồng bộ realtime…";
-        showItems(publicItems, status);
-      } catch (error) {
-        console.error("Không tải được góp ý công khai qua API:", error);
-        if (receivedSnapshot) return;
-        const currentStored = readLocal(LOCAL_FEEDBACK_KEY, []);
-        const currentLocalItems = Array.isArray(currentStored) ? currentStored : [];
-        document.querySelectorAll(".sf-feedback-list").forEach((feedbackList) => {
-          renderFeedbackList(feedbackList, currentLocalItems, `Không thể tải góp ý công khai: ${error.message}`);
-        });
-      }
-    };
-
-    try {
-      const db = window.firebase.firestore();
-      feedbackUnsubscribe = db.collection("studyFeedback")
-        .orderBy("createdAt", "desc")
-        .limit(20)
-        .onSnapshot((snapshot) => {
-          receivedSnapshot = true;
-          clearTimeout(fallbackTimer);
-          const publicItems = snapshot.docs.map((doc) => ({
-            text: doc.data().text,
-            displayName: doc.data().displayName || "Học sinh StudyMap",
-            createdAt: doc.data().createdAt?.toDate?.().toISOString() || ""
-          })).filter((item) => typeof item.text === "string"
-            && isCivilFeedback(item.text)
-            && !hasInappropriateDisplayName(item.displayName));
-          showItems(publicItems);
-        }, (error) => {
-          console.error("Không thiết lập được lắng nghe góp ý real-time:", error);
-          clearTimeout(fallbackTimer);
-          feedbackUnsubscribe?.();
-          feedbackUnsubscribe = null;
-          void loadApiFallback(`Đang hiển thị dữ liệu máy chủ; realtime chưa kết nối: ${error.message}`);
-        });
-      fallbackTimer = setTimeout(() => {
-        void loadApiFallback("Đang hiển thị dữ liệu máy chủ; đang chờ kết nối realtime…");
-      }, 3000);
-    } catch (error) {
-      console.error("Không đăng ký được lắng nghe góp ý real-time:", error);
-      void loadApiFallback(`Đang hiển thị dữ liệu máy chủ; realtime chưa kết nối: ${error.message}`);
     }
+  }
+
+  function loadFeedback(list) {
+    const stored = readLocal(LOCAL_FEEDBACK_KEY, []);
+    const localItems = Array.isArray(stored) ? stored : [];
+    const cached = readLocal(LOCAL_PUBLIC_FEEDBACK_CACHE_KEY, []);
+    renderFeedbackList(list, [
+      ...(Array.isArray(cached) ? cached : []),
+      ...localItems
+    ], "Đang kết nối góp ý công khai…");
+
+    if (!feedbackUnsubscribe) {
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const channel = supabase.channel("public-feedback")
+          .on("postgres_changes", {
+            event: "*",
+            schema: "public",
+            table: "study_feedback"
+          }, () => { void refreshPublicFeedback(); })
+          .subscribe((status) => {
+            if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+              console.warn("Supabase realtime góp ý bị gián đoạn; sẽ kiểm tra định kỳ.");
+            }
+          });
+        feedbackUnsubscribe = () => { void supabase.removeChannel(channel); };
+      } else feedbackUnsubscribe = () => {};
+      feedbackRefreshTimer = setInterval(() => {
+        if (document.visibilityState === "visible") void refreshPublicFeedback();
+      }, 30_000);
+    }
+    void refreshPublicFeedback();
   }
 
   function renderLocalFeedback() {

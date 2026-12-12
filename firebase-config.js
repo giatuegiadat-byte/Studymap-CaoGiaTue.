@@ -6,3 +6,8 @@ window.studyMapFirebaseConfig = {
   messagingSenderId: "1099178486475",
   appId: "1:1099178486475:web:ad366dc43f15f3c1dfc94e"
 };
+
+window.studyMapSupabaseConfig = {
+  url: "https://ahadzfzhkmwnnyrnrtsy.supabase.co",
+  publishableKey: "sb_publishable_fiCQoFF7N4UMXI2VhmIRyQ_58hV_SBL"
+};

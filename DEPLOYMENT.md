@@ -123,6 +123,37 @@ Do not change only `projectId` to `studymap-caogiatue`: if migrating projects,
 update the full Firebase Web config, Google authorized domains, Firestore
 database/rules, and Vercel Admin service-account environment variables together.
 
+## Supabase migration foundation
+
+The Supabase schema migration is in `supabase-schema.sql`. Run the current full
+file in the Supabase SQL Editor before enabling API traffic to Supabase. It is
+idempotent and can be safely re-run after schema changes. It creates the
+shared poll totals/vote ledger, public feedback, leaderboard mirror, profile
+and farm state tables, and an idempotency ledger for future commerce migration.
+The SQL functions reject unauthenticated direct execution; all Supabase access
+must remain on the server.
+
+For Vercel, keep Firebase Admin configured for authentication and fallback, and
+add these server-only Production environment variables:
+
+- `SUPABASE_URL`: the project's HTTPS URL.
+- `SUPABASE_SECRET_KEY`: the project's secret key (or legacy `service_role`
+  key). Never use a secret/service-role key in browser assets, chat, source
+  control, or build-time public variables.
+
+The Supabase publishable key in `firebase-config.js` is public by design and is
+used only for read-only realtime subscriptions; it is not a secret. The API
+adapter itself uses the server-only secret key. Do not remove Firebase
+credentials: Firebase Authentication is still used to verify Google sign-in.
+Poll totals/votes, public feedback, and
+leaderboard reads/mirrors use Supabase first with Firebase read fallback.
+Profile, gem, shop, and farm transactions are still Firebase-backed; their
+tables in this schema are groundwork only and do not yet switch those actions.
+The Supabase schema alone does not migrate historical Firestore data. Purchase
+and farm actions require an idempotent transaction ledger and a verified
+one-time import before they can safely fail over without losing balances or
+duplicating spends.
+
 ## Weekly leaderboard rewards
 
 The weekly board counts only points earned from server-validated learning

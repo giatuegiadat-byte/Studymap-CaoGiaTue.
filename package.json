@@ -9,9 +9,10 @@
     "firebase-admin": "^13.10.0"
   },
   "scripts": {
-    "check": "node --check script.js && node --check answer-grading.js && node --check study-features.js && node --check data/question-bank.js && node --check api/study.js && node --check api/leaderboard-ranking.js && node --check api/rate-limit.js && node --check api/reward-validation.js && node --check api/question-validation.js && node --check api/content-moderation.js && node --check api/score-pronunciation.js",
+    "check": "node --check script.js && node --check answer-grading.js && node --check study-features.js && node --check data/question-bank.js && node --check api/study.js && node --check api/supabase.js && node --check api/leaderboard-ranking.js && node --check api/rate-limit.js && node --check api/reward-validation.js && node --check api/question-validation.js && node --check api/content-moderation.js && node --check api/score-pronunciation.js",
     "check:deploy": "node scripts/check-deploy.js",
     "test:moderation": "node --test tests/content-moderation.test.js tests/rate-limit.test.js",
+    "test:supabase": "node --test tests/supabase.test.js",
     "test:security": "node --test tests/content-moderation.test.js tests/rate-limit.test.js tests/reward-validation.test.js tests/question-validation.test.js tests/leaderboard-ranking.test.js tests/score-pronunciation.test.js",
     "test:gemini": "node --test tests/content-moderation.test.js tests/score-pronunciation.test.js",
     "test:grading": "node --test tests/answer-grading.test.js"

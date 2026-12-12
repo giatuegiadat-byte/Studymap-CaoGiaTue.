@@ -14,6 +14,8 @@ const requiredFiles = [
   "firebase.json",
   "firestore.indexes.json",
   "api/study.js",
+  "api/supabase.js",
+  "supabase-schema.sql",
   "api/leaderboard-ranking.js",
   "api/rate-limit.js",
   "api/reward-validation.js",
