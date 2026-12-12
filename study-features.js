@@ -109,6 +109,9 @@
   let profile = null;
   let farm = null;
   let farmShop = null;
+  let accountReadOnlyFallback = false;
+  let profileReadOnlyFallback = false;
+  let farmReadOnlyFallback = false;
   let leaderboardRequestSequence = 0;
   let farmRequestSequence = 0;
   let farmGrowthTimer = null;
@@ -339,6 +342,19 @@
       "feedback-submit",
       "feedback-list"
     ]);
+    const accountMutationActions = new Set([
+      "profile-update",
+      "answer-submit",
+      "shop-redeem",
+      "pet-sell",
+      "game-purchase",
+      "claim-limited",
+      "farm-action",
+      "claim-weekly-reward"
+    ]);
+    if (accountReadOnlyFallback && accountMutationActions.has(action)) {
+      throw new Error("Đang xem bản sao chỉ đọc vì Firestore hết hạn mức. Giao dịch sẽ mở lại khi dữ liệu chính hoạt động.");
+    }
     if (!db && !serverManagedActions.has(action)) {
       throw new Error("Chưa kết nối Firebase. Dữ liệu chỉ lưu cục bộ.");
     }
@@ -993,6 +1009,10 @@
   async function saveProfile() {
     const generation = userGeneration;
     const button = document.getElementById("sf-save-profile");
+    if (user && accountReadOnlyFallback) {
+      showNotice("Đang xem bản sao chỉ đọc vì Firestore hết hạn mức. Chưa thể lưu hồ sơ.", true);
+      return;
+    }
     const displayName = document.getElementById("sf-display-name").value.trim();
     const grade = localGrade();
     const avatar = document.getElementById("sf-avatar-choice").value;
@@ -1048,6 +1068,10 @@
   }
 
   async function updateQuickProfile(patch) {
+    if (user && accountReadOnlyFallback) {
+      showNotice("Đang xem bản sao chỉ đọc vì Firestore hết hạn mức. Chưa thể cập nhật hồ sơ.", true);
+      return;
+    }
     const generation = userGeneration;
     const hadProfile = Boolean(profile);
     profile = { ...(profile || localProfile()), ...patch };
@@ -1063,6 +1087,12 @@
           legacyGems: Number(app?.getState?.().gems) || 0
         });
         if (generation !== userGeneration) return;
+        if (initializedProfile.readOnlyFallback) {
+          profileReadOnlyFallback = true;
+          accountReadOnlyFallback = profileReadOnlyFallback || farmReadOnlyFallback;
+          showNotice("Đang xem hồ sơ dự phòng từ Supabase ở chế độ chỉ đọc. Chưa thể cập nhật hồ sơ khi Firestore hết hạn mức.", true);
+          return;
+        }
         profile = initializedProfile.profile;
         profile = { ...profile, ...patch };
       }
@@ -1107,6 +1137,9 @@
     leaderboardRequestSequence += 1;
     farmRequestSequence += 1;
     user = nextUser || null;
+    accountReadOnlyFallback = false;
+    profileReadOnlyFallback = false;
+    farmReadOnlyFallback = false;
     auth = currentAuth();
     profile = null;
     renderProfile();
@@ -1125,11 +1158,13 @@
       });
       if (generation !== userGeneration) return;
       profile = result.profile;
+      profileReadOnlyFallback = Boolean(result.readOnlyFallback);
+      accountReadOnlyFallback = profileReadOnlyFallback || farmReadOnlyFallback;
       const gradeSelect = document.getElementById("khoi-hoc");
       if (gradeSelect && ["6", "7", "8", "9"].includes(String(profile.grade))) {
         gradeSelect.value = String(profile.grade);
       }
-      if (!profile.pet && app?.getState?.().pet) {
+      if (!result.readOnlyFallback && !profile.pet && app?.getState?.().pet) {
         profile.pet = app.getState().pet;
         void updateQuickProfile({ pet: profile.pet });
       } else {
@@ -1141,7 +1176,9 @@
         app.saveState(state);
       }
       renderProfile();
-      showNotice("Hồ sơ, điểm học tập và vật phẩm đã được đồng bộ riêng.");
+      showNotice(result.readOnlyFallback
+        ? "Đang xem bản sao hồ sơ chỉ đọc từ Supabase. Tạm khóa giao dịch cho đến khi Firestore hoạt động."
+        : "Hồ sơ, điểm học tập và vật phẩm đã được đồng bộ riêng.", Boolean(result.readOnlyFallback));
     } catch (error) {
       if (generation !== userGeneration) return;
       console.error("Không tải được hồ sơ đồng bộ:", error);
@@ -1672,6 +1709,11 @@
         if (sequence !== farmRequestSequence) return;
         farm = result.farm;
         farmShop = result.shop;
+        farmReadOnlyFallback = Boolean(result.readOnlyFallback);
+        accountReadOnlyFallback = profileReadOnlyFallback || farmReadOnlyFallback;
+        if (farmReadOnlyFallback) {
+          showNotice("Đang xem nông trại dự phòng từ Supabase ở chế độ chỉ đọc. Các giao dịch sẽ mở lại khi Firestore hoạt động.", true);
+        }
       } else {
         farm = advanceLocalFarm(readLocal(LOCAL_FARM_KEY, defaultFarm()));
         farmShop = null;

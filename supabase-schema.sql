@@ -60,19 +60,25 @@ create table if not exists public.study_profiles (
   firebase_uid text primary key,
   profile jsonb not null default '{}'::jsonb,
   revision bigint not null default 0 check (revision >= 0),
+  source_revision bigint not null default 0 check (source_revision >= 0),
   updated_at timestamptz not null default now()
 );
 alter table public.study_profiles
   add column if not exists revision bigint not null default 0;
+alter table public.study_profiles
+  add column if not exists source_revision bigint not null default 0;
 
 create table if not exists public.study_farms (
   firebase_uid text primary key,
   farm jsonb not null default '{}'::jsonb,
   revision bigint not null default 0 check (revision >= 0),
+  source_revision bigint not null default 0 check (source_revision >= 0),
   updated_at timestamptz not null default now()
 );
 alter table public.study_farms
   add column if not exists revision bigint not null default 0;
+alter table public.study_farms
+  add column if not exists source_revision bigint not null default 0;
 
 create table if not exists public.study_transactions (
   request_id uuid primary key,
@@ -180,6 +186,67 @@ begin
   where request_id = p_request_id;
 
   return jsonb_build_object('ok', true, 'duplicate', false, 'result', coalesce(p_result, '{}'::jsonb));
+end;
+$$;
+
+create or replace function public.studymap_mirror_account_snapshot(
+  p_firebase_uid text,
+  p_profile_revision bigint,
+  p_profile jsonb,
+  p_farm_revision bigint,
+  p_farm jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_profiles integer := 0;
+  v_farms integer := 0;
+begin
+  if p_firebase_uid is null or p_firebase_uid = ''
+    or (p_profile is null) <> (p_profile_revision is null)
+    or (p_farm is null) <> (p_farm_revision is null)
+    or (p_profile_revision is not null and p_profile_revision < 0)
+    or (p_farm_revision is not null and p_farm_revision < 0)
+    or (p_profile is not null and jsonb_typeof(p_profile) <> 'object')
+    or (p_farm is not null and jsonb_typeof(p_farm) <> 'object')
+    or (p_profile is null and p_farm is null) then
+    raise exception 'invalid_account_snapshot' using errcode = '22023';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('account:' || p_firebase_uid, 0));
+
+  if p_profile is not null then
+    insert into public.study_profiles
+      (firebase_uid, profile, source_revision, revision, updated_at)
+    values
+      (p_firebase_uid, p_profile, p_profile_revision, 0, now())
+    on conflict (firebase_uid) do update set
+      profile = excluded.profile,
+      source_revision = excluded.source_revision,
+      revision = public.study_profiles.revision + 1,
+      updated_at = now()
+    where public.study_profiles.source_revision <= excluded.source_revision;
+    get diagnostics v_profiles = row_count;
+  end if;
+
+  if p_farm is not null then
+    insert into public.study_farms
+      (firebase_uid, farm, source_revision, revision, updated_at)
+    values
+      (p_firebase_uid, p_farm, p_farm_revision, 0, now())
+    on conflict (firebase_uid) do update set
+      farm = excluded.farm,
+      source_revision = excluded.source_revision,
+      revision = public.study_farms.revision + 1,
+      updated_at = now()
+    where public.study_farms.source_revision <= excluded.source_revision;
+    get diagnostics v_farms = row_count;
+  end if;
+
+  return jsonb_build_object('ok', true, 'profiles', v_profiles, 'farms', v_farms);
 end;
 $$;
 
@@ -399,3 +466,5 @@ grant execute on function public.studymap_submit_poll_vote(text,text,uuid,text[]
 grant execute on function public.studymap_submit_feedback(text,uuid,text,text) to service_role;
 grant execute on function public.studymap_upsert_leaderboard_entry(date,text,text,text,text,text,text,text,bigint,timestamptz) to service_role;
 grant execute on function public.studymap_commit_account_state(text,uuid,text,bigint,jsonb,bigint,jsonb,jsonb) to service_role;
+revoke all on function public.studymap_mirror_account_snapshot(text,bigint,jsonb,bigint,jsonb) from public, anon, authenticated;
+grant execute on function public.studymap_mirror_account_snapshot(text,bigint,jsonb,bigint,jsonb) to service_role;

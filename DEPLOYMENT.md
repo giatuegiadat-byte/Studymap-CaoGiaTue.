@@ -151,22 +151,45 @@ requested Supabase stats row is absent. The server API also falls back to
 Firebase if a Supabase read fails.
 The Supabase schema does not automatically migrate historical Firestore data,
 so import legacy entries before expecting Supabase-only results.
-Profile, gem, shop, and farm transactions are still Firebase-backed; their
-tables in this schema are groundwork only and do not yet switch those actions.
-The Supabase schema alone does not migrate historical Firestore data. Purchase
-and farm actions require an idempotent transaction ledger and a verified
-one-time import before they can safely fail over without losing balances or
-duplicating spends.
+Profile, gem, shop, reward, and farm transactions are still Firebase-backed.
+After successful account operations, the API best-effort mirrors the latest
+profile and farm snapshots to Supabase. It orders those snapshots by Firestore
+document update time so a delayed older mirror cannot overwrite a newer one.
+If Firestore is over quota, profile and farm reads may return the latest
+available Supabase snapshot with an explicit read-only marker; the browser
+warns the user and blocks account mutations while in this mode. This is a
+stale-capable recovery view, not transaction failover. The Supabase schema
+alone does not migrate historical Firestore data. The backfill includes the
+Firestore document update-time revision, and the mirror RPC rejects snapshots
+older than the latest mirrored revision. Purchases, rewards, and farm
+actions remain Firebase-backed until their idempotency, claim, rate-limit, and
+limited-stock ledgers are migrated together and reconciled.
 
 The schema includes `studymap_commit_account_state`, an atomic compare-and-set
-RPC with a per-user lock, revision checks, and an idempotency ledger. It is
-server-only and is groundwork for moving profile/farm mutations; the current
-API does not call it yet. Re-run the full schema after backing up Supabase
-before enabling any future cutover. Until mutation handlers are migrated and
-reconciled, Firebase remains authoritative for profiles, gems, rewards, and
-farm state. Reads may use a secondary store, but an ambiguous Supabase write
-must not be retried against Firebase because the first write may already have
-committed.
+RPC with a per-user lock, revision checks, and an idempotency ledger. The API
+also uses the server-only `studymap_mirror_account_snapshot` RPC to apply
+versioned read-recovery snapshots. Re-run the full schema before deploying
+these snapshot changes. Until all mutation handlers and their related ledgers
+are migrated and reconciled, Firebase remains authoritative for profiles,
+gems, rewards, and farm state. An ambiguous Supabase write must not be retried
+as a Firebase transaction because the first write may already have committed.
+
+### Preparing account-state backfill
+
+Before any economic transaction is moved to Supabase, run the current
+`supabase-schema.sql`, then use `npm run backfill:supabase:accounts` from a
+trusted machine with `FIREBASE_SERVICE_ACCOUNT` (or its Base64 variant) and
+the server-only Supabase variables configured. The command defaults to a
+read-only dry run; add `-- --apply` to write the profile and farm snapshots.
+It preserves any existing Supabase rows and prints counts only, not account
+identifiers. The snapshot mirror and read-only recovery path are enabled only
+after the schema is applied and Supabase server credentials are configured.
+The backfill does not migrate reward-claim, weekly-claim, rate-limit, or
+limited-stock ledgers. Keep economic actions
+Firebase-backed until those ledgers and all related mutations are migrated
+together and the imported state has been verified. Run it while Firestore is
+available and account mutations are paused; otherwise a transaction during
+the export can make the imported profile and farm snapshots inconsistent.
 
 ## Weekly leaderboard rewards
 

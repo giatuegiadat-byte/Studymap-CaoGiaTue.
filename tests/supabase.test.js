@@ -3,6 +3,8 @@ const { afterEach, test } = require("node:test");
 const {
   request,
   commitAccountState,
+  mirrorAccountSnapshots,
+  readAccountSnapshot,
   canFallbackWrite,
   SupabaseRequestError
 } = require("../api/supabase");
@@ -101,6 +103,55 @@ test("commits account state through the server-only idempotent RPC", async () =>
     p_result: { success: true }
   });
   assert.deepEqual(result, { ok: true, duplicate: false });
+});
+
+test("mirrors versioned account snapshots through one Supabase RPC", async () => {
+  process.env.SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SECRET_KEY = "server-secret";
+  let requestUrl;
+  let requestOptions;
+  global.fetch = async (url, options) => {
+    requestUrl = url;
+    requestOptions = options;
+    return new Response(JSON.stringify({ ok: true, profiles: 1, farms: 1 }), { status: 200 });
+  };
+
+  const result = await mirrorAccountSnapshots({
+    firebaseUid: "firebase-user",
+    profileRevision: "1786500000123456789",
+    profile: { gems: 20 },
+    farmRevision: "1786500000123456790",
+    farm: { plots: [] }
+  });
+
+  assert.equal(requestUrl, "https://example.supabase.co/rest/v1/rpc/studymap_mirror_account_snapshot");
+  assert.equal(requestOptions.method, "POST");
+  assert.deepEqual(JSON.parse(requestOptions.body), {
+    p_firebase_uid: "firebase-user",
+    p_profile_revision: "1786500000123456789",
+    p_profile: { gems: 20 },
+    p_farm_revision: "1786500000123456790",
+    p_farm: { plots: [] }
+  });
+  assert.deepEqual(result, { ok: true, profiles: 1, farms: 1 });
+});
+
+test("reads only one server-side account snapshot for its requested resource", async () => {
+  process.env.SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SECRET_KEY = "server-secret";
+  let requestUrl;
+  global.fetch = async (url) => {
+    requestUrl = url;
+    return new Response(JSON.stringify([{ profile: { gems: 20 }, source_revision: "42" }]), { status: 200 });
+  };
+
+  const result = await readAccountSnapshot("firebase/user", "profile");
+
+  assert.equal(
+    requestUrl,
+    "https://example.supabase.co/rest/v1/study_profiles?firebase_uid=eq.firebase%2Fuser&select=profile,source_revision&limit=1"
+  );
+  assert.deepEqual(result, { state: { gems: 20 }, sourceRevision: "42" });
 });
 
 test("only falls back when Supabase confirms a request was rejected before commit", async () => {

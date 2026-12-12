@@ -3,6 +3,7 @@ const FARM_CATALOG = require("../farm-catalog");
 const { consumeAiRateLimit, consumeRateLimit, clientIp } = require("./rate-limit");
 const { verifyAnswerProof } = require("./question-validation");
 const { getWeeklyRankedEntries } = require("./leaderboard-ranking");
+const { serializeFirestoreValue, firestoreRevision } = require("./account-snapshot");
 const {
   answerMilestoneBonus,
   answerClaimId,
@@ -14,7 +15,14 @@ const {
   hasBlockedModerationText,
   hasDisallowedDisplayNameTerm
 } = require("./content-moderation");
-const { request: supabaseRequest, rpc: supabaseRpc, canFallbackWrite, SupabaseRequestError } = require("./supabase");
+const {
+  request: supabaseRequest,
+  rpc: supabaseRpc,
+  mirrorAccountSnapshots,
+  readAccountSnapshot,
+  canFallbackWrite,
+  SupabaseRequestError
+} = require("./supabase");
 
 let firebaseAdmin;
 let firebaseAdminPromise;
@@ -357,6 +365,34 @@ async function mirrorWeeklyLeaderboard(uid, profile, week, scope, points) {
     if (!(error instanceof SupabaseRequestError)) throw error;
     console.warn("Could not mirror the weekly leaderboard entry to Supabase:", error.message);
   }
+}
+
+async function mirrorFirebaseAccountSnapshot(db, uid, { includeProfile = true, includeFarm = true } = {}) {
+  if (!process.env.SUPABASE_URL
+    || !(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)) return;
+  try {
+    const profileRef = db.collection("studyProfiles").doc(uid);
+    const farmRef = db.collection("studyFarms").doc(uid);
+    const [profile, farm] = await Promise.all([
+      includeProfile ? profileRef.get() : null,
+      includeFarm ? farmRef.get() : null
+    ]);
+    if (!profile?.exists && !farm?.exists) return;
+    await mirrorAccountSnapshots({
+      firebaseUid: uid,
+      profileRevision: profile?.exists ? firestoreRevision(profile) : null,
+      profile: profile?.exists ? serializeFirestoreValue(profile.data()) : null,
+      farmRevision: farm?.exists ? firestoreRevision(farm) : null,
+      farm: farm?.exists ? serializeFirestoreValue(farm.data()) : null
+    });
+  } catch (error) {
+    console.warn("Could not mirror the current Firebase account snapshot to Supabase:", error.message);
+  }
+}
+
+function isFirestoreQuotaError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return error?.code === 8 || error?.code === "8" || message.includes("RESOURCE_EXHAUSTED");
 }
 
 function pollStatsFromSupabase(row) {
@@ -719,6 +755,7 @@ async function handler(req, res) {
   const { action } = req.body;
   const publicActions = new Set(["leaderboard", "poll-stats", "feedback-list"]);
   let supabaseLeaderboardFallback = null;
+  let authenticatedUid = null;
   let app;
   try {
     if (publicActions.has(action)) {
@@ -741,6 +778,7 @@ async function handler(req, res) {
       return json(res, 401, { error: "Hãy đăng nhập Google hoặc bắt đầu phiên bình chọn khách." });
     }
     const uid = user?.uid;
+    authenticatedUid = uid || null;
 
     const aiRateLimits = {
       "profile-update": 5
@@ -877,6 +915,7 @@ async function handler(req, res) {
         await profileRef.set(verifiedProfile, { merge: true });
         await updateLeaderboard(db, uid, verifiedProfile);
       }
+      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
       return json(res, 200, { profile: { ...verifiedProfile, createdAt: undefined, updatedAt: undefined } });
     }
 
@@ -917,6 +956,7 @@ async function handler(req, res) {
       };
       await profileRef.set(updated, { merge: true });
       await updateLeaderboard(db, uid, updated);
+      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
       return json(res, 200, { profile: { ...updated, createdAt: undefined, updatedAt: undefined } });
     }
 
@@ -1061,6 +1101,7 @@ async function handler(req, res) {
           mirrorWeeklyLeaderboard(uid, result.profile, result.week, "all", result.allWeeklyPoints)
         ]);
       }
+      await mirrorFirebaseAccountSnapshot(db, uid);
       return json(res, 200, {
         claimed: !result.duplicate,
         capped: false,
@@ -1094,6 +1135,7 @@ async function handler(req, res) {
         return { profile: updated };
       });
       if (result.error) return json(res, 409, { error: result.error, gems: result.profile.gems });
+      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
       return json(res, 200, { profile: { gems: result.profile.gems, owned: result.profile.owned } });
     }
 
@@ -1119,6 +1161,7 @@ async function handler(req, res) {
         return { profile: updated };
       });
       if (result.error) return json(res, 409, { error: result.error });
+      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
       return json(res, 200, { profile: { gems: result.profile.gems, owned: result.profile.owned } });
     }
 
@@ -1135,6 +1178,7 @@ async function handler(req, res) {
         return { profile: updated };
       });
       if (result.error) return json(res, 409, { error: result.error, gems: result.profile.gems });
+      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
       return json(res, 200, { gems: result.profile.gems });
     }
 
@@ -1164,6 +1208,7 @@ async function handler(req, res) {
         return { profile: updated, claimed: seasonData.claimed + 1 };
       });
       if (result.error) return json(res, 409, { error: result.error });
+      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
       return json(res, 200, { owned: result.profile.owned, claimed: result.claimed, maximum: reward.maximum });
     }
 
@@ -1299,6 +1344,7 @@ async function handler(req, res) {
       });
       if (awardResult.error) return json(res, 409, { error: awardResult.error });
       if (awardResult.rainbowUnlocked || awardResult.petGranted) await updateLeaderboard(db, uid, awardResult.profile);
+      await mirrorFirebaseAccountSnapshot(db, uid);
       return json(res, 200, {
         farm: awardResult.farm,
         profile: { frame: awardResult.profile.frame || "", owned: awardResult.profile.owned || ["default"] },
@@ -1511,6 +1557,7 @@ async function handler(req, res) {
         if (changed) transaction.set(farmRef, current);
         return current;
       });
+      await mirrorFirebaseAccountSnapshot(db, uid, { includeProfile: false });
       return json(res, 200, {
         farm: state,
         shop: FARM_CATALOG.getFarmShopRotation(uid, Date.now(), state.shopPurchases)
@@ -1738,6 +1785,7 @@ async function handler(req, res) {
         };
       });
       if (result.error) return json(res, 409, { error: result.error });
+      await mirrorFirebaseAccountSnapshot(db, uid);
       return json(res, 200, {
         farm: result.farm,
         shop: result.shop,
@@ -1754,7 +1802,36 @@ async function handler(req, res) {
       return json(res, 200, supabaseLeaderboardFallback);
     }
     const errorMessage = error instanceof Error ? error.message : String(error);
-    if (error?.code === 8 || error?.code === "8" || errorMessage.includes("RESOURCE_EXHAUSTED")) {
+    if (isFirestoreQuotaError(error) && authenticatedUid
+      && ["profile-get", "farm-read"].includes(action)) {
+      try {
+        if (action === "profile-get") {
+          const cached = await readAccountSnapshot(authenticatedUid, "profile");
+          if (cached) {
+            const profile = cached.state.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
+              ? cached.state
+              : await verifyProfileDisplayName(cached.state);
+            return json(res, 200, {
+              profile: { ...profile, createdAt: undefined, updatedAt: undefined },
+              readOnlyFallback: true
+            });
+          }
+        } else {
+          const cached = await readAccountSnapshot(authenticatedUid, "farm");
+          if (cached) {
+            const farm = farmState(cached.state);
+            return json(res, 200, {
+              farm,
+              shop: FARM_CATALOG.getFarmShopRotation(authenticatedUid, Date.now(), farm.shopPurchases),
+              readOnlyFallback: true
+            });
+          }
+        }
+      } catch (fallbackError) {
+        console.error("Could not read the Supabase account snapshot fallback:", fallbackError);
+      }
+    }
+    if (isFirestoreQuotaError(error)) {
       if (["poll-vote", "feedback-submit"].includes(action)) {
         return json(res, 503, {
           error: "Firestore đang tạm hết hạn mức. Máy chủ chưa ghi nhận yêu cầu; ứng dụng sẽ thử lưu bình chọn hoặc góp ý trên thiết bị để đồng bộ lại sau."

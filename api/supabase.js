@@ -119,9 +119,45 @@ function commitAccountState({
   }, { timeoutMs: 8000 });
 }
 
+function mirrorAccountSnapshots({
+  firebaseUid,
+  profileRevision = null,
+  profile = null,
+  farmRevision = null,
+  farm = null
+}) {
+  return rpc("studymap_mirror_account_snapshot", {
+    p_firebase_uid: firebaseUid,
+    p_profile_revision: profileRevision,
+    p_profile: profile,
+    p_farm_revision: farmRevision,
+    p_farm: farm
+  }, { timeoutMs: 2000 });
+}
+
+async function readAccountSnapshot(firebaseUid, kind) {
+  const table = kind === "profile" ? "study_profiles" : "study_farms";
+  const field = kind === "profile" ? "profile" : "farm";
+  const rows = await request(
+    `${table}?firebase_uid=eq.${encodeURIComponent(firebaseUid)}&select=${field},source_revision&limit=1`
+  );
+  const row = Array.isArray(rows) ? rows[0] : null;
+  return row && row[field] && typeof row[field] === "object" && !Array.isArray(row[field])
+    ? { state: row[field], sourceRevision: String(row.source_revision || "0") }
+    : null;
+}
+
 function canFallbackWrite(error) {
   return error instanceof SupabaseRequestError
     && (error.code === "CONFIGURATION" || error.status === 402 || error.status === 429);
 }
 
-module.exports = { request, rpc, commitAccountState, canFallbackWrite, SupabaseRequestError };
+module.exports = {
+  request,
+  rpc,
+  commitAccountState,
+  mirrorAccountSnapshots,
+  readAccountSnapshot,
+  canFallbackWrite,
+  SupabaseRequestError
+};
