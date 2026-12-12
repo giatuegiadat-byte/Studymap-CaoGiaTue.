@@ -2415,7 +2415,7 @@ html {
   top: 0;
   z-index: 80;
   display: flex;
-  justify-content: flex-start;
+  justify-content: safe center;
   gap: 8px;
   overflow-x: auto;
   padding: 10px 16px;
