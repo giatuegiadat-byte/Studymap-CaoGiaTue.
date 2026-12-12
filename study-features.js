@@ -97,7 +97,6 @@
   const pollStatsWarnings = new Set();
   const pollStatsSubscriptions = new Map();
   let supabaseClient;
-  let supabaseClientUnavailable = false;
   const pollVoteSyncs = new Set();
   const pollVoteSyncLastAttempt = new Map();
   const POLL_SYNC_RETRY_INTERVAL_MS = 5 * 60_000;
@@ -142,19 +141,18 @@
   }
 
   function getSupabaseClient() {
-    if (supabaseClient || supabaseClientUnavailable) return supabaseClient || null;
+    if (supabaseClient) return supabaseClient;
     const config = window.studyMapSupabaseConfig;
     const createClient = window.supabase?.createClient;
-    if (!config?.url || !config?.publishableKey || typeof createClient !== "function") {
-      supabaseClientUnavailable = true;
+    if (!config?.url || !config?.publishableKey) {
       return null;
     }
+    if (typeof createClient !== "function") return null;
     try {
       supabaseClient = createClient(config.url, config.publishableKey, {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
       });
     } catch (error) {
-      supabaseClientUnavailable = true;
       console.error("Không khởi tạo được kết nối realtime Supabase:", error);
     }
     return supabaseClient || null;
@@ -3488,23 +3486,18 @@
 
     const scrollToTarget = (target) => {
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const stickyNav = document.querySelector(".home-quick-nav");
-      const navBottom = stickyNav?.getBoundingClientRect().bottom || 0;
-      const targetTop = target.getBoundingClientRect().top + window.scrollY;
-      window.scrollTo({
-        top: Math.max(0, targetTop - navBottom - 20),
+      target.scrollIntoView({
+        block: "start",
         behavior: reduceMotion ? "auto" : "smooth"
       });
     };
-    const targetIds = new Set(["sf-open-farm", "sf-board-card", "binh-luan-gop-y"]);
     document.addEventListener("click", (event) => {
       const link = event.target.closest('.home-quick-nav a[href^="#"]');
-      if (!link || !targetIds.has(link.hash.slice(1))) return;
+      if (!link) return;
       const target = document.getElementById(link.hash.slice(1));
       if (!target) return;
       event.preventDefault();
       window.history.pushState(null, "", link.hash);
-      link.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
       if (link.hash === "#binh-luan-gop-y") {
         target.open = true;
         target.classList.remove("sf-feedback-target-flash");
@@ -3512,13 +3505,10 @@
         target.classList.add("sf-feedback-target-flash");
         window.setTimeout(() => target.classList.remove("sf-feedback-target-flash"), 1900);
       }
-      const scrollTarget = link.hash === "#binh-luan-gop-y"
-        ? target.closest(".sf-poll-public") || target
-        : target;
-      window.requestAnimationFrame(() => scrollToTarget(scrollTarget));
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => scrollToTarget(target)));
     });
     const initialTargetId = window.location.hash.slice(1);
-    if (targetIds.has(initialTargetId)) {
+    if (initialTargetId) {
       const target = document.getElementById(initialTargetId);
       if (target) window.requestAnimationFrame(() => {
         if (initialTargetId === "binh-luan-gop-y") {
@@ -3528,10 +3518,7 @@
           target.classList.add("sf-feedback-target-flash");
           window.setTimeout(() => target.classList.remove("sf-feedback-target-flash"), 1900);
         }
-        const scrollTarget = initialTargetId === "binh-luan-gop-y"
-          ? target.closest(".sf-poll-public") || target
-          : target;
-        window.requestAnimationFrame(() => scrollToTarget(scrollTarget));
+        window.requestAnimationFrame(() => scrollToTarget(target));
       });
     }
   }
@@ -3597,6 +3584,25 @@
       void createPoll(publicFeedbackRoot, "general", "StudyMap", null, false, true);
     }
     watchLessonCompletion();
+    window.addEventListener("studyMapSupabaseReady", () => {
+      if (!getSupabaseClient()) return;
+
+      pollStatsSubscriptions.forEach((subscription) => {
+        subscription.unsubscribers.forEach((unsubscribe) => unsubscribe());
+      });
+      pollStatsSubscriptions.clear();
+      refreshVisiblePolls();
+
+      leaderboardUnsubscribe?.();
+      leaderboardUnsubscribe = null;
+      leaderboardListenerKey = "";
+      setupLeaderboardRealtime();
+
+      feedbackUnsubscribe?.();
+      feedbackUnsubscribe = null;
+      clearInterval(feedbackRefreshTimer);
+      renderLocalFeedback();
+    }, { once: true });
     window.setInterval(refreshVisiblePolls, 5 * 60_000);
     window.setInterval(() => {
       void syncPendingLocalFeedback();
