@@ -2459,19 +2459,21 @@ html {
 
 .home-quick-nav a.home-nav-feedback::after {
   position: absolute;
-  z-index: 1;
+  z-index: 3;
   inset: 0;
   border-radius: inherit;
   background: linear-gradient(110deg,
     transparent 0%,
     transparent 38%,
-    rgba(255,255,255,.98) 47%,
-    rgba(180,157,255,.74) 51%,
-    rgba(255,255,255,.94) 55%,
+    rgba(255,255,255,.18) 44%,
+    rgba(255,255,255,.78) 49%,
+    rgba(205,190,255,.56) 52%,
+    rgba(255,255,255,.72) 55%,
     transparent 64%,
     transparent 100%);
   background-size: 250% 100%;
   background-position: 100% 0;
+  mix-blend-mode: screen;
   content: "";
   pointer-events: none;
   animation: home-nav-feedback-shine 2.4s linear infinite;
