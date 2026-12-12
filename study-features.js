@@ -3192,8 +3192,13 @@
       writeLocal(statsCacheKey, stats);
     } else if (allowApi) {
       try {
-        stats = await readSupabasePollStats(lessonId);
-        if (!stats) stats = await api("poll-stats", { lessonId }, true);
+        const supabaseStats = await readSupabasePollStats(lessonId);
+        if (supabaseStats) {
+          stats = supabaseStats;
+        } else {
+          const apiStats = await api("poll-stats", { lessonId }, true);
+          if (apiStats && typeof apiStats === "object") stats = apiStats;
+        }
         writeLocal(statsCacheKey, stats);
         remoteAvailable = true;
         pollStatsWarnings.delete(lessonId);
