@@ -245,6 +245,35 @@ root. `npm run check:deploy` verifies the required files and local scripts
 before deployment. After deployment, `/farm-catalog.js` should return
 JavaScript (HTTP 200), not a Vercel 404 page.
 
+### Self-hosting on Ubuntu with Express
+
+The Express adapter serves the static site and maps `/api/study` and
+`/api/score-pronunciation` to their existing handlers. Use Node.js 22 and
+exclude `node_modules`, `.git`, and all `.env*` files when copying the project.
+On the server, install dependencies with `npm ci`; start manually with
+`npm start`, or install the included `studymap.service` as a systemd unit:
+
+```sh
+sudo cp studymap.service /etc/systemd/system/studymap.service
+sudo install -d -m 0750 /etc/studymap
+sudo systemctl daemon-reload
+sudo systemctl enable --now studymap
+sudo systemctl status studymap
+```
+
+The service runs as `www-data`, reads the deployment tree through a read-only
+bind mount, and listens on port 3000. Put it behind a TLS-enabled reverse proxy
+for public production use; do not expose the Node process directly where a
+proxy is available. If backend credentials are needed, create
+`/etc/studymap/studymap.env` as `root:root` with mode `0600` and add server-only
+variables such as `FIREBASE_SERVICE_ACCOUNT` (or
+`FIREBASE_SERVICE_ACCOUNT_BASE64`), `GROQ_API_KEY_1`, and the optional provider
+credentials described below. Then restart with
+`sudo systemctl restart studymap`. Never copy secrets from a developer machine
+or commit them to the repository. Without the Firebase Admin service account,
+the site can serve static learning content, but Firebase-backed API actions will
+not work.
+
 Configure these Vercel Production environment variables for the AI providers:
 
 1. `GROQ_API_KEY_1` and `GROQ_API_KEY_2` are separate server-side Groq keys.
