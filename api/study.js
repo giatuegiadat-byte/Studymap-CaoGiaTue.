@@ -767,8 +767,12 @@ async function handler(req, res) {
         db.collection("studyWeeklyLeaderboards").doc(`${currentWeek}_${scope}`).collection("entries"),
         30
       );
+      const profileSnapshots = await db.getAll(
+        ...entries.docs.map((entry) => db.collection("studyProfiles").doc(entry.id))
+      );
+      const profilesByUid = new Map(profileSnapshots.map((snapshot) => [snapshot.id, snapshot]));
       const publicEntries = entries.docs.map((entry) => ({
-        ...publicLeaderboardRow(entry),
+        ...publicLeaderboardRow(entry, profilesByUid.get(entry.id)),
         updatedAt: entry.data().updatedAt?.toDate?.().toISOString() || ""
       }));
       await seedSupabaseLeaderboard(publicEntries, currentWeek, scope);

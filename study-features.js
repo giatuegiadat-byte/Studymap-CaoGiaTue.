@@ -1586,11 +1586,12 @@
     try {
       let result;
       try {
-        result = await readSupabaseLeaderboard(scope);
+        result = await api("leaderboard", { scope }, true);
       } catch (error) {
-        console.warn("Không đọc được bảng xếp hạng từ Supabase; thử nguồn dự phòng:", error);
+        console.warn("Không đọc được bảng xếp hạng từ API; thử nguồn dự phòng:", error);
+        result = await readSupabaseLeaderboard(scope);
       }
-      if (!result) result = await api("leaderboard", { scope }, true);
+      if (!result) throw new Error("Bảng xếp hạng chưa có nguồn dữ liệu khả dụng.");
       if (sequence !== leaderboardRequestSequence) return;
       leaderboardSnapshotCache = { key: `${weekKey()}_${scope}`, result };
       writeLocal(`studymap-leaderboard-cache-v1:${weekKey()}_${scope}`, result);
