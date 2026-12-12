@@ -1855,6 +1855,9 @@ async function handler(req, res) {
               readOnlyFallback: true
             });
           }
+          return json(res, 503, {
+            error: "Firestore đang hết hạn mức và Supabase chưa có bản sao hồ sơ này. Chạy backfill tài khoản khi Firestore hoạt động để tạo bản dự phòng; dữ liệu gốc chưa bị xóa."
+          });
         } else {
           const cached = await readAccountSnapshot(authenticatedUid, "farm");
           if (cached) {
@@ -1865,6 +1868,9 @@ async function handler(req, res) {
               readOnlyFallback: true
             });
           }
+          return json(res, 503, {
+            error: "Firestore đang hết hạn mức và Supabase chưa có bản sao nông trại này. Chạy backfill tài khoản khi Firestore hoạt động để tạo bản dự phòng; dữ liệu gốc chưa bị xóa."
+          });
         }
       } catch (fallbackError) {
         console.error("Could not read the Supabase account snapshot fallback:", fallbackError);
