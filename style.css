@@ -1110,8 +1110,8 @@ main {
 }
 .sf-poll-public > .sf-poll-head h3 { font-size: 1.15rem; }
 .sf-poll-public > .sf-poll-ballot { grid-row: 4; }
-.sf-poll-public > .sf-feedback-details { grid-row: 5; }
-.sf-poll-public > .sf-poll-results { grid-row: 6; }
+.sf-poll-public > .sf-feedback-details { grid-row: 4; }
+.sf-poll-public > .sf-poll-results { grid-row: 5; }
 .sf-poll-anchor { display: none; }
 body.sf-poll-open { overflow: hidden; }
 .sf-poll-overlay {
@@ -1208,16 +1208,6 @@ body.sf-poll-open { overflow: hidden; }
     grid-column: 1 / -1;
     min-width: 0;
     box-sizing: border-box;
-  }
-  .sf-poll-public:has(> .sf-poll-ballot .sf-poll-actions .nut-chinh.an) > .sf-poll-ballot {
-    grid-column: 1 / -1;
-  }
-  .sf-poll-public:has(> .sf-poll-ballot .sf-poll-actions .nut-chinh.an) > .sf-feedback-details {
-    grid-column: 1 / -1;
-    grid-row: 5;
-  }
-  .sf-poll-public:has(> .sf-poll-ballot .sf-poll-actions .nut-chinh.an) > .sf-poll-results {
-    grid-row: 6;
   }
 }
 @media (max-width: 600px) {

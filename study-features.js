@@ -943,7 +943,9 @@
     document.getElementById("sf-board-prev").addEventListener("click", () => {
       leaderboardPage = Math.max(0, leaderboardPage - 1);
       if (leaderboardSnapshotCache) {
+        const scrollY = window.scrollY;
         renderLeaderboard(leaderboardSnapshotCache.result, document.getElementById("sf-board-scope").value);
+        window.requestAnimationFrame(() => window.scrollTo(window.scrollX, scrollY));
       }
     });
     document.getElementById("sf-board-next").addEventListener("click", () => {
@@ -951,7 +953,9 @@
       const maxPage = Math.max(0, Math.ceil(Math.max(0, entries.length - 3) / LEADERBOARD_PAGE_SIZE) - 1);
       leaderboardPage = Math.min(maxPage, leaderboardPage + 1);
       if (leaderboardSnapshotCache) {
+        const scrollY = window.scrollY;
         renderLeaderboard(leaderboardSnapshotCache.result, document.getElementById("sf-board-scope").value);
+        window.requestAnimationFrame(() => window.scrollTo(window.scrollX, scrollY));
       }
     });
     document.getElementById("sf-refresh-board").addEventListener("click", () => {
