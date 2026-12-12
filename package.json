@@ -6,11 +6,13 @@
     "node": "22.x"
   },
   "dependencies": {
+    "express": "^4.21.2",
     "firebase-admin": "^13.10.0",
     "pocketbase": "^0.29.0"
   },
   "scripts": {
-    "check": "node --check script.js && node --check answer-grading.js && node --check study-features.js && node --check data/question-bank.js && node --check api/study.js && node --check api/pocketbase-store.js && node --check api/public-feedback.js && node --check api/social.js && node --check api/supabase.js && node --check api/account-snapshot.js && node --check api/leaderboard-ranking.js && node --check api/rate-limit.js && node --check api/reward-validation.js && node --check api/question-validation.js && node --check api/content-moderation.js && node --check api/score-pronunciation.js && node --check scripts/backfill-supabase-accounts.js && node --check src/services/pocketbaseClient.js",
+    "start": "node server.js",
+    "check": "node --check server.js && node --check script.js && node --check answer-grading.js && node --check study-features.js && node --check data/question-bank.js && node --check api/study.js && node --check api/pocketbase-store.js && node --check api/public-feedback.js && node --check api/social.js && node --check api/supabase.js && node --check api/account-snapshot.js && node --check api/leaderboard-ranking.js && node --check api/rate-limit.js && node --check api/reward-validation.js && node --check api/question-validation.js && node --check api/content-moderation.js && node --check api/score-pronunciation.js && node --check scripts/backfill-supabase-accounts.js && node --check src/services/pocketbaseClient.js",
     "check:deploy": "node scripts/check-deploy.js",
     "test:moderation": "node --test tests/content-moderation.test.js tests/rate-limit.test.js",
     "test:pocketbase": "node --test tests/pocketbase-bridge.test.js",
