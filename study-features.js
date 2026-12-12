@@ -90,6 +90,7 @@
   const LOCAL_FARM_KEY = "studymap-farm-local-v1";
   const LOCAL_PROFILE_KEY = "studymap-profile-local-v1";
   const LOCAL_FEEDBACK_KEY = "studymap-feedback-local-v1";
+  const LOCAL_PENDING_FEEDBACK_KEY = "studymap-feedback-pending-v1";
   const LOCAL_POLLS_KEY = "studymap-polls-local-v1";
   const FARM_WEATHER_INTERVAL_MS = 30 * 60 * 1000;
   const pollStatsWarnings = new Set();
@@ -2860,7 +2861,7 @@
     }
     if (!container.isConnected || Number(container.dataset.renderSequence) !== renderSequence) return;
     const local = readLocal(LOCAL_POLLS_KEY, {})[lessonId] || { votes: 0, options: {}, satisfaction: 0, satisfactionCounts: {} };
-    if (local.votes && !liveStats) {
+    if (local.votes) {
       const remoteVotes = Number(stats.votes) || 0;
       const localVotes = Number(local.votes) || 0;
       const satisfactionTotal = (Number(stats.satisfactionTotal) || (Number(stats.satisfaction) || 0) * remoteVotes)
@@ -2881,7 +2882,7 @@
       };
     }
     const sharedStatsLabel = lessonId === "general" ? "Thống kê chung StudyMap" : "Thống kê chung";
-    const effectiveLocalVotes = !liveStats ? Number(local.votes) || 0 : 0;
+    const effectiveLocalVotes = Number(local.votes) || 0;
     const statsLabel = effectiveLocalVotes
         ? remoteAvailable ? `${sharedStatsLabel} + lượt trên thiết bị này` : "Thống kê trên thiết bị này"
         : remoteAvailable ? sharedStatsLabel : "Chưa kết nối được thống kê chung";
@@ -3215,8 +3216,15 @@
         return;
       }
       if (error.status === 503) {
-        showNotice(error.message, true, status);
-        return;
+        try {
+          saveLocalFeedback(text);
+          textarea.value = "";
+          await loadFeedback(list);
+          showNotice("Máy chủ tạm vượt giới hạn; góp ý đã lưu trên thiết bị và sẽ tự đồng bộ lại.", true, status);
+          return;
+        } catch (saveError) {
+          console.error(saveError);
+        }
       }
       if (isBackendUnavailable(error)) {
         try {
@@ -3236,13 +3244,39 @@
 
   function saveLocalFeedback(text) {
     const comments = readLocal(LOCAL_FEEDBACK_KEY, []);
-    comments.unshift({
+    const item = {
       text,
       displayName: profile?.displayName || localProfile().displayName,
       createdAt: new Date().toISOString()
-    });
+    };
+    comments.unshift(item);
     if (!writeLocal(LOCAL_FEEDBACK_KEY, comments.slice(0, 20))) {
       throw new Error("Không lưu được góp ý trên thiết bị. Hãy kiểm tra dung lượng trình duyệt rồi thử lại.");
+    }
+    const pending = readLocal(LOCAL_PENDING_FEEDBACK_KEY, []);
+    writeLocal(LOCAL_PENDING_FEEDBACK_KEY, [...pending, item].slice(-100));
+  }
+
+  async function syncPendingLocalFeedback() {
+    if (!user) return;
+    const pending = readLocal(LOCAL_PENDING_FEEDBACK_KEY, []);
+    if (!Array.isArray(pending) || !pending.length) return;
+    for (const item of [...pending]) {
+      try {
+        await api("feedback-submit", { text: item.text });
+        const latest = readLocal(LOCAL_PENDING_FEEDBACK_KEY, []);
+        writeLocal(LOCAL_PENDING_FEEDBACK_KEY, latest.filter((entry) => entry !== item
+          && !(entry.text === item.text && entry.createdAt === item.createdAt)));
+      } catch (error) {
+        if (isBackendUnavailable(error)) return;
+        if ([422, 401, 403].includes(error.status)) {
+          const latest = readLocal(LOCAL_PENDING_FEEDBACK_KEY, []);
+          writeLocal(LOCAL_PENDING_FEEDBACK_KEY, latest.filter((entry) => !(entry.text === item.text
+            && entry.createdAt === item.createdAt)));
+          continue;
+        }
+        return;
+      }
     }
   }
 
@@ -3300,6 +3334,9 @@
       const currentLocalItems = Array.isArray(currentStored) ? currentStored : [];
       const merged = [...publicItems, ...currentLocalItems]
         .filter((item) => item && typeof item.text === "string" && isCivilFeedback(item.text))
+        .filter((item, index, items) => items.findIndex((entry) => entry.text === item.text
+          && (entry.displayName || "") === (item.displayName || "")) === index)
+        .sort((left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0))
         .slice(0, 20);
       publicFeedbackSnapshot = merged;
       publicFeedbackWarning = warning;
@@ -3473,6 +3510,14 @@
     }
     watchLessonCompletion();
     window.setInterval(refreshVisiblePolls, 5 * 60_000);
+    window.setInterval(() => {
+      void syncPendingLocalFeedback();
+      for (const [lessonId, subscription] of pollStatsSubscriptions) {
+        for (const target of subscription.containers) {
+          if (target.isConnected) void syncPendingLocalPollVote(lessonId, target);
+        }
+      }
+    }, 60_000);
     document.addEventListener("visibilitychange", refreshVisiblePolls);
     document.addEventListener("change", (event) => {
       if (event.target.id === "sf-grade" && !user) app?.setGrade?.(event.target.value);
@@ -3513,6 +3558,7 @@
         renderStats();
         renderShop();
       }
+      void syncPendingLocalFeedback();
       for (const [lessonId, subscription] of pollStatsSubscriptions) {
         for (const target of subscription.containers) {
           if (target.isConnected) void syncPendingLocalPollVote(lessonId, target);
