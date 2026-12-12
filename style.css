@@ -2453,30 +2453,28 @@ html {
 
 .home-quick-nav a.home-nav-feedback {
   border-color: #b7a9ff;
-  background: linear-gradient(110deg, #fff 12%, #f5f1ff 52%, #fff 88%);
-  box-shadow: 0 0 0 2px rgba(117, 86, 235, .10), 0 5px 16px rgba(91, 53, 232, .14);
+  background: linear-gradient(110deg, #fff, #f8f6ff 50%, #fff);
+  box-shadow: none;
 }
 
 .home-quick-nav a.home-nav-feedback::after {
   position: absolute;
   z-index: 1;
-  top: -35%;
-  bottom: -35%;
-  left: 0;
-  width: 42%;
-  border-radius: 999px;
-  background: linear-gradient(105deg,
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(110deg,
     transparent 0%,
-    rgba(255,255,255,.18) 22%,
-    rgba(255,255,255,.98) 46%,
-    rgba(165,139,255,.78) 55%,
-    rgba(255,255,255,.24) 72%,
+    transparent 38%,
+    rgba(255,255,255,.98) 47%,
+    rgba(180,157,255,.74) 51%,
+    rgba(255,255,255,.94) 55%,
+    transparent 64%,
     transparent 100%);
-  box-shadow: 0 0 12px rgba(145,119,255,.3);
+  background-size: 250% 100%;
+  background-position: 100% 0;
   content: "";
   pointer-events: none;
-  transform: translateX(-140%) skewX(-18deg);
-  animation: home-nav-feedback-shine 2.1s ease-in-out infinite;
+  animation: home-nav-feedback-shine 2.4s linear infinite;
 }
 
 .home-quick-nav a.home-nav-feedback > span {
@@ -2485,10 +2483,8 @@ html {
 }
 
 @keyframes home-nav-feedback-shine {
-  0%, 8% { transform: translateX(-140%) skewX(-18deg); opacity: 0; }
-  18% { opacity: 1; }
-  82% { opacity: 1; }
-  100% { transform: translateX(260%) skewX(-18deg); opacity: 0; }
+  0%, 12% { background-position: 100% 0; }
+  88%, 100% { background-position: -100% 0; }
 }
 
 .home-nav-label-short {
