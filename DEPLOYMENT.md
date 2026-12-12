@@ -169,6 +169,16 @@ and farm actions require an idempotent transaction ledger and a verified
 one-time import before they can safely fail over without losing balances or
 duplicating spends.
 
+The schema includes `studymap_commit_account_state`, an atomic compare-and-set
+RPC with a per-user lock, revision checks, and an idempotency ledger. It is
+server-only and is groundwork for moving profile/farm mutations; the current
+API does not call it yet. Re-run the full schema after backing up Supabase
+before enabling any future cutover. Until mutation handlers are migrated and
+reconciled, Firebase remains authoritative for profiles, gems, rewards, and
+farm state. Reads may use a secondary store, but an ambiguous Supabase write
+must not be retried against Firebase because the first write may already have
+committed.
+
 ## Weekly leaderboard rewards
 
 The weekly board counts only points earned from server-validated learning

@@ -97,9 +97,31 @@ function rpc(name, args, options) {
   });
 }
 
+function commitAccountState({
+  firebaseUid,
+  requestId,
+  action,
+  expectedProfileRevision,
+  profile,
+  expectedFarmRevision,
+  farm,
+  result
+}) {
+  return rpc("studymap_commit_account_state", {
+    p_firebase_uid: firebaseUid,
+    p_request_id: requestId,
+    p_action: action,
+    p_expected_profile_revision: expectedProfileRevision,
+    p_profile: profile,
+    p_expected_farm_revision: expectedFarmRevision,
+    p_farm: farm,
+    p_result: result
+  }, { timeoutMs: 8000 });
+}
+
 function canFallbackWrite(error) {
   return error instanceof SupabaseRequestError
     && (error.code === "CONFIGURATION" || error.status === 402 || error.status === 429);
 }
 
-module.exports = { request, rpc, canFallbackWrite, SupabaseRequestError };
+module.exports = { request, rpc, commitAccountState, canFallbackWrite, SupabaseRequestError };

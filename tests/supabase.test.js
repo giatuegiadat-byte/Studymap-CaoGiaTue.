@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { afterEach, test } = require("node:test");
 const {
   request,
+  commitAccountState,
   canFallbackWrite,
   SupabaseRequestError
 } = require("../api/supabase");
@@ -63,6 +64,43 @@ test("uses the Supabase secret for server requests and parses JSON", async () =>
   assert.equal(requestOptions.headers.apikey, "server-secret");
   assert.equal(requestOptions.headers.Authorization, "Bearer server-secret");
   assert.deepEqual(result, [{ votes: 4 }]);
+});
+
+test("commits account state through the server-only idempotent RPC", async () => {
+  process.env.SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SECRET_KEY = "server-secret";
+  let requestUrl;
+  let requestOptions;
+  global.fetch = async (url, options) => {
+    requestUrl = url;
+    requestOptions = options;
+    return new Response(JSON.stringify({ ok: true, duplicate: false }), { status: 200 });
+  };
+
+  const result = await commitAccountState({
+    firebaseUid: "firebase-user",
+    requestId: "82fe2161-88c4-48b3-a5ad-0aab93dcde08",
+    action: "farm-action",
+    expectedProfileRevision: 3,
+    profile: { gems: 20 },
+    expectedFarmRevision: 7,
+    farm: { plots: [] },
+    result: { success: true }
+  });
+
+  assert.equal(requestUrl, "https://example.supabase.co/rest/v1/rpc/studymap_commit_account_state");
+  assert.equal(requestOptions.method, "POST");
+  assert.deepEqual(JSON.parse(requestOptions.body), {
+    p_firebase_uid: "firebase-user",
+    p_request_id: "82fe2161-88c4-48b3-a5ad-0aab93dcde08",
+    p_action: "farm-action",
+    p_expected_profile_revision: 3,
+    p_profile: { gems: 20 },
+    p_expected_farm_revision: 7,
+    p_farm: { plots: [] },
+    p_result: { success: true }
+  });
+  assert.deepEqual(result, { ok: true, duplicate: false });
 });
 
 test("only falls back when Supabase confirms a request was rejected before commit", async () => {

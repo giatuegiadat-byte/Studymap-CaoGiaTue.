@@ -59,14 +59,20 @@ create index if not exists study_leaderboard_rank_idx
 create table if not exists public.study_profiles (
   firebase_uid text primary key,
   profile jsonb not null default '{}'::jsonb,
+  revision bigint not null default 0 check (revision >= 0),
   updated_at timestamptz not null default now()
 );
+alter table public.study_profiles
+  add column if not exists revision bigint not null default 0;
 
 create table if not exists public.study_farms (
   firebase_uid text primary key,
   farm jsonb not null default '{}'::jsonb,
+  revision bigint not null default 0 check (revision >= 0),
   updated_at timestamptz not null default now()
 );
+alter table public.study_farms
+  add column if not exists revision bigint not null default 0;
 
 create table if not exists public.study_transactions (
   request_id uuid primary key,
@@ -79,6 +85,103 @@ create table if not exists public.study_transactions (
 );
 create index if not exists study_transactions_user_time_idx
   on public.study_transactions (firebase_uid, created_at desc);
+
+create or replace function public.studymap_commit_account_state(
+  p_firebase_uid text,
+  p_request_id uuid,
+  p_action text,
+  p_expected_profile_revision bigint,
+  p_profile jsonb,
+  p_expected_farm_revision bigint,
+  p_farm jsonb,
+  p_result jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_existing public.study_transactions%rowtype;
+  v_profile_revision bigint;
+  v_farm_revision bigint;
+  v_inserted integer;
+begin
+  if p_firebase_uid is null or p_firebase_uid = ''
+    or p_request_id is null
+    or p_action is null or p_action !~ '^[a-z][a-z0-9-]{0,63}$'
+    or p_expected_profile_revision is null or p_expected_profile_revision < -1
+    or p_expected_farm_revision is null or p_expected_farm_revision < -1
+    or (p_profile is not null and jsonb_typeof(p_profile) <> 'object')
+    or (p_farm is not null and jsonb_typeof(p_farm) <> 'object')
+    or (p_result is not null and jsonb_typeof(p_result) <> 'object') then
+    raise exception 'invalid_account_transaction' using errcode = '22023';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('account:' || p_firebase_uid, 0));
+
+  insert into public.study_transactions
+    (request_id, firebase_uid, action, status, result)
+  values
+    (p_request_id, p_firebase_uid, p_action, 'pending', null)
+  on conflict (request_id) do nothing;
+  get diagnostics v_inserted = row_count;
+
+  if v_inserted = 0 then
+    select * into v_existing
+    from public.study_transactions
+    where request_id = p_request_id
+    for update;
+    if v_existing.firebase_uid <> p_firebase_uid or v_existing.action <> p_action then
+      raise exception 'account_transaction_id_conflict' using errcode = '22023';
+    end if;
+    if v_existing.status = 'completed' then
+      return jsonb_build_object('ok', true, 'duplicate', true, 'result', v_existing.result);
+    end if;
+    raise exception 'account_transaction_incomplete' using errcode = '40001';
+  end if;
+
+  if p_profile is not null then
+    select revision into v_profile_revision
+    from public.study_profiles
+    where firebase_uid = p_firebase_uid
+    for update;
+    if coalesce(v_profile_revision, -1) <> p_expected_profile_revision then
+      raise exception 'profile_revision_conflict' using errcode = '40001';
+    end if;
+    insert into public.study_profiles (firebase_uid, profile, revision, updated_at)
+    values (p_firebase_uid, p_profile, 0, now())
+    on conflict (firebase_uid) do update set
+      profile = excluded.profile,
+      revision = public.study_profiles.revision + 1,
+      updated_at = now();
+  end if;
+
+  if p_farm is not null then
+    select revision into v_farm_revision
+    from public.study_farms
+    where firebase_uid = p_firebase_uid
+    for update;
+    if coalesce(v_farm_revision, -1) <> p_expected_farm_revision then
+      raise exception 'farm_revision_conflict' using errcode = '40001';
+    end if;
+    insert into public.study_farms (firebase_uid, farm, revision, updated_at)
+    values (p_firebase_uid, p_farm, 0, now())
+    on conflict (firebase_uid) do update set
+      farm = excluded.farm,
+      revision = public.study_farms.revision + 1,
+      updated_at = now();
+  end if;
+
+  update public.study_transactions
+  set status = 'completed',
+      result = coalesce(p_result, '{}'::jsonb),
+      completed_at = now()
+  where request_id = p_request_id;
+
+  return jsonb_build_object('ok', true, 'duplicate', false, 'result', coalesce(p_result, '{}'::jsonb));
+end;
+$$;
 
 alter table public.study_poll_stats enable row level security;
 alter table public.study_poll_votes enable row level security;
@@ -291,6 +394,8 @@ $$;
 revoke all on function public.studymap_submit_poll_vote(text,text,uuid,text[],smallint) from public, anon, authenticated;
 revoke all on function public.studymap_submit_feedback(text,uuid,text,text) from public, anon, authenticated;
 revoke all on function public.studymap_upsert_leaderboard_entry(date,text,text,text,text,text,text,text,bigint,timestamptz) from public, anon, authenticated;
+revoke all on function public.studymap_commit_account_state(text,uuid,text,bigint,jsonb,bigint,jsonb,jsonb) from public, anon, authenticated;
 grant execute on function public.studymap_submit_poll_vote(text,text,uuid,text[],smallint) to service_role;
 grant execute on function public.studymap_submit_feedback(text,uuid,text,text) to service_role;
 grant execute on function public.studymap_upsert_leaderboard_entry(date,text,text,text,text,text,text,text,bigint,timestamptz) to service_role;
+grant execute on function public.studymap_commit_account_state(text,uuid,text,bigint,jsonb,bigint,jsonb,jsonb) to service_role;
