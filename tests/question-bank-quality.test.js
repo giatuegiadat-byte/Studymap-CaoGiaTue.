@@ -12,7 +12,7 @@ function assertUniqueQuestions(questions, label) {
 test("expanded math banks contain unique geometry practice for every grade", () => {
   for (const grade of ["6", "7", "8", "9"]) {
     const questions = questionBank[grade].toan;
-    assert.ok(questions.length >= 53, `Grade ${grade} math bank is too small`);
+    assert.ok(questions.length >= 58, `Grade ${grade} math bank is too small`);
     assertUniqueQuestions(questions, `Grade ${grade} math`);
     const geometryQuestions = questions.filter((item) =>
       /hình|tam giác|tứ giác|góc|đường tròn|thể tích|đa giác|lục giác|tiếp tuyến|thấu kính|thales|đồng dạng|pythagore|lượng giác/i
@@ -25,12 +25,12 @@ test("expanded math banks contain unique geometry practice for every grade", () 
 test("expanded natural science and English banks do not repeat question prompts", () => {
   for (const grade of ["6", "7", "8", "9"]) {
     const scienceQuestions = questionBank[grade].khtn;
-    assert.ok(scienceQuestions.length >= 51, `Grade ${grade} science bank is too small`);
+    assert.ok(scienceQuestions.length >= 56, `Grade ${grade} science bank is too small`);
     assertUniqueQuestions(scienceQuestions, `Grade ${grade} science`);
 
     for (const skill of ["doc", "nghe", "noi"]) {
       const skillQuestions = questionBank[grade].anh.filter((item) => item.skill === skill);
-      assert.equal(skillQuestions.length, 37, `Grade ${grade} English ${skill} bank has an unexpected size`);
+      assert.equal(skillQuestions.length, 38, `Grade ${grade} English ${skill} bank has an unexpected size`);
       assertUniqueQuestions(skillQuestions, `Grade ${grade} English ${skill}`);
     }
   }
