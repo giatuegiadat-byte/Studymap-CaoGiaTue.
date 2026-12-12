@@ -567,6 +567,25 @@ async function handler(req, res) {
           + shardData.reduce((total, shard) => total + Math.max(0, Number(shard.satisfactionCounts?.[rating]) || 0), 0);
       }
       const satisfactionTotal = Math.max(0, Number(data.satisfactionTotal) || 0) + sumField("satisfactionTotal");
+      let myVote = null;
+      if (uid) {
+        const [voterSnapshot, legacySnapshot] = await Promise.all([
+          db.collection("studyPollVoters").doc(`${uid}_${lessonId}`).get(),
+          db.collection("studyPollVotes").doc(`${uid}_${lessonId}`).get()
+        ]);
+        const voteData = voterSnapshot.exists ? voterSnapshot.data() : (legacySnapshot.exists ? legacySnapshot.data() : null);
+        if (voteData) {
+          const voteSatisfaction = Number(voteData.satisfaction);
+          myVote = {
+            choices: Array.isArray(voteData.choices)
+              ? [...new Set(voteData.choices.filter((choice) => POLL_OPTIONS.has(choice)))]
+              : [],
+            satisfaction: Number.isInteger(voteSatisfaction) && voteSatisfaction >= 1 && voteSatisfaction <= 5
+              ? voteSatisfaction
+              : null
+          };
+        }
+      }
       return json(res, 200, {
         votes,
         satisfactionTotal,
@@ -575,7 +594,8 @@ async function handler(req, res) {
           rating,
           Math.max(0, Number(satisfactionCounts[rating]) || 0)
         ])),
-        options: Object.fromEntries([...POLL_OPTIONS].map((key) => [key, Math.max(0, Number(counts[key]) || 0)]))
+        options: Object.fromEntries([...POLL_OPTIONS].map((key) => [key, Math.max(0, Number(counts[key]) || 0)])),
+        myVote
       });
     }
 
@@ -1044,19 +1064,15 @@ async function handler(req, res) {
         return json(res, 400, { error: "Chọn ít nhất một điểm yêu thích và mức độ hài lòng từ 1 đến 5." });
       }
       const pollRef = db.collection("studyPolls").doc(lessonId);
-      const voterRef = db.collection("studyPollVoters").doc(`${uid}_${lessonId}`);
-      const legacyVoteRef = db.collection("studyPollVotes").doc(`${uid}_${lessonId}`);
+      const voterRef = db.collection("studyPollVoters").doc(`${uid}_${lessonId}_${now}`);
       const rateLimitRef = db.collection("studyPollRateLimits").doc(uid);
       const shardRef = pollRef.collection("shards").doc(String(crypto.randomInt(POLL_SHARD_COUNT)));
       const now = Date.now();
       const result = await db.runTransaction(async (transaction) => {
-        const [voter, legacyVote, rateLimit, shard] = await Promise.all([
-          transaction.get(voterRef),
-          transaction.get(legacyVoteRef),
+        const [rateLimit, shard] = await Promise.all([
           transaction.get(rateLimitRef),
           transaction.get(shardRef)
         ]);
-        if (voter.exists || legacyVote.exists) return { duplicate: true };
         const rateLimitData = rateLimit.exists ? rateLimit.data() : {};
         const recentVotes = (Array.isArray(rateLimitData.voteTimestamps) ? rateLimitData.voteTimestamps : [])
           .map(Number)
@@ -1074,7 +1090,7 @@ async function handler(req, res) {
           satisfactionCounts,
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
-        transaction.create(voterRef, {
+        transaction.set(voterRef, {
           uid, lessonId, choices, satisfaction,
           shardId: shardRef.id, createdAt: FieldValue.serverTimestamp()
         });
@@ -1082,9 +1098,8 @@ async function handler(req, res) {
           voteTimestamps: [...recentVotes, now],
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
-        return { duplicate: false };
+        return { accepted: true };
       });
-      if (result.duplicate) return json(res, 409, { error: "Bạn đã bình chọn cho bài học này rồi." });
       if (result.rateLimited) return json(res, 429, { error: "Bạn đã gửi tối đa 50 bình chọn trong 24 giờ gần đây. Hãy thử lại sau nhé." });
       return json(res, 200, { ok: true });
     }

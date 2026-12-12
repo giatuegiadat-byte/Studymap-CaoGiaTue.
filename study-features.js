@@ -2574,7 +2574,7 @@
       ? "Bạn thấy StudyMap thế nào? Bình chọn và xem kết quả chung của mọi người."
       : `Sau "${title}", bạn yêu thích điểm nào? Có thể bỏ qua hoặc thu gọn.`));
     const publicPollHint = user
-      ? "Cảm ơn bạn đã đăng nhập! Mỗi tài khoản được ghi nhận một lượt cho mỗi khảo sát."
+      ? "Cảm ơn bạn đã đăng nhập! Mỗi lần gửi là một lượt bình chọn; trong mỗi lượt có thể chọn nhiều điểm."
       : "Đăng nhập Google miễn phí để lưu tiến độ, nhận 10 💎 và gửi bình chọn vào thống kê chung.";
     panel.append(node("small", publicSection
       ? publicPollHint
@@ -2735,26 +2735,14 @@
           savedLocally = true;
           saveLocalPollVote(lessonId, selected, rating);
         }
+        voteButton.disabled = false;
         void renderPollStats(stats, lessonId);
-        choices.classList.add("an");
-        satisfactionLabel.classList.add("an");
-        voteButton.classList.add("an");
-        skipButton?.classList.add("an");
         showNotice(savedLocally
           ? user
             ? "Cảm ơn bạn! Máy chủ chưa nhận được bình chọn; bình chọn đã lưu trên thiết bị này và chưa được tính vào thống kê chung."
             : "Cảm ơn bạn! Bình chọn đã lưu trên thiết bị này và sẽ được đồng bộ lên thống kê chung khi kết nối lại."
-          : "Cảm ơn bạn đã bình chọn. Thống kê chung đã được cập nhật.", false, voteStatus);
+          : "Cảm ơn bạn đã bình chọn nhiều điểm cùng một lượt. Thống kê chung đang được cập nhật realtime.", false, voteStatus);
       } catch (error) {
-        if (error.status === 409) {
-          choices.classList.add("an");
-          satisfactionLabel.classList.add("an");
-          voteButton.classList.add("an");
-          skipButton?.classList.add("an");
-          showNotice("Bạn đã bình chọn cho bài học này rồi. Thống kê đã được cập nhật.", false, voteStatus);
-          void renderPollStats(stats, lessonId);
-          return;
-        }
         console.error("Không ghi được bình chọn:", error);
         showNotice(error.message, true, voteStatus);
         voteButton.disabled = false;
@@ -2791,15 +2779,15 @@
 
   function saveLocalPollVote(lessonId, choices, satisfaction) {
     const all = readLocal(LOCAL_POLLS_KEY, {});
-    const poll = all[lessonId] || { votes: 0, options: {}, satisfaction: 0, satisfactionCounts: {} };
-    if (poll.voted) throw new Error("Bạn đã bình chọn cho bài học này trên thiết bị rồi.");
+    const poll = all[lessonId] || { votes: 0, options: {}, satisfaction: 0, satisfactionCounts: {}, pendingVotes: [] };
     poll.votes += 1;
     poll.satisfaction += satisfaction;
     poll.satisfactionCounts = poll.satisfactionCounts || {};
     poll.satisfactionCounts[satisfaction] = (Number(poll.satisfactionCounts[satisfaction]) || 0) + 1;
     choices.forEach((key) => { poll.options[key] = (poll.options[key] || 0) + 1; });
     poll.voted = true;
-    poll.pendingVote = { choices, satisfaction };
+    poll.pendingVotes = Array.isArray(poll.pendingVotes) ? poll.pendingVotes : [];
+    poll.pendingVotes.push({ choices, satisfaction });
     all[lessonId] = poll;
     if (!writeLocal(LOCAL_POLLS_KEY, all)) {
       throw new Error("Không lưu được bình chọn trên thiết bị. Hãy kiểm tra dung lượng trình duyệt rồi thử lại.");
@@ -2811,25 +2799,23 @@
     if (pollVoteSyncs.has(lessonId)) return;
     const all = readLocal(LOCAL_POLLS_KEY, {});
     const local = all[lessonId];
-    if (!local?.voted || Number(local.votes) !== 1) return;
-    const pending = local.pendingVote || {
-      choices: Object.keys(local.options || {}).filter((key) => Number(local.options[key]) > 0),
-      satisfaction: Object.keys(local.satisfactionCounts || {})
-        .find((rating) => Number(local.satisfactionCounts[rating]) > 0)
-    };
-    if (!pending.choices?.length || !Number.isInteger(Number(pending.satisfaction))) return;
+    if (!local?.voted) return;
+    let pendingVotes = Array.isArray(local.pendingVotes) ? local.pendingVotes : [];
+    if (!pendingVotes.length && local.pendingVote) pendingVotes = [local.pendingVote];
+    if (!pendingVotes.length) return;
     pollVoteSyncs.add(lessonId);
     try {
-      await api("poll-vote", {
-        lessonId,
-        choices: pending.choices,
-        satisfaction: Number(pending.satisfaction)
-      }, true);
-    } catch (error) {
-      if (error.status !== 409) {
-        console.warn("Chưa đồng bộ được bình chọn đã lưu trên thiết bị:", error.message);
-        return;
+      for (const pending of pendingVotes) {
+        if (!pending?.choices?.length || !Number.isInteger(Number(pending.satisfaction))) continue;
+        await api("poll-vote", {
+          lessonId,
+          choices: pending.choices,
+          satisfaction: Number(pending.satisfaction)
+        }, true);
       }
+    } catch (error) {
+      console.warn("Chưa đồng bộ được bình chọn đã lưu trên thiết bị:", error.message);
+      return;
     } finally {
       pollVoteSyncs.delete(lessonId);
     }
@@ -2852,6 +2838,12 @@
     let remoteAvailable = Boolean(liveStats);
     if (liveStats) {
       stats = liveStats;
+      try {
+        const personalStats = await api("poll-stats", { lessonId }, true);
+        stats = { ...stats, myVote: personalStats.myVote || null };
+      } catch (error) {
+        stats = { ...stats, myVote: null };
+      }
     } else {
       try {
         stats = await api("poll-stats", { lessonId }, true);
@@ -2867,12 +2859,13 @@
     }
     if (!container.isConnected || Number(container.dataset.renderSequence) !== renderSequence) return;
     const local = readLocal(LOCAL_POLLS_KEY, {})[lessonId] || { votes: 0, options: {}, satisfaction: 0, satisfactionCounts: {} };
-    if (local.votes) {
+    if (local.votes && !liveStats) {
       const remoteVotes = Number(stats.votes) || 0;
       const localVotes = Number(local.votes) || 0;
       const satisfactionTotal = (Number(stats.satisfactionTotal) || (Number(stats.satisfaction) || 0) * remoteVotes)
         + (Number(local.satisfaction) || 0);
       stats = {
+        myVote: stats.myVote || null,
         votes: remoteVotes + localVotes,
         satisfactionTotal,
         satisfaction: remoteVotes + localVotes ? Math.round(satisfactionTotal / (remoteVotes + localVotes)) : 0,
@@ -2887,7 +2880,8 @@
       };
     }
     const sharedStatsLabel = lessonId === "general" ? "Thống kê chung StudyMap" : "Thống kê chung";
-    const statsLabel = local.votes
+    const effectiveLocalVotes = !liveStats ? Number(local.votes) || 0 : 0;
+    const statsLabel = effectiveLocalVotes
         ? remoteAvailable ? `${sharedStatsLabel} + lượt trên thiết bị này` : "Thống kê trên thiết bị này"
         : remoteAvailable ? sharedStatsLabel : "Chưa kết nối được thống kê chung";
     container.replaceChildren(node("strong", `${statsLabel} · ${stats.votes || 0} lượt bình chọn`));
@@ -2949,7 +2943,7 @@
         container.append(row);
     });
     container.append(node("small", stats.votes
-        ? `${local.votes && remoteAvailable ? "Lượt trên thiết bị này chưa được tính vào thống kê chung. · " : ""}Có thể chọn nhiều phương án nên tổng tỷ lệ phần yêu thích không nhất thiết bằng 100%.`
+        ? `${effectiveLocalVotes && remoteAvailable ? "Lượt trên thiết bị này chưa được tính vào thống kê chung. · " : ""}Có thể chọn nhiều phương án nên tổng tỷ lệ phần yêu thích không nhất thiết bằng 100%.`
         : remoteAvailable
           ? "Chưa có lượt bình chọn. Các tỷ lệ hiện là 0% và sẽ được tính lại sau mỗi lượt mới."
         : "Chưa tải được số liệu. Thống kê sẽ tự thử kết nối lại khi máy chủ sẵn sàng."));
@@ -3225,6 +3219,17 @@
       if (error.status === 503) {
         showNotice(error.message, true, status);
         return;
+      }
+      if (isBackendUnavailable(error)) {
+        try {
+          saveLocalFeedback(text);
+          textarea.value = "";
+          await loadFeedback(list);
+          showNotice("Góp ý đã lưu trên thiết bị và sẽ hiển thị trong danh sách; máy chủ chưa gửi được dữ liệu realtime.", true, status);
+          return;
+        } catch (saveError) {
+          console.error(saveError);
+        }
       }
       console.error("Không gửi được góp ý:", error);
       showNotice(error.message, true, status);
