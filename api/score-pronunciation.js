@@ -1,4 +1,4 @@
-const { rotateApiKeys } = require("./gemini-key-pool");
+const { rotateApiKeys } = require("./_gemini-key-pool");
 const { randomInt } = require("node:crypto");
 const studyApi = require("./study");
 const { consumeAiRateLimit } = require("./rate-limit");

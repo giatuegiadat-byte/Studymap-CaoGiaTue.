@@ -1,5 +1,3 @@
-const PocketBase = require("pocketbase").default;
-
 const DEFAULT_URL = "https://222.255.180.168.sslip.io";
 const STORE_ROUTE = "/api/studymap/store";
 const SERVER_TIMESTAMP = "__studymapServerTimestamp";
@@ -20,14 +18,17 @@ async function adminClient() {
     );
   }
   if (!adminClientPromise) {
-    const client = new PocketBase(getPocketBaseUrl());
-    client.autoCancellation(false);
-    adminClientPromise = client.collection("_superusers")
-      .authWithPassword(
-        process.env.POCKETBASE_ADMIN_EMAIL,
-        process.env.POCKETBASE_ADMIN_PASSWORD
-      )
-      .then(() => client)
+    adminClientPromise = import("pocketbase")
+      .then(({ default: PocketBase }) => {
+        const client = new PocketBase(getPocketBaseUrl());
+        client.autoCancellation(false);
+        return client.collection("_superusers")
+          .authWithPassword(
+            process.env.POCKETBASE_ADMIN_EMAIL,
+            process.env.POCKETBASE_ADMIN_PASSWORD
+          )
+          .then(() => client);
+      })
       .catch((error) => {
         adminClientPromise = undefined;
         if (error?.status === 400) error.status = 503;

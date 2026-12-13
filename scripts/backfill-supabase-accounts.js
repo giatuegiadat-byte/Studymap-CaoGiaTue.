@@ -2,7 +2,7 @@ const { request: supabaseRequest } = require("../api/supabase");
 const {
   serializeFirestoreValue,
   firestoreRevision
-} = require("../api/account-snapshot");
+} = require("../api/_account-snapshot");
 
 const FIREBASE_PROJECT_ID = "studymap-caogiatue-160413";
 const PAGE_SIZE = 200;

@@ -1,4 +1,3 @@
-const PocketBase = require("pocketbase").default;
 const DEFAULT_POCKETBASE_URL = "https://222.255.180.168.sslip.io";
 
 const COLLECTIONS = Object.freeze({
@@ -53,6 +52,7 @@ async function createAdminClient() {
   if (!isConfigured()) {
     throw new Error("PocketBase is not configured. Set POCKETBASE_ADMIN_EMAIL and POCKETBASE_ADMIN_PASSWORD.");
   }
+  const { default: PocketBase } = await import("pocketbase");
   const client = new PocketBase(getPocketBaseUrl());
   client.autoCancellation(false);
   await client.collection("_superusers").authWithPassword(

@@ -2,8 +2,8 @@ const crypto = require("node:crypto");
 const FARM_CATALOG = require("../farm-catalog");
 const { consumeAiRateLimit, consumeRateLimit, clientIp } = require("./rate-limit");
 const { verifyAnswerProof } = require("./question-validation");
-const { getWeeklyRankedEntries } = require("./leaderboard-ranking");
-const { firestoreRevision } = require("./account-snapshot");
+const { getWeeklyRankedEntries } = require("./_leaderboard-ranking");
+const { firestoreRevision } = require("./_account-snapshot");
 const pocketbaseStore = require("./pocketbase-store");
 const { createFallbackDatabase } = require("./fallback-database");
 const {
@@ -26,7 +26,7 @@ const {
 const {
   CHAT_DISABLED_MESSAGE,
   DISABLED_SOCIAL_ACTIONS
-} = require("./social");
+} = require("./_social");
 
 let firebaseAdmin;
 let firebaseAdminPromise;

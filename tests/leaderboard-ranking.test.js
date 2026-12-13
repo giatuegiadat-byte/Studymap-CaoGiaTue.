@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { getWeeklyRankedEntries } = require("../api/leaderboard-ranking");
+const { getWeeklyRankedEntries } = require("../api/_leaderboard-ranking");
 
 function createEntriesRef(entries, compositeIndexAvailable) {
   const queries = [];
