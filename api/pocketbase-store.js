@@ -13,7 +13,6 @@ const COLLECTIONS = Object.freeze({
 
 function getPocketBaseUrl() {
   return process.env.POCKETBASE_URL?.trim()
-    || process.env.VITE_POCKETBASE_URL?.trim()
     || DEFAULT_POCKETBASE_URL;
 }
 
@@ -40,6 +39,14 @@ function isConfigured() {
     process.env.POCKETBASE_ADMIN_EMAIL
     && process.env.POCKETBASE_ADMIN_PASSWORD
   );
+}
+
+function isMirrorEnabled() {
+  return false;
+}
+
+function isPrimaryReady() {
+  return false;
 }
 
 async function createAdminClient() {
@@ -118,6 +125,7 @@ async function remove(client, collectionName, filter) {
 }
 
 async function mirrorAccount({ uid, profile, farm, profileRevision, farmRevision }) {
+  if (!isMirrorEnabled()) return;
   const client = await createAdminClient();
   const now = new Date().toISOString();
   const filter = uidFilter(client, uid);
@@ -171,6 +179,7 @@ async function mirrorAccount({ uid, profile, farm, profileRevision, farmRevision
 }
 
 async function mirrorResources(uid, { hearts, gems, sourceRevision }) {
+  if (!isMirrorEnabled()) return null;
   const client = await createAdminClient();
   const data = { firebase_uid: uid, updated_at: new Date().toISOString() };
   if (Number.isSafeInteger(hearts) && hearts >= 0 && hearts <= 5) data.hearts = hearts;
@@ -187,6 +196,7 @@ async function mirrorResources(uid, { hearts, gems, sourceRevision }) {
 }
 
 async function mirrorLeaderboardEntry(entry) {
+  if (!isMirrorEnabled()) return null;
   const client = await createAdminClient();
   const filter = client.filter(
     "week_start = {:week} && scope = {:scope} && firebase_uid = {:uid}",
@@ -199,6 +209,7 @@ async function mirrorLeaderboardEntry(entry) {
 }
 
 async function mirrorLeaderboardEntries(entries, weekStart, scope) {
+  if (!isMirrorEnabled()) return;
   const client = await createAdminClient();
   await Promise.all(entries.map((entry) => {
     const data = {
@@ -222,6 +233,7 @@ async function mirrorLeaderboardEntries(entries, weekStart, scope) {
 }
 
 async function mirrorFeedback({ feedbackId, uid, text, displayName, createdAt }) {
+  if (!isMirrorEnabled()) return null;
   const client = await createAdminClient();
   const filter = client.filter("feedback_id = {:feedbackId}", { feedbackId });
   const existing = await findFirst(client, COLLECTIONS.feedback, filter);
@@ -241,6 +253,7 @@ async function mirrorFeedback({ feedbackId, uid, text, displayName, createdAt })
 }
 
 async function mirrorPollVote({ voteId, uid, lessonId, choices, satisfaction, createdAt }) {
+  if (!isMirrorEnabled()) return null;
   const client = await createAdminClient();
   const filter = client.filter("vote_id = {:voteId}", { voteId });
   const existing = await findFirst(client, COLLECTIONS.pollVotes, filter);
@@ -264,6 +277,7 @@ async function mirrorPollVote({ voteId, uid, lessonId, choices, satisfaction, cr
 }
 
 async function mirrorPollStats(lessonId, stats) {
+  if (!isMirrorEnabled()) return null;
   const client = await createAdminClient();
   const filter = client.filter("lesson_id = {:lessonId}", { lessonId });
   const existing = await findFirst(client, COLLECTIONS.pollStats, filter);
@@ -352,6 +366,8 @@ module.exports = {
   getProfile,
   getResources,
   isConfigured,
+  isMirrorEnabled,
+  isPrimaryReady,
   listFeedback,
   listLeaderboard,
   listPollVotes,

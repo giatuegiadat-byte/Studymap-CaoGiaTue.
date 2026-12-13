@@ -57,12 +57,10 @@ a successful cloud write.
 
 The intended topology is: the StudyMap site and API run on Vercel, while the
 VPS runs only PocketBase. The PocketBase hostname must route to PocketBase on
-`127.0.0.1:8090`; it must not serve the StudyMap website. Deploy
-`nginx-pocketbase.conf` as the active Nginx site for
-`222.255.180.168.sslip.io`, and disable any competing Nginx site for that same
-hostname. The certificate files referenced by the config must exist before
-reloading Nginx. Keep PocketBase bound to loopback with `pocketbase.service`;
-do not expose port 8090 directly to the internet.
+`127.0.0.1:8090`; it must not serve the StudyMap website. Use the checked-in
+`Caddyfile` with Caddy. Keep PocketBase bound to loopback with
+`pocketbase.service`; do not expose port 8090 directly or add an Nginx proxy
+for this hostname.
 
 On the VPS, verify both the local PocketBase service and the public reverse
 proxy:
@@ -75,8 +73,8 @@ curl -i https://222.255.180.168.sslip.io/api/health
 
 Both health requests must return HTTP 200. The public `/_/` path should show
 the PocketBase admin UI. If the public hostname serves the StudyMap page or
-returns 404 for `/api/health`, fix the Nginx virtual-host conflict before
-configuring Vercel.
+returns 404 for `/api/health`, check the Caddy route and remove or disable any
+other proxy route for this hostname before configuring Vercel.
 
 Import `pb_schema.json` from PocketBase Admin UI → Settings → Import
 collections. Keep collection API rules locked; the Vercel server uses the
@@ -84,8 +82,8 @@ PocketBase superuser credentials and the browser must never receive them.
 
 **Important migration status:** `api/study.js` still performs account,
 rewards, farm, and poll transactions through Firebase/Firestore. Existing
-PocketBase functions mirror selected data and do not implement all these
-transactions in PocketBase. The health check only determines whether
+PocketBase functions mirror selected data and are intentionally not enabled;
+they do not implement all these transactions in PocketBase. The health check only determines whether
 PocketBase is reachable; it does not migrate or make it authoritative. Do not
 expect changing Vercel variables alone to move all app data, and do not run
 production writes to both databases as if they were synchronized. A complete
@@ -109,8 +107,7 @@ Vercel Production variables:
 These are server-only secrets. Do not put credentials in `VITE_` variables.
 This project has no Vite build, so Vite-prefixed variables are not injected
 into the static browser code; the API-side default URL is already the VPS URL.
-`VITE_POCKETBASE_URL` is accepted as a server-side URL compatibility fallback,
-but prefer `POCKETBASE_URL`.
+Do not add `VITE_POCKETBASE_URL`.
 
 To keep PocketBase as the only shared-data source after that migration, remove
 `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from

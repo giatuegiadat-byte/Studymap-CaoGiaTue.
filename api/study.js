@@ -908,14 +908,18 @@ async function handler(req, res) {
   const { action } = req.body;
   if (action === "pocketbase-status") {
     if (!pocketbaseStore.isConfigured()) {
-      return json(res, 200, { enabled: false, healthy: false });
+      return json(res, 200, { enabled: false, healthy: false, primaryReady: false });
     }
     try {
       await pocketbaseStore.checkHealth();
-      return json(res, 200, { enabled: true, healthy: true });
+      return json(res, 200, {
+        enabled: pocketbaseStore.isPrimaryReady(),
+        healthy: true,
+        primaryReady: pocketbaseStore.isPrimaryReady()
+      });
     } catch (error) {
       console.warn("PocketBase is configured but its health check failed:", error.message);
-      return json(res, 200, { enabled: false, healthy: false });
+      return json(res, 200, { enabled: false, healthy: false, primaryReady: false });
     }
   }
   const publicActions = new Set([
@@ -979,17 +983,10 @@ async function handler(req, res) {
     authenticatedUid = uid || null;
 
     if (typeof action === "string" && action.startsWith("pocketbase-")) {
-      if (!pocketbaseStore.isConfigured()) {
-        return json(res, 503, { error: "PocketBase chưa được cấu hình trên máy chủ." });
-      }
-      try {
-        const result = await handlePocketBaseAction(action, req.body, uid, db);
-        return json(res, 200, result);
-      } catch (error) {
-        console.error("PocketBase bridge request failed:", error);
-        if (error instanceof TypeError) return json(res, 400, { error: error.message });
-        return json(res, 503, { error: "PocketBase tạm thời không khả dụng. Dữ liệu chính StudyMap vẫn đang được giữ nguyên." });
-      }
+      return json(res, 503, {
+        error: "PocketBase chưa sẵn sàng làm nguồn dữ liệu chính; yêu cầu chưa được ghi.",
+        primaryReady: false
+      });
     }
 
     if (DISABLED_SOCIAL_ACTIONS.has(action)) {
@@ -2112,7 +2109,7 @@ async function handler(req, res) {
         }))
       });
     }
-    if (pocketbaseStore.isConfigured()
+    if (pocketbaseStore.isPrimaryReady()
       && ["leaderboard", "poll-stats", "feedback-list"].includes(action)) {
       try {
         const pocketbaseAction = {
@@ -2162,7 +2159,7 @@ async function handler(req, res) {
               readOnlyFallback: true
             });
           }
-          if (pocketbaseStore.isConfigured()) {
+          if (pocketbaseStore.isPrimaryReady()) {
             try {
               const pocketbaseProfile = await pocketbaseStore.getProfile(authenticatedUid);
               if (pocketbaseProfile) {
@@ -2186,7 +2183,7 @@ async function handler(req, res) {
               readOnlyFallback: true
             });
           }
-          if (pocketbaseStore.isConfigured()) {
+          if (pocketbaseStore.isPrimaryReady()) {
             try {
               const pocketbaseFarm = await pocketbaseStore.getFarm(authenticatedUid);
               if (pocketbaseFarm?.farm) {

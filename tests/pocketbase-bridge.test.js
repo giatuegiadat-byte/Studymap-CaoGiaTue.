@@ -56,10 +56,10 @@ test("PocketBase status endpoint reports disabled without server credentials", a
   const response = await postAction("pocketbase-status");
 
   assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.body, { enabled: false, healthy: false });
+  assert.deepEqual(response.body, { enabled: false, healthy: false, primaryReady: false });
 });
 
-test("PocketBase status endpoint only exposes enabled state when configured", async () => {
+test("PocketBase status reports healthy but primary-not-ready when configured", async () => {
   process.env.POCKETBASE_URL = "https://pocketbase.example.invalid";
   process.env.POCKETBASE_ADMIN_EMAIL = "admin@example.invalid";
   process.env.POCKETBASE_ADMIN_PASSWORD = "not-a-real-password";
@@ -72,7 +72,7 @@ test("PocketBase status endpoint only exposes enabled state when configured", as
   const response = await postAction("pocketbase-status");
 
   assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.body, { enabled: true, healthy: true });
+  assert.deepEqual(response.body, { enabled: false, healthy: true, primaryReady: false });
   assert.equal(JSON.stringify(response.body).includes(process.env.POCKETBASE_ADMIN_PASSWORD), false);
 });
 
@@ -85,14 +85,12 @@ test("PocketBase status safely disables the bridge when health check fails", asy
   const response = await postAction("pocketbase-status");
 
   assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.body, { enabled: false, healthy: false });
+  assert.deepEqual(response.body, { enabled: false, healthy: false, primaryReady: false });
 });
 
-test("PocketBase server client accepts VITE_POCKETBASE_URL when POCKETBASE_URL is unset", async () => {
+test("PocketBase server client uses its default URL when POCKETBASE_URL is unset", async () => {
   delete process.env.POCKETBASE_URL;
-  process.env.VITE_POCKETBASE_URL = "https://pocketbase.example.invalid";
-  process.env.POCKETBASE_ADMIN_EMAIL = "admin@example.invalid";
-  process.env.POCKETBASE_ADMIN_PASSWORD = "not-a-real-password";
+  delete process.env.VITE_POCKETBASE_URL;
 
-  assert.equal(pocketbaseStore.getPocketBaseUrl(), "https://pocketbase.example.invalid");
+  assert.equal(pocketbaseStore.getPocketBaseUrl(), "https://222.255.180.168.sslip.io");
 });
