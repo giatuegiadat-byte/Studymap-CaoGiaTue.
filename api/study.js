@@ -702,16 +702,20 @@ async function handler(req, res) {
       let storeReady = false;
       let storeStage = null;
       let storeStatus = 0;
+      let storeDiagnostic = "";
       try {
         await pocketbaseStore.checkStore();
         storeReady = true;
       } catch (error) {
         storeStage = error?.storeStage || "unknown";
         storeStatus = Number(error?.status) || 0;
+        storeDiagnostic = ["write", "verify"].includes(storeStage) && typeof error?.storeError === "string"
+          ? error.storeError.slice(0, 240)
+          : "";
         console.warn("PocketBase health check passed but its document store is unavailable:", {
           stage: storeStage,
           status: storeStatus,
-          message: error?.storeError || error.message
+          message: storeDiagnostic || error.message
         });
       }
       return json(res, 200, {
@@ -720,7 +724,8 @@ async function handler(req, res) {
         primaryReady: pocketbaseStore.isPrimaryReady() && storeReady,
         storeReady,
         storeStage,
-        storeStatus
+        storeStatus,
+        ...(storeDiagnostic ? { storeDiagnostic } : {})
       });
     } catch (error) {
       console.warn("PocketBase is configured but its health check failed:", error.message);

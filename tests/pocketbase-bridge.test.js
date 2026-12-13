@@ -159,7 +159,7 @@ test("PocketBase status disables writes when the store read works but its commit
         headers: { "Content-Type": "application/json" }
       });
     }
-    return new Response(JSON.stringify({ error: "write denied" }), {
+    return new Response(JSON.stringify({ error: "write denied", details: "permission denied" }), {
       status: 403,
       headers: { "Content-Type": "application/json" }
     });
@@ -174,7 +174,8 @@ test("PocketBase status disables writes when the store read works but its commit
     primaryReady: false,
     storeReady: false,
     storeStage: "write",
-    storeStatus: 403
+    storeStatus: 403,
+    storeDiagnostic: "permission denied"
   });
 });
 
