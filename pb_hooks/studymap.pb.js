@@ -132,7 +132,7 @@ routerAdd("POST", "/api/studymap/store", (e) => {
                 } else if (record) {
                     record.set("data", data);
                 } else {
-                    record = newRecord(txApp.findCollectionByNameOrId(COLLECTION));
+                    record = new Record(txApp.findCollectionByNameOrId(COLLECTION));
                     record.set("path", write.path);
                     record.set("data", data);
                 }
