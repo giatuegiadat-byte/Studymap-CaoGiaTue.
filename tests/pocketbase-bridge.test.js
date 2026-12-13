@@ -57,7 +57,12 @@ test("PocketBase status endpoint reports disabled without server credentials", a
   const response = await postAction("pocketbase-status");
 
   assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.body, { enabled: false, healthy: false, primaryReady: false });
+  assert.deepEqual(response.body, {
+    enabled: false,
+    healthy: false,
+    primaryReady: false,
+    storeReady: false
+  });
 });
 
 test("PocketBase status reports primary-ready when healthy and configured", async () => {
@@ -66,15 +71,48 @@ test("PocketBase status reports primary-ready when healthy and configured", asyn
   process.env.POCKETBASE_ADMIN_PASSWORD = "not-a-real-password";
   delete process.env.POCKETBASE_PRIMARY_READY;
   global.fetch = async (url, options) => {
-    assert.equal(url, "https://pocketbase.example.invalid/api/health");
-    assert.equal(options.method, "GET");
-    return { ok: true, status: 200 };
+    const requestUrl = String(url);
+    if (requestUrl.endsWith("/api/health")) {
+      assert.equal(options.method, "GET");
+      return new Response(JSON.stringify({ code: 200 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    if (requestUrl.endsWith("/api/collections/_superusers/auth-with-password")) {
+      return new Response(JSON.stringify({
+        token: "test-token",
+        record: { id: "superuser", collectionName: "_superusers", collectionId: "_superusers" }
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (requestUrl.endsWith("/api/collections/study_documents")) {
+      return new Response(JSON.stringify({
+        id: "study-documents",
+        name: "study_documents",
+        fields: ["path", "data", "version", "updated_at"].map((name) => ({ name }))
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    assert.equal(requestUrl, "https://pocketbase.example.invalid/api/studymap/store");
+    assert.equal(options.method, "POST");
+    assert.deepEqual(JSON.parse(options.body), {
+      operation: "read",
+      path: "studyMapHealthChecks/probe"
+    });
+    return new Response(JSON.stringify({ exists: false, version: 0, data: null }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
   };
 
   const response = await postAction("pocketbase-status");
 
   assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.body, { enabled: true, healthy: true, primaryReady: true });
+  assert.deepEqual(response.body, {
+    enabled: true,
+    healthy: true,
+    primaryReady: true,
+    storeReady: true
+  });
   assert.equal(JSON.stringify(response.body).includes(process.env.POCKETBASE_ADMIN_PASSWORD), false);
 });
 
@@ -83,12 +121,74 @@ test("PocketBase remains primary-ready when the legacy readiness flag is set", a
   process.env.POCKETBASE_ADMIN_EMAIL = "admin@example.invalid";
   process.env.POCKETBASE_ADMIN_PASSWORD = "not-a-real-password";
   process.env.POCKETBASE_PRIMARY_READY = "true";
-  global.fetch = async () => ({ ok: true, status: 200 });
+  global.fetch = async (url, options) => {
+    const requestUrl = String(url);
+    if (requestUrl.endsWith("/api/health")) return { ok: true, status: 200 };
+    if (requestUrl.endsWith("/api/collections/_superusers/auth-with-password")) {
+      return new Response(JSON.stringify({
+        token: "test-token",
+        record: { id: "superuser", collectionName: "_superusers", collectionId: "_superusers" }
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (requestUrl.endsWith("/api/collections/study_documents")) {
+      return new Response(JSON.stringify({
+        id: "study-documents",
+        name: "study_documents",
+        fields: ["path", "data", "version", "updated_at"].map((name) => ({ name }))
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(JSON.stringify({ exists: false, version: 0, data: null }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
 
   const response = await postAction("pocketbase-status");
 
   assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.body, { enabled: true, healthy: true, primaryReady: true });
+  assert.deepEqual(response.body, {
+    enabled: true,
+    healthy: true,
+    primaryReady: true,
+    storeReady: true
+  });
+});
+
+test("PocketBase status is not ready when the document store hook is missing", async () => {
+  process.env.POCKETBASE_URL = "https://pocketbase.example.invalid";
+  process.env.POCKETBASE_ADMIN_EMAIL = "admin@example.invalid";
+  process.env.POCKETBASE_ADMIN_PASSWORD = "not-a-real-password";
+  global.fetch = async (url) => {
+    const requestUrl = String(url);
+    if (requestUrl.endsWith("/api/health")) return { ok: true, status: 200 };
+    if (requestUrl.endsWith("/api/collections/_superusers/auth-with-password")) {
+      return new Response(JSON.stringify({
+        token: "test-token",
+        record: { id: "superuser", collectionName: "_superusers", collectionId: "_superusers" }
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (requestUrl.endsWith("/api/collections/study_documents")) {
+      return new Response(JSON.stringify({
+        id: "study-documents",
+        name: "study_documents",
+        fields: ["path", "data", "version", "updated_at"].map((name) => ({ name }))
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(JSON.stringify({ message: "The requested resource wasn't found." }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
+
+  const response = await postAction("pocketbase-status");
+
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.body, {
+    enabled: false,
+    healthy: true,
+    primaryReady: false,
+    storeReady: false
+  });
 });
 
 test("PocketBase status safely disables the bridge when health check fails", async () => {
@@ -100,7 +200,12 @@ test("PocketBase status safely disables the bridge when health check fails", asy
   const response = await postAction("pocketbase-status");
 
   assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.body, { enabled: false, healthy: false, primaryReady: false });
+  assert.deepEqual(response.body, {
+    enabled: false,
+    healthy: false,
+    primaryReady: false,
+    storeReady: false
+  });
 });
 
 test("PocketBase server client uses its default URL when POCKETBASE_URL is unset", async () => {

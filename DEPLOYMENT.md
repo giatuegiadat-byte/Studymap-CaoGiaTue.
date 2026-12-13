@@ -57,10 +57,34 @@ a successful cloud write.
 
 The intended topology is: the StudyMap site and API run on Vercel, while the
 VPS runs only PocketBase. The PocketBase hostname must route to PocketBase on
-`127.0.0.1:8090`; it must not serve the StudyMap website. Use the checked-in
-`Caddyfile` with Caddy. Keep PocketBase bound to loopback with
-`pocketbase.service`; do not expose port 8090 directly or add an Nginx proxy
-for this hostname.
+`127.0.0.1:8090`; it must not serve the StudyMap website. Use exactly one
+reverse proxy for this hostname: `Caddyfile` with Caddy or
+`nginx-pocketbase.conf` with Nginx. Keep PocketBase bound to loopback with
+`pocketbase.service`; do not expose port 8090 directly.
+
+If an older VPS deployment still runs the StudyMap website, first confirm the
+Vercel site is serving the app, then stop only its app service:
+
+```sh
+sudo systemctl disable --now studymap
+```
+
+The legacy `studymap.service` runs the Node app on port 3000, and
+`nginx-studymap.conf` proxies the old VPS hostname to that port. Inspect the
+active Nginx configuration before removing only the enabled site entry for
+that old hostname; do not remove `nginx-pocketbase.conf`, the PocketBase
+service, or anything under `/var/lib/pocketbase/pb_data`.
+
+Check disk usage before cleaning up old app files:
+
+```sh
+sudo du -sh /opt/studymap /root/web-luyen-de /var/lib/pocketbase/pb_data 2>/dev/null
+```
+
+Only remove an old app checkout after confirming its exact path and that it
+does not contain PocketBase data or files needed by another service. The
+PocketBase database and uploads are stored under `/var/lib/pocketbase/pb_data`
+and must be retained.
 
 On the VPS, verify both the local PocketBase service and the public reverse
 proxy:
@@ -77,8 +101,22 @@ returns 404 for `/api/health`, check the Caddy route and remove or disable any
 other proxy route for this hostname before configuring Vercel.
 
 Import `pb_schema.json` from PocketBase Admin UI → Settings → Import
-collections. Keep collection API rules locked; the Vercel server uses the
-PocketBase superuser credentials and the browser must never receive them.
+collections. Then install and verify the StudyMap hook from the deployed
+repository checkout:
+
+```sh
+sudo bash /opt/studymap/scripts/install-pocketbase-hook.sh
+```
+
+The script only copies `pb_hooks/studymap.pb.js` to
+`/var/lib/pocketbase/pb_hooks/`, restarts the `pocketbase` service, and checks
+that `/api/studymap/store` returns HTTP 401 without authentication. A 401 is
+expected because the route requires superuser authentication; a 404 means
+PocketBase did not load the hook. This script does not stop the old StudyMap
+web service or modify PocketBase data.
+
+Keep collection API rules locked; the Vercel server uses the PocketBase
+superuser credentials and the browser must never receive them.
 
 **Storage flow:** StudyMap API database operations use PocketBase first,
 Firestore second, and Supabase third. Connection, quota, timeout, authorization,
@@ -95,6 +133,14 @@ the collection and hook are installed. Existing Firestore data is not
 automatically copied to PocketBase; migrate and verify existing records before
 using PocketBase as the primary source, because a successful read of a missing
 PocketBase document does not trigger the outage fallback.
+
+The StudyMap `pocketbase-status` API check also verifies superuser
+authentication, the required `study_documents` fields, and the
+`/api/studymap/store` hook. It reports `healthy: true` when the PocketBase
+service responds, but `storeReady: false` and `enabled: false` until the
+collection and hook are available. The custom store route must return
+`401 Unauthorized` to an unauthenticated POST; a `404` means the hook is not
+registered or the request is reaching a different PocketBase instance.
 
 Configure these Vercel Production variables:
 

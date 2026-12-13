@@ -686,18 +686,36 @@ async function handler(req, res) {
   const { action } = req.body;
   if (action === "pocketbase-status") {
     if (!pocketbaseStore.isConfigured()) {
-      return json(res, 200, { enabled: false, healthy: false, primaryReady: false });
+      return json(res, 200, {
+        enabled: false,
+        healthy: false,
+        primaryReady: false,
+        storeReady: false
+      });
     }
     try {
       await pocketbaseStore.checkHealth();
+      let storeReady = false;
+      try {
+        await pocketbaseStore.checkStore();
+        storeReady = true;
+      } catch (error) {
+        console.warn("PocketBase health check passed but its document store is unavailable:", error.message);
+      }
       return json(res, 200, {
-        enabled: pocketbaseStore.isPrimaryReady(),
+        enabled: pocketbaseStore.isPrimaryReady() && storeReady,
         healthy: true,
-        primaryReady: pocketbaseStore.isPrimaryReady()
+        primaryReady: pocketbaseStore.isPrimaryReady() && storeReady,
+        storeReady
       });
     } catch (error) {
       console.warn("PocketBase is configured but its health check failed:", error.message);
-      return json(res, 200, { enabled: false, healthy: false, primaryReady: false });
+      return json(res, 200, {
+        enabled: false,
+        healthy: false,
+        primaryReady: false,
+        storeReady: false
+      });
     }
   }
   const publicActions = new Set([

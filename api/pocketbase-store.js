@@ -1,4 +1,7 @@
 const DEFAULT_POCKETBASE_URL = "https://222.255.180.168.sslip.io";
+const STORE_ROUTE = "/api/studymap/store";
+const STORE_PROBE_PATH = "studyMapHealthChecks/probe";
+const STORE_FIELDS = ["path", "data", "version", "updated_at"];
 
 const COLLECTIONS = Object.freeze({
   profiles: "study_profiles",
@@ -60,6 +63,24 @@ async function createAdminClient() {
     process.env.POCKETBASE_ADMIN_PASSWORD
   );
   return client;
+}
+
+async function checkStore() {
+  const client = await createAdminClient();
+  const collection = await client.collections.getOne("study_documents");
+  const fields = new Set(collection.fields.map((field) => field.name));
+  const missingFields = STORE_FIELDS.filter((field) => !fields.has(field));
+  if (missingFields.length) {
+    throw new Error(`PocketBase study_documents collection is missing fields: ${missingFields.join(", ")}.`);
+  }
+  const result = await client.send(STORE_ROUTE, {
+    method: "POST",
+    body: { operation: "read", path: STORE_PROBE_PATH }
+  });
+  if (typeof result?.exists !== "boolean") {
+    throw new TypeError("PocketBase document store returned an invalid health-check response.");
+  }
+  return true;
 }
 
 function uidFilter(client, uid) {
@@ -358,6 +379,7 @@ async function listPollVotes(uid, lessonId) {
 
 module.exports = {
   COLLECTIONS,
+  checkStore,
   checkHealth,
   createAdminClient,
   getFarm,

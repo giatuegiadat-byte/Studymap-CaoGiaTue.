@@ -21,6 +21,7 @@ const requiredFiles = [
   "supabase-schema.sql",
   "pb_schema.json",
   "pb_hooks/studymap.pb.js",
+  "scripts/install-pocketbase-hook.sh",
   "api/_account-snapshot.js",
   "api/supabase.js",
   "scripts/backfill-supabase-accounts.js",
