@@ -690,23 +690,35 @@ async function handler(req, res) {
         enabled: false,
         healthy: false,
         primaryReady: false,
-        storeReady: false
+        storeReady: false,
+        storeStage: null,
+        storeStatus: 0
       });
     }
     try {
       await pocketbaseStore.checkHealth();
       let storeReady = false;
+      let storeStage = null;
+      let storeStatus = 0;
       try {
         await pocketbaseStore.checkStore();
         storeReady = true;
       } catch (error) {
-        console.warn("PocketBase health check passed but its document store is unavailable:", error.message);
+        storeStage = error?.storeStage || "unknown";
+        storeStatus = Number(error?.status) || 0;
+        console.warn("PocketBase health check passed but its document store is unavailable:", {
+          stage: storeStage,
+          status: storeStatus,
+          message: error.message
+        });
       }
       return json(res, 200, {
         enabled: pocketbaseStore.isPrimaryReady() && storeReady,
         healthy: true,
         primaryReady: pocketbaseStore.isPrimaryReady() && storeReady,
-        storeReady
+        storeReady,
+        storeStage,
+        storeStatus
       });
     } catch (error) {
       console.warn("PocketBase is configured but its health check failed:", error.message);
@@ -714,7 +726,9 @@ async function handler(req, res) {
         enabled: false,
         healthy: false,
         primaryReady: false,
-        storeReady: false
+        storeReady: false,
+        storeStage: "health",
+        storeStatus: 0
       });
     }
   }

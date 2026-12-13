@@ -61,7 +61,9 @@ test("PocketBase status endpoint reports disabled without server credentials", a
     enabled: false,
     healthy: false,
     primaryReady: false,
-    storeReady: false
+    storeReady: false,
+    storeStage: null,
+    storeStatus: 0
   });
 });
 
@@ -111,7 +113,9 @@ test("PocketBase status reports primary-ready when healthy and configured", asyn
     enabled: true,
     healthy: true,
     primaryReady: true,
-    storeReady: true
+    storeReady: true,
+    storeStage: null,
+    storeStatus: 0
   });
   assert.equal(JSON.stringify(response.body).includes(process.env.POCKETBASE_ADMIN_PASSWORD), false);
 });
@@ -150,7 +154,9 @@ test("PocketBase remains primary-ready when the legacy readiness flag is set", a
     enabled: true,
     healthy: true,
     primaryReady: true,
-    storeReady: true
+    storeReady: true,
+    storeStage: null,
+    storeStatus: 0
   });
 });
 
@@ -187,7 +193,9 @@ test("PocketBase status is not ready when the document store hook is missing", a
     enabled: false,
     healthy: true,
     primaryReady: false,
-    storeReady: false
+    storeReady: false,
+    storeStage: "route",
+    storeStatus: 404
   });
 });
 
@@ -204,7 +212,48 @@ test("PocketBase status safely disables the bridge when health check fails", asy
     enabled: false,
     healthy: false,
     primaryReady: false,
-    storeReady: false
+    storeReady: false,
+    storeStage: "health",
+    storeStatus: 0
+  });
+});
+
+test("PocketBase status identifies a route failure stage", async () => {
+  process.env.POCKETBASE_URL = "https://pocketbase.example.invalid";
+  process.env.POCKETBASE_ADMIN_EMAIL = "admin@example.invalid";
+  process.env.POCKETBASE_ADMIN_PASSWORD = "not-a-real-password";
+  global.fetch = async (url) => {
+    const requestUrl = String(url);
+    if (requestUrl.endsWith("/api/health")) return { ok: true, status: 200 };
+    if (requestUrl.endsWith("/api/collections/_superusers/auth-with-password")) {
+      return new Response(JSON.stringify({
+        token: "test-token",
+        record: { id: "superuser", collectionName: "_superusers", collectionId: "_superusers" }
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (requestUrl.endsWith("/api/collections/study_documents")) {
+      return new Response(JSON.stringify({
+        id: "study-documents",
+        name: "study_documents",
+        fields: ["path", "data", "version", "updated_at"].map((name) => ({ name }))
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(JSON.stringify({ message: "Something went wrong while processing your request." }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
+
+  const response = await postAction("pocketbase-status");
+
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.body, {
+    enabled: false,
+    healthy: true,
+    primaryReady: false,
+    storeReady: false,
+    storeStage: "route",
+    storeStatus: 400
   });
 });
 

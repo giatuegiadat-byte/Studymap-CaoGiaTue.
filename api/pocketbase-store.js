@@ -66,19 +66,53 @@ async function createAdminClient() {
 }
 
 async function checkStore() {
-  const client = await createAdminClient();
-  const collection = await client.collections.getOne("study_documents");
+  let client;
+  try {
+    client = await createAdminClient();
+  } catch (error) {
+    throw Object.assign(new Error("PocketBase superuser authentication failed."), {
+      storeStage: "auth",
+      status: Number(error?.status) || 0
+    });
+  }
+
+  let collection;
+  try {
+    collection = await client.collections.getOne("study_documents");
+  } catch (error) {
+    throw Object.assign(new Error("PocketBase study_documents collection is unavailable."), {
+      storeStage: "schema",
+      status: Number(error?.status) || 0
+    });
+  }
+
   const fields = new Set(collection.fields.map((field) => field.name));
   const missingFields = STORE_FIELDS.filter((field) => !fields.has(field));
   if (missingFields.length) {
-    throw new Error(`PocketBase study_documents collection is missing fields: ${missingFields.join(", ")}.`);
+    throw Object.assign(new Error(`PocketBase study_documents collection is missing fields: ${missingFields.join(", ")}.`), {
+      storeStage: "schema",
+      status: 400
+    });
   }
-  const result = await client.send(STORE_ROUTE, {
-    method: "POST",
-    body: { operation: "read", path: STORE_PROBE_PATH }
-  });
+
+  let result;
+  try {
+    result = await client.send(STORE_ROUTE, {
+      method: "POST",
+      body: { operation: "read", path: STORE_PROBE_PATH }
+    });
+  } catch (error) {
+    throw Object.assign(new Error("PocketBase document store route failed."), {
+      storeStage: "route",
+      status: Number(error?.status) || 0
+    });
+  }
+
   if (typeof result?.exists !== "boolean") {
-    throw new TypeError("PocketBase document store returned an invalid health-check response.");
+    throw Object.assign(new TypeError("PocketBase document store returned an invalid health-check response."), {
+      storeStage: "route",
+      status: 200
+    });
   }
   return true;
 }
