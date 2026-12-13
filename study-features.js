@@ -417,8 +417,7 @@
       "poll-vote",
       "poll-stats",
       "feedback-submit",
-      "feedback-list",
-      "pocketbase-feedback-list"
+      "feedback-list"
     ]);
     const accountMutationActions = new Set([
       "profile-update",
@@ -1279,12 +1278,8 @@
     }
     await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus(), loadFarm()]);
     if (generation !== userGeneration || !user) return;
-    if (await enablePocketBase()) {
-      await setupPocketBaseRealtime(user);
-      void refreshPublicFeedback();
-    } else {
-      setupProfileRealtime(user.uid);
-    }
+    if (await enablePocketBase()) await setupPocketBaseRealtime(user);
+    else setupProfileRealtime(user.uid);
   }
 
   function setupProfileRealtime(uid) {
@@ -3639,8 +3634,7 @@
     }
     feedbackRefreshInFlight = true;
     try {
-      const action = pocketbaseEnabled ? "pocketbase-feedback-list" : "feedback-list";
-      const result = await api(action, {}, true);
+      const result = await api("feedback-list", {}, true);
       const publicItems = Array.isArray(result.feedback) ? result.feedback : [];
       publicItems = publicItems.filter((item, index, items) => items.findIndex((entry) =>
         entry.text === item.text && (entry.displayName || "") === (item.displayName || "")
