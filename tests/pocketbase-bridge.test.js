@@ -96,6 +96,7 @@ test("PocketBase status reports primary-ready when healthy and configured", asyn
     }
     assert.equal(requestUrl, "https://pocketbase.example.invalid/api/studymap/store");
     assert.equal(options.method, "POST");
+    assert.equal(options.headers["Content-Type"], "application/json");
     assert.deepEqual(JSON.parse(options.body), {
       operation: "read",
       path: "studyMapHealthChecks/probe"
@@ -238,7 +239,10 @@ test("PocketBase status identifies a route failure stage", async () => {
         fields: ["path", "data", "version", "updated_at"].map((name) => ({ name }))
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
-    return new Response(JSON.stringify({ message: "Something went wrong while processing your request." }), {
+    return new Response(JSON.stringify({
+      message: "StudyMap PocketBase store request failed.",
+      details: "collection missing field"
+    }), {
       status: 400,
       headers: { "Content-Type": "application/json" }
     });

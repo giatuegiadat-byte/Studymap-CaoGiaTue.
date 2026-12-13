@@ -191,6 +191,9 @@ routerAdd("POST", "/api/studymap/store", (e) => {
             return e.json(409, { error: "Transaction conflict; retry the operation." });
         }
         console.error("StudyMap PocketBase store request failed:", error);
-        throw error;
+        return e.json(500, {
+            error: "StudyMap PocketBase store request failed.",
+            details: String(error)
+        });
     }
 }, $apis.requireSuperuserAuth(), $apis.bodyLimit(1_000_000));

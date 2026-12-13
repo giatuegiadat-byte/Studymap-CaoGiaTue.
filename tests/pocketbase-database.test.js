@@ -36,6 +36,7 @@ test("PocketBase document transactions send optimistic read versions", async () 
     }
 
     assert.equal(requestUrl, "https://pocketbase.example.invalid/api/studymap/store");
+    assert.equal(options.headers["Content-Type"], "application/json");
     const body = JSON.parse(options.body);
     requests.push(body);
     if (body.operation === "read") {

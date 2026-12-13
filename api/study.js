@@ -709,7 +709,7 @@ async function handler(req, res) {
         console.warn("PocketBase health check passed but its document store is unavailable:", {
           stage: storeStage,
           status: storeStatus,
-          message: error.message
+          message: error?.storeError || error.message
         });
       }
       return json(res, 200, {

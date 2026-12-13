@@ -43,6 +43,7 @@ async function send(payload) {
   try {
     return await client.send(STORE_ROUTE, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: payload
     });
   } catch (error) {

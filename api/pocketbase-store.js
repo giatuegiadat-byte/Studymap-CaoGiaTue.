@@ -99,12 +99,18 @@ async function checkStore() {
   try {
     result = await client.send(STORE_ROUTE, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: { operation: "read", path: STORE_PROBE_PATH }
     });
   } catch (error) {
+    const responseMessage = error?.response?.details
+      || error?.response?.message
+      || error?.originalError?.response?.details
+      || error?.originalError?.response?.message;
     throw Object.assign(new Error("PocketBase document store route failed."), {
       storeStage: "route",
-      status: Number(error?.status) || 0
+      status: Number(error?.status) || 0,
+      storeError: typeof responseMessage === "string" ? responseMessage.slice(0, 300) : ""
     });
   }
 
