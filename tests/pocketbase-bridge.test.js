@@ -99,18 +99,19 @@ test("PocketBase status reports primary-ready when healthy and configured", asyn
     assert.equal(options.headers["Content-Type"], "application/json");
     const body = JSON.parse(options.body);
     if (body.operation === "read") {
-      assert.equal(body.path, "studyMapHealthChecks/probe");
-      return new Response(JSON.stringify({ exists: false, version: 0, data: null }), {
+      return new Response(JSON.stringify(body.path === "studyMapHealthChecks/probe"
+        ? { exists: false, version: 0, data: null }
+        : { exists: true, version: 1, data: { probe: "pocketbase-write" } }), {
         status: 200,
         headers: { "Content-Type": "application/json" }
       });
     }
     assert.equal(body.operation, "commit");
     assert.equal(body.reads.length, 0);
-    assert.equal(body.writes.length, 2);
-    assert.equal(body.writes[0].type, "create");
-    assert.match(body.writes[0].path, /^studyMapHealthChecks\/probe_[0-9a-f-]{36}$/);
-    assert.deepEqual(body.writes[1], { type: "delete", path: body.writes[0].path });
+    assert.equal(body.writes.length, 1);
+    assert.equal(body.writes[0].type, "set");
+    assert.equal(body.writes[0].path, "studyMapHealthChecks/writeProbe");
+    assert.equal(body.writes[0].merge, true);
     return new Response(JSON.stringify({ committed: true }), {
       status: 200,
       headers: { "Content-Type": "application/json" }
@@ -200,7 +201,9 @@ test("PocketBase remains primary-ready when the legacy readiness flag is set", a
     }
     const body = JSON.parse(options.body);
     return new Response(JSON.stringify(body.operation === "read"
-      ? { exists: false, version: 0, data: null }
+      ? body.path === "studyMapHealthChecks/probe"
+        ? { exists: false, version: 0, data: null }
+        : { exists: true, version: 1, data: { probe: "pocketbase-write" } }
       : { committed: true }), {
         status: 200,
         headers: { "Content-Type": "application/json" }

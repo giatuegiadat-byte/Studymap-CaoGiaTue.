@@ -1,8 +1,7 @@
-const { randomUUID } = require("node:crypto");
-
 const DEFAULT_POCKETBASE_URL = "https://222.255.180.168.sslip.io";
 const STORE_ROUTE = "/api/studymap/store";
 const STORE_PROBE_PATH = "studyMapHealthChecks/probe";
+const STORE_WRITE_PROBE_PATH = "studyMapHealthChecks/writeProbe";
 const STORE_FIELDS = ["path", "data", "version", "updated_at"];
 
 const COLLECTIONS = Object.freeze({
@@ -123,7 +122,6 @@ async function checkStore() {
     });
   }
 
-  const writeProbePath = `${STORE_PROBE_PATH}_${randomUUID()}`;
   let writeResult;
   try {
     writeResult = await client.send(STORE_ROUTE, {
@@ -133,8 +131,12 @@ async function checkStore() {
         operation: "commit",
         reads: [],
         writes: [
-          { type: "create", path: writeProbePath, data: { probe: true } },
-          { type: "delete", path: writeProbePath }
+          {
+            type: "set",
+            path: STORE_WRITE_PROBE_PATH,
+            data: { probe: "pocketbase-write", checkedAt: new Date().toISOString() },
+            merge: true
+          }
         ]
       }
     });
@@ -153,6 +155,26 @@ async function checkStore() {
     throw Object.assign(new Error("PocketBase document store did not confirm the write probe."), {
       storeStage: "write",
       status: 200
+    });
+  }
+  try {
+    const writtenProbe = await client.send(STORE_ROUTE, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: { operation: "read", path: STORE_WRITE_PROBE_PATH }
+    });
+    if (!writtenProbe?.exists || writtenProbe.data?.probe !== "pocketbase-write") {
+      throw new Error("PocketBase write probe could not be read back.");
+    }
+  } catch (error) {
+    const responseMessage = error?.response?.details
+      || error?.response?.message
+      || error?.originalError?.response?.details
+      || error?.originalError?.response?.message;
+    throw Object.assign(new Error("PocketBase document store write probe could not be verified."), {
+      storeStage: "verify",
+      status: Number(error?.status) || 0,
+      storeError: typeof responseMessage === "string" ? responseMessage.slice(0, 300) : ""
     });
   }
   return true;
