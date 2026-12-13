@@ -3,9 +3,15 @@ const FARM_CATALOG = require("../farm-catalog");
 const { consumeAiRateLimit, consumeRateLimit, clientIp } = require("./rate-limit");
 const { verifyAnswerProof } = require("./question-validation");
 const { getWeeklyRankedEntries } = require("./leaderboard-ranking");
-const { mergePublicFeedback } = require("./public-feedback");
-const { serializeFirestoreValue, firestoreRevision } = require("./account-snapshot");
+const { firestoreRevision } = require("./account-snapshot");
 const pocketbaseStore = require("./pocketbase-store");
+const { createFallbackDatabase } = require("./fallback-database");
+const {
+  createPocketBaseDatabase,
+  documentId,
+  serverTimestamp
+} = require("./pocketbase-database");
+const { createSupabaseDatabase } = require("./supabase-database");
 const {
   answerMilestoneBonus,
   answerClaimId,
@@ -18,14 +24,6 @@ const {
   hasDisallowedDisplayNameTerm
 } = require("./content-moderation");
 const {
-  request: supabaseRequest,
-  rpc: supabaseRpc,
-  mirrorAccountSnapshots,
-  readAccountSnapshot,
-  canFallbackWrite,
-  SupabaseRequestError
-} = require("./supabase");
-const {
   CHAT_DISABLED_MESSAGE,
   DISABLED_SOCIAL_ACTIONS
 } = require("./social");
@@ -36,6 +34,8 @@ let FieldValue;
 let FieldPath;
 let getAuth;
 let getFirestore;
+let getAdminFirestore;
+let firestoreTransforms;
 
 const FIREBASE_PROJECT_ID = "studymap-caogiatue-160413";
 const POLL_SHARD_COUNT = 8;
@@ -132,9 +132,19 @@ async function loadFirebaseAdmin() {
         initializeApp: appModule.initializeApp
       };
       getAuth = authModule.getAuth;
-      getFirestore = firestoreModule.getFirestore;
-      FieldValue = firestoreModule.FieldValue;
-      FieldPath = firestoreModule.FieldPath;
+      getAdminFirestore = firestoreModule.getFirestore;
+      firestoreTransforms = {
+        serverTimestamp: firestoreModule.FieldValue.serverTimestamp,
+        documentId: firestoreModule.FieldPath.documentId
+      };
+      getFirestore = (app) => createFallbackDatabase(
+        createPocketBaseDatabase(),
+        getAdminFirestore(app),
+        firestoreTransforms,
+        createSupabaseDatabase()
+      );
+      FieldValue = { serverTimestamp };
+      FieldPath = { documentId };
       return firebaseAdmin;
     }).catch((error) => {
       firebaseAdminPromise = undefined;
@@ -349,96 +359,6 @@ async function updateLeaderboard(db, uid, profile) {
   ]);
 }
 
-async function mirrorWeeklyLeaderboard(uid, profile, week, scope, points) {
-  const row = {
-    p_week_start: week,
-    p_firebase_uid: uid,
-    p_display_name: profile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
-      && isAppropriateDisplayName(profile.displayName) ? profile.displayName : SAFE_DEFAULT_DISPLAY_NAME,
-    p_grade: profile.grade || "",
-    p_avatar: profile.avatar || "default",
-    p_pet: profile.pet || "",
-    p_frame: profile.frame === "rainbow" ? "rainbow" : "",
-    p_points: points,
-    p_updated_at: new Date().toISOString()
-  };
-  try {
-    await supabaseRpc("studymap_upsert_leaderboard_entry", {
-      ...row,
-      p_scope: scope
-    }, { timeoutMs: 3000 });
-  } catch (error) {
-    if (!(error instanceof SupabaseRequestError)) throw error;
-    console.warn("Could not mirror the weekly leaderboard entry to Supabase:", error.message);
-  }
-  try {
-    if (pocketbaseStore.isConfigured()) {
-      await pocketbaseStore.mirrorLeaderboardEntries([{
-        uid,
-        displayName: row.p_display_name,
-        grade: row.p_grade,
-        avatar: row.p_avatar,
-        pet: row.p_pet,
-        frame: row.p_frame,
-        points: row.p_points,
-        updatedAt: row.p_updated_at
-      }], week, scope);
-    }
-  } catch (error) {
-    console.warn("Could not mirror the weekly leaderboard entry to PocketBase:", error.message);
-  }
-}
-
-async function mirrorFirebaseAccountSnapshot(db, uid, { includeProfile = true, includeFarm = true } = {}) {
-  const supabaseConfigured = Boolean(process.env.SUPABASE_URL
-    && (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY));
-  const pocketbaseConfigured = pocketbaseStore.isConfigured();
-  if (!supabaseConfigured && !pocketbaseConfigured) return;
-  try {
-    const profileRef = db.collection("studyProfiles").doc(uid);
-    const farmRef = db.collection("studyFarms").doc(uid);
-    const [profile, farm] = await Promise.all([
-      includeProfile ? profileRef.get() : null,
-      includeFarm ? farmRef.get() : null
-    ]);
-    if (!profile?.exists && !farm?.exists) return;
-    const snapshot = {
-      firebaseUid: uid,
-      profileRevision: profile?.exists ? firestoreRevision(profile) : null,
-      profile: profile?.exists ? serializeFirestoreValue(profile.data()) : null,
-      farmRevision: farm?.exists ? firestoreRevision(farm) : null,
-      farm: farm?.exists ? serializeFirestoreValue(farm.data()) : null
-    };
-    if (supabaseConfigured) {
-      try {
-        await mirrorAccountSnapshots(snapshot);
-      } catch (error) {
-        console.warn("Could not mirror the current Firebase account snapshot to Supabase:", error.message);
-      }
-    }
-    if (pocketbaseConfigured) {
-      try {
-        await pocketbaseStore.mirrorAccount({
-          uid,
-          profile: snapshot.profile,
-          farm: snapshot.farm,
-          profileRevision: snapshot.profileRevision,
-          farmRevision: snapshot.farmRevision
-        });
-      } catch (error) {
-        console.warn("Could not mirror the current Firebase account snapshot to PocketBase:", error.message);
-      }
-    }
-  } catch (error) {
-    console.warn("Could not load the current Firebase account snapshot for mirroring:", error.message);
-  }
-}
-
-function isFirestoreQuotaError(error) {
-  const message = error instanceof Error ? error.message : String(error);
-  return error?.code === 8 || error?.code === "8" || message.includes("RESOURCE_EXHAUSTED");
-}
-
 function pollStatsFromSupabase(row) {
   const votes = Math.max(0, Number(row.votes) || 0);
   const satisfactionTotal = Math.max(0, Number(row.satisfaction_total) || 0);
@@ -460,148 +380,6 @@ function pollStatsFromSupabase(row) {
 function deterministicUuid(value) {
   const hex = crypto.createHash("sha256").update(String(value)).digest("hex").slice(0, 32);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-}
-
-async function seedSupabasePollStats(lessonId, stats) {
-  try {
-    await supabaseRequest("study_poll_stats", {
-      method: "POST",
-      prefer: "resolution=ignore-duplicates,return=minimal",
-      body: {
-        lesson_id: lessonId,
-        votes: stats.votes,
-        satisfaction_total: stats.satisfactionTotal,
-        satisfaction_counts: stats.satisfactionCounts,
-        options: stats.options
-      }
-    });
-  } catch (error) {
-    if (!(error instanceof SupabaseRequestError)) throw error;
-    console.warn("Could not import legacy poll totals into Supabase:", error.message);
-  }
-  try {
-    if (pocketbaseStore.isConfigured()) await pocketbaseStore.mirrorPollStats(lessonId, stats);
-  } catch (error) {
-    console.warn("Could not mirror poll totals to PocketBase:", error.message);
-  }
-}
-
-async function seedSupabaseFeedback(items) {
-  if (!items.length) return;
-  try {
-    await supabaseRequest("study_feedback", {
-      method: "POST",
-      prefer: "resolution=ignore-duplicates,return=minimal",
-      body: items.map((item) => ({
-        id: item.id,
-        firebase_uid: item.uid,
-        text: item.text,
-        display_name: item.displayName,
-        created_at: item.createdAt || new Date().toISOString()
-      }))
-    });
-  } catch (error) {
-    if (!(error instanceof SupabaseRequestError)) throw error;
-    console.warn("Could not import legacy feedback into Supabase:", error.message);
-  }
-  try {
-    if (pocketbaseStore.isConfigured()) {
-      await Promise.all(items.map((item) => pocketbaseStore.mirrorFeedback({
-        feedbackId: item.id,
-        uid: item.uid,
-        text: item.text,
-        displayName: item.displayName,
-        createdAt: item.createdAt
-      })));
-    }
-  } catch (error) {
-    console.warn("Could not mirror legacy feedback to PocketBase:", error.message);
-  }
-}
-
-async function seedSupabaseLeaderboard(entries, week, scope) {
-  if (!entries.length) return;
-  try {
-    await supabaseRequest("study_leaderboard_entries", {
-      method: "POST",
-      prefer: "resolution=merge-duplicates,return=minimal",
-      body: entries.map((entry) => ({
-        week_start: week,
-        scope,
-        firebase_uid: entry.uid,
-        display_name: entry.displayName,
-        grade: entry.grade,
-        avatar: entry.avatar,
-        pet: entry.pet,
-        frame: entry.frame,
-        points: entry.points,
-        updated_at: entry.updatedAt || new Date().toISOString()
-      }))
-    });
-  } catch (error) {
-    if (!(error instanceof SupabaseRequestError)) throw error;
-    console.warn("Could not import legacy leaderboard entries into Supabase:", error.message);
-  }
-  try {
-    if (pocketbaseStore.isConfigured()) {
-      await pocketbaseStore.mirrorLeaderboardEntries(entries, week, scope);
-    }
-  } catch (error) {
-    console.warn("Could not mirror leaderboard entries to PocketBase:", error.message);
-  }
-}
-
-async function readSupabaseAction(action, body) {
-  if (action === "poll-stats") {
-    const lessonId = validDocumentId(body.lessonId) ? body.lessonId : "general";
-    const rows = await supabaseRequest(
-      `study_poll_stats?lesson_id=eq.${encodeURIComponent(lessonId)}&select=lesson_id,votes,satisfaction_total,satisfaction_counts,options&limit=1`
-    );
-    return rows?.[0] ? pollStatsFromSupabase(rows[0]) : null;
-  }
-  if (action === "feedback-list") {
-    const rows = await supabaseRequest(
-      "study_feedback?select=id,firebase_uid,text,display_name,created_at&order=created_at.desc&limit=100"
-    );
-    return {
-      feedback: (Array.isArray(rows) ? rows : []).map((item) => ({
-        id: item.id,
-        uid: item.firebase_uid || "legacy-supabase",
-        text: item.text,
-        displayName: item.display_name || "Học sinh StudyMap",
-        createdAt: item.created_at || ""
-      })).filter((item) => typeof item.text === "string"
-        && isCivilFeedback(item.text)
-        && isCivilFeedback(item.displayName)).slice(0, 100)
-    };
-  }
-  if (action === "leaderboard") {
-    const scope = body.scope;
-    if (scope !== "all" && !GRADES.has(String(scope))) return null;
-    const currentWeek = weekKey();
-    const rows = await supabaseRequest(
-      `study_leaderboard_entries?week_start=eq.${currentWeek}&scope=eq.${encodeURIComponent(scope)}&select=firebase_uid,display_name,grade,avatar,pet,frame,points,updated_at&order=points.desc,updated_at.asc&limit=30`
-    );
-    const weekEnd = new Date(`${currentWeek}T00:00:00.000Z`);
-    weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
-    return {
-      entries: (Array.isArray(rows) ? rows : []).map((row) => ({
-        uid: row.firebase_uid,
-        displayName: isAppropriateDisplayName(row.display_name)
-          ? row.display_name
-          : SAFE_DEFAULT_DISPLAY_NAME,
-        grade: row.grade || "",
-        avatar: row.avatar || "default",
-        pet: row.pet || "",
-        frame: row.frame === "rainbow" ? "rainbow" : "",
-        points: Math.max(0, Number(row.points) || 0),
-        updatedAt: row.updated_at || ""
-      })),
-      week: currentWeek,
-      weekEndsAt: weekEnd.toISOString()
-    };
-  }
-  return null;
 }
 
 function emptySatisfactionCounts() {
@@ -930,49 +708,9 @@ async function handler(req, res) {
     "pocketbase-feedback-list",
     "pocketbase-poll-stats"
   ]);
-  let supabaseLeaderboardFallback = null;
-  let supabaseFeedbackFallback = null;
   let authenticatedUid = null;
   let app;
   try {
-    if (publicActions.has(action)) {
-      try {
-        const sharedData = await readSupabaseAction(action, req.body);
-        if (action === "leaderboard") {
-          supabaseLeaderboardFallback = sharedData;
-          if (sharedData?.entries?.length) {
-            try {
-              if (pocketbaseStore.isConfigured()) {
-                await pocketbaseStore.mirrorLeaderboardEntries(
-                  sharedData.entries,
-                  sharedData.week || weekKey(),
-                  req.body.scope
-                );
-              }
-            } catch (error) {
-              console.warn("Could not mirror the Supabase leaderboard snapshot to PocketBase:", error.message);
-            }
-            return json(res, 200, sharedData);
-          }
-        } else if (action === "feedback-list") {
-          supabaseFeedbackFallback = sharedData;
-        } else if (sharedData) {
-          if (action === "poll-stats") {
-            try {
-              if (pocketbaseStore.isConfigured()) {
-                await pocketbaseStore.mirrorPollStats(req.body.lessonId || "general", sharedData);
-              }
-            } catch (error) {
-              console.warn("Could not mirror the Supabase poll stats to PocketBase:", error.message);
-            }
-          }
-          return json(res, 200, sharedData);
-        }
-      } catch (error) {
-        if (!(error instanceof SupabaseRequestError)) throw error;
-        console.warn(`Supabase ${action} unavailable; using Firebase fallback:`, error.message);
-      }
-    }
     app = await firebase();
     const db = getFirestore(app);
     const user = publicActions.has(action) ? null : await authenticatedUser(req, app);
@@ -983,10 +721,8 @@ async function handler(req, res) {
     authenticatedUid = uid || null;
 
     if (typeof action === "string" && action.startsWith("pocketbase-")) {
-      return json(res, 503, {
-        error: "PocketBase chưa sẵn sàng làm nguồn dữ liệu chính; yêu cầu chưa được ghi.",
-        primaryReady: false
-      });
+      const result = await handlePocketBaseAction(action, req.body, uid, db);
+      return json(res, 200, result);
     }
 
     if (DISABLED_SOCIAL_ACTIONS.has(action)) {
@@ -1026,7 +762,6 @@ async function handler(req, res) {
         ...publicLeaderboardRow(entry, profilesByUid.get(entry.id)),
         updatedAt: entry.data().updatedAt?.toDate?.().toISOString() || ""
       }));
-      await seedSupabaseLeaderboard(publicEntries, currentWeek, scope);
       const weekEnd = new Date(`${currentWeek}T00:00:00.000Z`);
       weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
       return json(res, 200, {
@@ -1083,7 +818,6 @@ async function handler(req, res) {
         ])),
         options: Object.fromEntries([...POLL_OPTIONS].map((key) => [key, Math.max(0, Number(counts[key]) || 0)]))
       };
-      await seedSupabasePollStats(lessonId, stats);
       return json(res, 200, stats);
     }
 
@@ -1098,32 +832,27 @@ async function handler(req, res) {
       })).filter((item) => typeof item.text === "string"
         && isCivilFeedback(item.text)
         && isCivilFeedback(item.displayName));
-      const publicFeedback = mergePublicFeedback(
-        supabaseFeedbackFallback?.feedback || [],
-        firebaseFeedback
-      );
-      await seedSupabaseFeedback(firebaseFeedback);
-      if (pocketbaseStore.isConfigured() && supabaseFeedbackFallback?.feedback?.length) {
-        const firebaseIds = new Set(firebaseFeedback.map((item) => item.id));
-        try {
-          await Promise.all(supabaseFeedbackFallback.feedback
-            .filter((item) => !firebaseIds.has(item.id))
-            .map((item) => pocketbaseStore.mirrorFeedback({
-              feedbackId: item.id,
-              uid: item.uid,
-              text: item.text,
-              displayName: item.displayName,
-              createdAt: item.createdAt
-            })));
-        } catch (error) {
-          console.warn("Could not mirror Supabase-only feedback to PocketBase:", error.message);
-        }
-      }
+      const publicFeedback = firebaseFeedback;
       return json(res, 200, {
         feedback: publicFeedback.map(({ text, displayName, createdAt }) => ({
           text, displayName, createdAt
         }))
       });
+    }
+
+    if (action === "resources-get") {
+      const snapshot = await db.collection("studyResources").doc(uid).get();
+      return json(res, 200, { resources: snapshot.exists ? snapshot.data() : null });
+    }
+
+    if (action === "resources-save") {
+      const hearts = Number(req.body.hearts);
+      if (!Number.isInteger(hearts) || hearts < 0 || hearts > 5) {
+        return json(res, 400, { error: "Số tim phải là số nguyên từ 0 đến 5." });
+      }
+      const resources = { hearts, updatedAt: FieldValue.serverTimestamp() };
+      await db.collection("studyResources").doc(uid).set(resources, { merge: true });
+      return json(res, 200, { resources: { hearts } });
     }
 
     const profileRef = db.collection("studyProfiles").doc(uid);
@@ -1148,7 +877,6 @@ async function handler(req, res) {
         await profileRef.set(verifiedProfile, { merge: true });
         await updateLeaderboard(db, uid, verifiedProfile);
       }
-      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
       return json(res, 200, { profile: { ...verifiedProfile, createdAt: undefined, updatedAt: undefined } });
     }
 
@@ -1189,7 +917,6 @@ async function handler(req, res) {
       };
       await profileRef.set(updated, { merge: true });
       await updateLeaderboard(db, uid, updated);
-      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
       return json(res, 200, { profile: { ...updated, createdAt: undefined, updatedAt: undefined } });
     }
 
@@ -1329,12 +1056,7 @@ async function handler(req, res) {
       });
       if (!result.duplicate) {
         await updateLeaderboard(db, uid, result.profile);
-        await Promise.all([
-          mirrorWeeklyLeaderboard(uid, result.profile, result.week, result.profile.grade, result.gradeWeeklyPoints),
-          mirrorWeeklyLeaderboard(uid, result.profile, result.week, "all", result.allWeeklyPoints)
-        ]);
       }
-      await mirrorFirebaseAccountSnapshot(db, uid);
       return json(res, 200, {
         claimed: !result.duplicate,
         capped: false,
@@ -1368,7 +1090,7 @@ async function handler(req, res) {
         return { profile: updated };
       });
       if (result.error) return json(res, 409, { error: result.error, gems: result.profile.gems });
-      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
+
       return json(res, 200, { profile: { gems: result.profile.gems, owned: result.profile.owned } });
     }
 
@@ -1394,7 +1116,7 @@ async function handler(req, res) {
         return { profile: updated };
       });
       if (result.error) return json(res, 409, { error: result.error });
-      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
+
       return json(res, 200, { profile: { gems: result.profile.gems, owned: result.profile.owned } });
     }
 
@@ -1411,7 +1133,6 @@ async function handler(req, res) {
         return { profile: updated };
       });
       if (result.error) return json(res, 409, { error: result.error, gems: result.profile.gems });
-      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
       return json(res, 200, { gems: result.profile.gems });
     }
 
@@ -1441,7 +1162,6 @@ async function handler(req, res) {
         return { profile: updated, claimed: seasonData.claimed + 1 };
       });
       if (result.error) return json(res, 409, { error: result.error });
-      await mirrorFirebaseAccountSnapshot(db, uid, { includeFarm: false });
       return json(res, 200, { owned: result.profile.owned, claimed: result.claimed, maximum: reward.maximum });
     }
 
@@ -1577,7 +1297,6 @@ async function handler(req, res) {
       });
       if (awardResult.error) return json(res, 409, { error: awardResult.error });
       if (awardResult.rainbowUnlocked || awardResult.petGranted) await updateLeaderboard(db, uid, awardResult.profile);
-      await mirrorFirebaseAccountSnapshot(db, uid);
       return json(res, 200, {
         farm: awardResult.farm,
         profile: { frame: awardResult.profile.frame || "", owned: awardResult.profile.owned || ["default"] },
@@ -1607,43 +1326,6 @@ async function handler(req, res) {
       const voteId = typeof requestedVoteId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedVoteId)
         ? requestedVoteId
         : crypto.randomUUID();
-      try {
-        const supabaseResult = await supabaseRpc("studymap_submit_poll_vote", {
-          p_firebase_uid: uid,
-          p_lesson_id: lessonId,
-          p_vote_id: voteId,
-          p_choices: choices,
-          p_satisfaction: satisfaction
-        }, { timeoutMs: 8000 });
-        if (supabaseResult?.rateLimited) {
-          return json(res, 429, { error: "Bạn đã gửi tối đa 50 bình chọn trong 24 giờ gần đây. Hãy thử lại sau nhé." });
-        }
-        try {
-          if (pocketbaseStore.isConfigured()) {
-            await pocketbaseStore.mirrorPollVote({
-              voteId,
-              uid,
-              lessonId,
-              choices,
-              satisfaction
-            });
-          }
-        } catch (error) {
-          console.warn("Could not mirror the poll vote to PocketBase:", error.message);
-        }
-        return json(res, 200, { ok: true, duplicate: Boolean(supabaseResult?.duplicate) });
-      } catch (error) {
-        if (!canFallbackWrite(error)) {
-          if (!(error instanceof SupabaseRequestError)) throw error;
-          console.error("Supabase could not confirm the poll write:", error.message);
-          return json(res, 503, {
-            error: error.status === 504
-              ? "Supabase chưa xác nhận được bình chọn do hết thời gian chờ. Hãy thử lại sau để tránh tính trùng."
-              : "Supabase chưa xác nhận được bình chọn. Hãy thử lại sau khi máy chủ hoạt động ổn định."
-          });
-        }
-        console.warn("Supabase rejected the poll write before commit; using Firebase fallback:", error.message);
-      }
       const voterRef = db.collection("studyPollVoters").doc(voteId);
       const rateLimitRef = db.collection("studyPollRateLimits").doc(uid);
       const shardRef = pollRef.collection("shards").doc(String(crypto.randomInt(POLL_SHARD_COUNT)));
@@ -1682,22 +1364,29 @@ async function handler(req, res) {
         return { accepted: true };
       });
       if (result.rateLimited) return json(res, 429, { error: "Bạn đã gửi tối đa 50 bình chọn trong 24 giờ gần đây. Hãy thử lại sau nhé." });
-      if (!result.rateLimited) {
-        try {
-          if (pocketbaseStore.isConfigured()) {
-            await pocketbaseStore.mirrorPollVote({
-              voteId,
-              uid,
-              lessonId,
-              choices,
-              satisfaction
-            });
-          }
-        } catch (error) {
-          console.warn("Could not mirror the poll vote to PocketBase:", error.message);
-        }
-      }
-      return json(res, 200, { ok: true, duplicate: Boolean(result.duplicate), syncPending: true });
+      return json(res, 200, { ok: true, duplicate: Boolean(result.duplicate) });
+    }
+
+    if (action === "poll-votes-list") {
+      const lessonId = validDocumentId(req.body.lessonId) ? req.body.lessonId : "";
+      if (!lessonId) return json(res, 400, { error: "Mã bài khảo sát không hợp lệ." });
+      const snapshot = await db.collection("studyPollVoters")
+        .where("uid", "==", uid)
+        .where("lessonId", "==", lessonId)
+        .limit(100)
+        .get();
+      const votes = snapshot.docs.map((document) => {
+        const data = document.data();
+        return {
+          id: document.id,
+          voteId: data.voteId || document.id,
+          lessonId: data.lessonId,
+          choices: data.choices || [],
+          satisfaction: data.satisfaction,
+          createdAt: data.createdAt?.toDate?.().toISOString() || ""
+        };
+      }).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+      return json(res, 200, { votes });
     }
 
     if (action === "feedback-submit") {
@@ -1724,44 +1413,9 @@ async function handler(req, res) {
         && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedFeedbackId)
         ? requestedFeedbackId
         : crypto.randomUUID();
-      try {
-        const supabaseResult = await supabaseRpc("studymap_submit_feedback", {
-          p_firebase_uid: uid,
-          p_id: feedbackId,
-          p_text: text,
-          p_display_name: verifiedProfile.displayName
-        }, { timeoutMs: 8000 });
-        if (supabaseResult?.rateLimited) {
-          return json(res, 429, { error: "Bạn thao tác quá nhanh. Hãy đợi một phút rồi thử lại nhé." });
-        }
-        try {
-          if (pocketbaseStore.isConfigured()) {
-            await pocketbaseStore.mirrorFeedback({
-              feedbackId,
-              uid,
-              text,
-              displayName: verifiedProfile.displayName
-            });
-          }
-        } catch (error) {
-          console.warn("Could not mirror feedback to PocketBase:", error.message);
-        }
-        return json(res, 201, { saved: true, duplicate: Boolean(supabaseResult?.duplicate) });
-      } catch (error) {
-        if (!canFallbackWrite(error)) {
-          if (!(error instanceof SupabaseRequestError)) throw error;
-          console.error("Supabase could not confirm the feedback write:", error.message);
-          return json(res, 503, {
-            error: error.status === 504
-              ? "Supabase chưa xác nhận được góp ý do hết thời gian chờ. Hãy kiểm tra danh sách trước khi gửi lại."
-              : "Supabase chưa xác nhận được góp ý. Hãy thử lại sau khi máy chủ hoạt động ổn định."
-          });
-        }
-        console.warn("Supabase rejected the feedback write before commit; using Firebase fallback:", error.message);
-        const allowed = await consumeAiRateLimit(db, req, uid, action, 5, 60_000);
-        if (!allowed) {
-          return json(res, 429, { error: "Bạn thao tác quá nhanh. Hãy đợi một phút rồi thử lại nhé." });
-        }
+      const allowed = await consumeAiRateLimit(db, req, uid, action, 5, 60_000);
+      if (!allowed) {
+        return json(res, 429, { error: "Bạn thao tác quá nhanh. Hãy đợi một phút rồi thử lại nhé." });
       }
       const feedbackRef = db.collection("studyFeedback").doc(feedbackId);
       const feedbackWrite = await db.runTransaction(async (transaction) => {
@@ -1782,19 +1436,7 @@ async function handler(req, res) {
         return { duplicate: false, conflict: false };
       });
       if (feedbackWrite.conflict) return json(res, 409, { error: "Mã góp ý đã được dùng cho nội dung khác." });
-      try {
-        if (pocketbaseStore.isConfigured()) {
-          await pocketbaseStore.mirrorFeedback({
-            feedbackId,
-            uid,
-            text,
-            displayName: verifiedProfile.displayName
-          });
-        }
-      } catch (error) {
-        console.warn("Could not mirror feedback to PocketBase:", error.message);
-      }
-      return json(res, 201, { saved: true, duplicate: feedbackWrite.duplicate, syncPending: true, feedbackId });
+      return json(res, 201, { saved: true, duplicate: feedbackWrite.duplicate, feedbackId });
     }
 
     if (action === "farm-read") {
@@ -1842,7 +1484,6 @@ async function handler(req, res) {
         if (changed) transaction.set(farmRef, current);
         return current;
       });
-      await mirrorFirebaseAccountSnapshot(db, uid, { includeProfile: false });
       return json(res, 200, {
         farm: state,
         shop: FARM_CATALOG.getFarmShopRotation(uid, Date.now(), state.shopPurchases)
@@ -2070,7 +1711,6 @@ async function handler(req, res) {
         };
       });
       if (result.error) return json(res, 409, { error: result.error });
-      await mirrorFirebaseAccountSnapshot(db, uid);
       return json(res, 200, {
         farm: result.farm,
         shop: result.shop,
@@ -2082,144 +1722,7 @@ async function handler(req, res) {
     return json(res, 400, { error: "Thao tác StudyMap không hợp lệ." });
   } catch (error) {
     console.error("StudyMap API error:", error);
-    if (action === "leaderboard" && supabaseLeaderboardFallback) {
-      console.warn("Firebase leaderboard unavailable; returning the Supabase backup.");
-      return json(res, 200, supabaseLeaderboardFallback);
-    }
-    if (action === "feedback-list" && supabaseFeedbackFallback) {
-      console.warn("Firebase feedback unavailable; returning the Supabase backup.");
-      try {
-        if (pocketbaseStore.isConfigured()) {
-          await Promise.all(supabaseFeedbackFallback.feedback.map((item) =>
-            pocketbaseStore.mirrorFeedback({
-              feedbackId: item.id,
-              uid: "legacy-supabase",
-              text: item.text,
-              displayName: item.displayName,
-              createdAt: item.createdAt
-            })
-          ));
-        }
-      } catch (fallbackError) {
-        console.warn("Could not mirror the Supabase feedback backup to PocketBase:", fallbackError.message);
-      }
-      return json(res, 200, {
-        feedback: supabaseFeedbackFallback.feedback.map(({ text, displayName, createdAt }) => ({
-          text, displayName, createdAt
-        }))
-      });
-    }
-    if (pocketbaseStore.isPrimaryReady()
-      && ["leaderboard", "poll-stats", "feedback-list"].includes(action)) {
-      try {
-        const pocketbaseAction = {
-          leaderboard: "pocketbase-leaderboard-list",
-          "poll-stats": "pocketbase-poll-stats",
-          "feedback-list": "pocketbase-feedback-list"
-        }[action];
-        const pocketbaseResult = await handlePocketBaseAction(
-          pocketbaseAction,
-          action === "leaderboard"
-            ? { weekStart: weekKey(), scope: req.body.scope }
-            : req.body,
-          authenticatedUid,
-          null
-        );
-        if (action === "leaderboard") {
-          const weekEnd = new Date(`${weekKey()}T00:00:00.000Z`);
-          weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
-          return json(res, 200, {
-            ...pocketbaseResult,
-            week: weekKey(),
-            weekEndsAt: weekEnd.toISOString()
-          });
-        }
-        if (action === "poll-stats" && pocketbaseResult.stats) {
-          return json(res, 200, pocketbaseResult.stats);
-        }
-        if (action === "feedback-list") {
-          return json(res, 200, pocketbaseResult);
-        }
-      } catch (fallbackError) {
-        console.warn("PocketBase public fallback is unavailable:", fallbackError.message);
-      }
-    }
     const errorMessage = error instanceof Error ? error.message : String(error);
-    if (isFirestoreQuotaError(error) && authenticatedUid
-      && ["profile-get", "farm-read"].includes(action)) {
-      try {
-        if (action === "profile-get") {
-          const cached = await readAccountSnapshot(authenticatedUid, "profile");
-          if (cached) {
-            const profile = cached.state.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
-              ? cached.state
-              : await verifyProfileDisplayName(cached.state);
-            return json(res, 200, {
-              profile: { ...profile, createdAt: undefined, updatedAt: undefined },
-              readOnlyFallback: true
-            });
-          }
-          if (pocketbaseStore.isPrimaryReady()) {
-            try {
-              const pocketbaseProfile = await pocketbaseStore.getProfile(authenticatedUid);
-              if (pocketbaseProfile) {
-                const profile = await verifyProfileDisplayName(pocketbaseProfile);
-                return json(res, 200, { profile, readOnlyFallback: true, source: "pocketbase" });
-              }
-            } catch (pocketbaseError) {
-              console.warn("Could not read the PocketBase profile fallback:", pocketbaseError.message);
-            }
-          }
-          return json(res, 503, {
-            error: "Firestore đang hết hạn mức và chưa có bản sao hồ sơ khả dụng. Kiểm tra cấu hình PocketBase/Supabase hoặc chạy backfill khi dịch vụ nguồn hoạt động."
-          });
-        } else {
-          const cached = await readAccountSnapshot(authenticatedUid, "farm");
-          if (cached) {
-            const farm = farmState(cached.state);
-            return json(res, 200, {
-              farm,
-              shop: FARM_CATALOG.getFarmShopRotation(authenticatedUid, Date.now(), farm.shopPurchases),
-              readOnlyFallback: true
-            });
-          }
-          if (pocketbaseStore.isPrimaryReady()) {
-            try {
-              const pocketbaseFarm = await pocketbaseStore.getFarm(authenticatedUid);
-              if (pocketbaseFarm?.farm) {
-                const farm = farmState(pocketbaseFarm.farm);
-                return json(res, 200, {
-                  farm,
-                  shop: FARM_CATALOG.getFarmShopRotation(authenticatedUid, Date.now(), farm.shopPurchases),
-                  readOnlyFallback: true,
-                  source: "pocketbase"
-                });
-              }
-            } catch (pocketbaseError) {
-              console.warn("Could not read the PocketBase farm fallback:", pocketbaseError.message);
-            }
-          }
-          return json(res, 503, {
-            error: "Firestore đang hết hạn mức và chưa có bản sao nông trại khả dụng. Kiểm tra cấu hình PocketBase/Supabase hoặc chạy backfill khi dịch vụ nguồn hoạt động."
-          });
-        }
-      } catch (fallbackError) {
-        console.error("Could not read the Supabase account snapshot fallback:", fallbackError);
-      }
-    }
-    if (isFirestoreQuotaError(error)) {
-      if (["poll-vote", "feedback-submit"].includes(action)) {
-        return json(res, 503, {
-          error: "Firestore đang tạm hết hạn mức. Máy chủ chưa ghi nhận yêu cầu; ứng dụng sẽ thử lưu bình chọn hoặc góp ý trên thiết bị để đồng bộ lại sau."
-        });
-      }
-      if (["shop-redeem", "pet-sell", "game-purchase", "farm-action"].includes(action)) {
-        return json(res, 503, {
-          error: "Firestore đang tạm hết hạn mức nên giao dịch chưa được máy chủ xác nhận. Vật phẩm và kim cương chưa thay đổi; hãy thử lại khi máy chủ hoạt động."
-        });
-      }
-      return json(res, 503, { error: "Firestore đang tạm hết hạn mức nên máy chủ chưa xác nhận yêu cầu. Hãy thử lại khi máy chủ hoạt động." });
-    }
     if (errorMessage.includes("FIREBASE_SERVICE_ACCOUNT")
       || errorMessage.includes("Service account")
       || errorMessage.includes("private_key")
@@ -2229,7 +1732,13 @@ async function handler(req, res) {
       || errorMessage.includes("Firebase Admin đã khởi tạo")) {
       return json(res, 503, { error: errorMessage });
     }
-    return json(res, 500, { error: "Không thể hoàn tất yêu cầu lúc này. Vui lòng thử lại sau." });
+    const status = Number(error?.status);
+    if (status >= 400 && status < 500) {
+      return json(res, status, { error: "Cơ sở dữ liệu từ chối yêu cầu." });
+    }
+    return json(res, 503, {
+      error: "Các cơ sở dữ liệu hiện không xử lý được yêu cầu; hãy thử lại sau."
+    });
   }
 }
 

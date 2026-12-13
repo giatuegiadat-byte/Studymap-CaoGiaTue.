@@ -1,6 +1,19 @@
 -- StudyMap Supabase schema. Run this once in Supabase SQL Editor.
 -- Server API access uses SUPABASE_SECRET_KEY; never expose that key to browsers.
 
+create table if not exists public.study_documents (
+  path text primary key,
+  collection_path text not null,
+  data jsonb not null default '{}'::jsonb check (jsonb_typeof(data) = 'object'),
+  version bigint not null default 1 check (version > 0),
+  updated_at timestamptz not null default now()
+);
+create index if not exists study_documents_collection_path_idx
+  on public.study_documents (collection_path, path);
+alter table public.study_documents enable row level security;
+revoke all on public.study_documents from public, anon, authenticated;
+grant all on public.study_documents to service_role;
+
 create table if not exists public.study_poll_stats (
   lesson_id text primary key,
   votes bigint not null default 0 check (votes >= 0),
@@ -843,3 +856,131 @@ $$;
 
 revoke all on function public.studymap_social_action(text,text,uuid,uuid,uuid,text) from public, anon, authenticated;
 grant execute on function public.studymap_social_action(text,text,uuid,uuid,uuid,text) to service_role;
+
+create or replace function public.studymap_resolve_document_timestamps(p_value jsonb, p_now timestamptz)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_result jsonb;
+begin
+  if p_value = '{"__studymapServerTimestamp": true}'::jsonb then
+    return to_jsonb(p_now);
+  end if;
+  if jsonb_typeof(p_value) = 'object' then
+    select coalesce(jsonb_object_agg(key, public.studymap_resolve_document_timestamps(value, p_now)), '{}'::jsonb)
+      into v_result from jsonb_each(p_value);
+    return v_result;
+  end if;
+  if jsonb_typeof(p_value) = 'array' then
+    select coalesce(jsonb_agg(public.studymap_resolve_document_timestamps(value, p_now)), '[]'::jsonb)
+      into v_result from jsonb_array_elements(p_value);
+    return v_result;
+  end if;
+  return p_value;
+end;
+$$;
+
+create or replace function public.studymap_commit_documents(p_reads jsonb, p_writes jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_item jsonb;
+  v_path text;
+  v_collection_path text;
+  v_current_version bigint;
+  v_exists boolean;
+  v_data jsonb;
+  v_now timestamptz := clock_timestamp();
+begin
+  if auth.role() is distinct from 'service_role' then
+    raise exception 'service_role_required' using errcode = '42501';
+  end if;
+  if jsonb_typeof(p_reads) is distinct from 'array'
+    or jsonb_typeof(p_writes) is distinct from 'array'
+    or jsonb_array_length(p_reads) + jsonb_array_length(p_writes) > 500 then
+    raise exception 'invalid_document_transaction' using errcode = '22023';
+  end if;
+
+  for v_item in select value from jsonb_array_elements(p_reads) loop
+    v_path := v_item ->> 'path';
+    if v_path is null or v_path !~ '^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$'
+      or array_length(string_to_array(v_path, '/'), 1) % 2 <> 0
+      or jsonb_typeof(v_item -> 'exists') is distinct from 'boolean'
+      or coalesce((v_item ->> 'version')::bigint, -1) < 0 then
+      raise exception 'invalid_document_read' using errcode = '22023';
+    end if;
+  end loop;
+  for v_item in select value from jsonb_array_elements(p_writes) loop
+    v_path := v_item ->> 'path';
+    if v_path is null or v_path !~ '^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$'
+      or array_length(string_to_array(v_path, '/'), 1) % 2 <> 0
+      or (v_item ->> 'type') not in ('set', 'create', 'delete')
+      or (v_item ->> 'type') <> 'delete' and jsonb_typeof(v_item -> 'data') is distinct from 'object' then
+      raise exception 'invalid_document_write' using errcode = '22023';
+    end if;
+  end loop;
+
+  for v_path in
+    select distinct path from (
+      select value ->> 'path' as path from jsonb_array_elements(p_reads)
+      union all
+      select value ->> 'path' as path from jsonb_array_elements(p_writes)
+    ) paths order by path
+  loop
+    perform pg_advisory_xact_lock(hashtextextended('document:' || v_path, 0));
+  end loop;
+
+  for v_item in select value from jsonb_array_elements(p_reads) loop
+    v_path := v_item ->> 'path';
+    select version into v_current_version from public.study_documents where path = v_path;
+    v_exists := found;
+    if v_exists <> (v_item ->> 'exists')::boolean
+      or v_exists and v_current_version <> (v_item ->> 'version')::bigint then
+      return jsonb_build_object('committed', false, 'conflict', true);
+    end if;
+  end loop;
+
+  for v_item in select value from jsonb_array_elements(p_writes) loop
+    if v_item ->> 'type' = 'create'
+      and exists (select 1 from public.study_documents where path = v_item ->> 'path') then
+      return jsonb_build_object('committed', false, 'conflict', true);
+    end if;
+  end loop;
+
+  for v_item in select value from jsonb_array_elements(p_writes) loop
+    v_path := v_item ->> 'path';
+    if v_item ->> 'type' = 'delete' then
+      delete from public.study_documents where path = v_path;
+      continue;
+    end if;
+    v_collection_path := regexp_replace(v_path, '/[^/]+$', '');
+    v_data := public.studymap_resolve_document_timestamps(v_item -> 'data', v_now);
+    if v_item ->> 'type' = 'set' and coalesce((v_item ->> 'merge')::boolean, false) then
+      insert into public.study_documents (path, collection_path, data, version, updated_at)
+      values (v_path, v_collection_path, v_data, 1, v_now)
+      on conflict (path) do update set
+        data = public.study_documents.data || excluded.data,
+        version = public.study_documents.version + 1,
+        updated_at = v_now;
+    else
+      insert into public.study_documents (path, collection_path, data, version, updated_at)
+      values (v_path, v_collection_path, v_data, 1, v_now)
+      on conflict (path) do update set
+        data = excluded.data,
+        version = public.study_documents.version + 1,
+        updated_at = v_now;
+    end if;
+  end loop;
+
+  return jsonb_build_object('committed', true);
+end;
+$$;
+
+revoke all on function public.studymap_resolve_document_timestamps(jsonb,timestamptz) from public, anon, authenticated;
+revoke all on function public.studymap_commit_documents(jsonb,jsonb) from public, anon, authenticated;
+grant execute on function public.studymap_commit_documents(jsonb,jsonb) to service_role;

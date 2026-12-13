@@ -372,65 +372,6 @@
     return monday.toISOString().slice(0, 10);
   }
 
-  async function readSupabaseLeaderboard(scope) {
-    const supabase = getSupabaseClient();
-    if (!supabase) return null;
-    const week = weekKey();
-    const { data, error } = await supabase
-      .from("study_leaderboard_entries")
-      .select("firebase_uid,display_name,grade,avatar,pet,frame,points,updated_at")
-      .eq("week_start", week)
-      .eq("scope", scope)
-      .order("points", { ascending: false })
-      .order("updated_at", { ascending: true })
-      .limit(30);
-    if (error) throw error;
-    const weekEndsAt = new Date(`${week}T00:00:00.000Z`);
-    weekEndsAt.setUTCDate(weekEndsAt.getUTCDate() + 7);
-    const entries = (Array.isArray(data) ? data : []).map((row) => ({
-      uid: row.firebase_uid,
-      displayName: row.display_name || "Học sinh StudyMap",
-      grade: row.grade || "",
-      avatar: row.avatar || "default",
-      pet: row.pet || "",
-      frame: row.frame === "rainbow" ? "rainbow" : "",
-      points: Math.max(0, Number(row.points) || 0),
-      updatedAt: Date.parse(row.updated_at) || 0
-    }));
-    return {
-      entries,
-      week,
-      weekEndsAt: weekEndsAt.toISOString()
-    };
-  }
-
-  async function readSupabasePollStats(lessonId) {
-    const supabase = getSupabaseClient();
-    if (!supabase) return null;
-    const { data, error } = await supabase
-      .from("study_poll_stats")
-      .select("votes,satisfaction_total,satisfaction_counts,options")
-      .eq("lesson_id", lessonId)
-      .maybeSingle();
-    if (error) throw error;
-    if (!data) return null;
-    const votes = Math.max(0, Number(data?.votes) || 0);
-    const satisfactionTotal = Math.max(0, Number(data?.satisfaction_total) || 0);
-    return {
-      votes,
-      satisfactionTotal,
-      satisfaction: votes ? Math.round(satisfactionTotal / votes) : 0,
-      satisfactionCounts: Object.fromEntries([1, 2, 3, 4, 5].map((rating) => [
-        rating,
-        Math.max(0, Number(data?.satisfaction_counts?.[rating]) || 0)
-      ])),
-      options: Object.fromEntries(Object.keys(OPTION_LABELS).map((key) => [
-        key,
-        Math.max(0, Number(data?.options?.[key]) || 0)
-      ]))
-    };
-  }
-
   function compareLeaderboardEntries(left, right) {
     const pointsDifference = (Number(right.points) || 0) - (Number(left.points) || 0);
     if (pointsDifference) return pointsDifference;
@@ -1485,18 +1426,6 @@
       }
     };
     const unsubscribeListeners = [];
-    if (pocketbaseEnabled) {
-      try {
-        const unsubscribe = getPocketBase()?.subscribeLeaderboard(
-          { weekStart: week, scope },
-          refresh,
-          { onError: (error) => console.warn("PocketBase leaderboard realtime bị gián đoạn:", error) }
-        );
-        if (unsubscribe) unsubscribeListeners.push(unsubscribe);
-      } catch (error) {
-        console.warn("Không đăng ký được PocketBase realtime cho bảng xếp hạng:", error);
-      }
-    }
     const supabase = getSupabaseClient();
     if (supabase) {
       const channel = supabase.channel(`leaderboard:${listenerKey}`)
@@ -1624,33 +1553,7 @@
     leaderboardRequestsInFlight.add(scope);
     const sequence = ++leaderboardRequestSequence;
     try {
-      let result;
-      let pocketbaseResult = null;
-      if (pocketbaseEnabled) {
-        try {
-          pocketbaseResult = await getPocketBase()?.listLeaderboard({ weekStart: weekKey(), scope });
-        } catch (error) {
-          console.warn("Không đọc được bảng xếp hạng PocketBase:", error);
-        }
-      }
-      try {
-        result = await api("leaderboard", { scope }, true);
-        if (pocketbaseResult?.entries?.length) {
-          const knownUids = new Set(result.entries.map((entry) => entry.uid));
-          result = {
-            ...result,
-            entries: [
-              ...result.entries,
-              ...pocketbaseResult.entries.filter((entry) => !knownUids.has(entry.uid))
-            ].sort(compareLeaderboardEntries).slice(0, 30)
-          };
-        }
-      } catch (error) {
-        console.warn("Không đọc được bảng xếp hạng từ API; thử nguồn dự phòng:", error);
-        result = pocketbaseResult?.entries?.length
-          ? pocketbaseResult
-          : await readSupabaseLeaderboard(scope);
-      }
+      const result = await api("leaderboard", { scope }, true);
       if (!result) throw new Error("Bảng xếp hạng chưa có nguồn dữ liệu khả dụng.");
       if (sequence !== leaderboardRequestSequence) return;
       leaderboardSnapshotCache = { key: `${weekKey()}_${scope}`, result };
@@ -3275,23 +3178,8 @@
       writeLocal(statsCacheKey, stats);
     } else if (allowApi) {
       try {
-        if (pocketbaseEnabled) {
-          try {
-            stats = await api("poll-stats", { lessonId }, true);
-          } catch (apiError) {
-            console.warn("Không làm mới được thống kê khảo sát chính; đọc bản PocketBase dự phòng:", apiError);
-            const pocketbaseStats = await getPocketBase()?.getPollStats(lessonId);
-            if (pocketbaseStats) stats = pocketbaseStats;
-          }
-        } else {
-          const supabaseStats = await readSupabasePollStats(lessonId);
-          if (supabaseStats) {
-            stats = supabaseStats;
-          } else {
-            const apiStats = await api("poll-stats", { lessonId }, true);
-            if (apiStats && typeof apiStats === "object") stats = apiStats;
-          }
-        }
+        const apiStats = await api("poll-stats", { lessonId }, true);
+        if (apiStats && typeof apiStats === "object") stats = apiStats;
         writeLocal(statsCacheKey, stats);
         remoteAvailable = true;
         pollStatsWarnings.delete(lessonId);
@@ -3430,18 +3318,6 @@
       subscription.unsubscribers.push(() => { void supabase.removeChannel(channel); });
     } else {
       console.warn("Supabase realtime chưa sẵn sàng; sẽ cập nhật thống kê qua API định kỳ.");
-    }
-    if (pocketbaseEnabled) {
-      try {
-        const unsubscribe = getPocketBase()?.subscribePollStats(
-          lessonId,
-          refresh,
-          { onError: (error) => console.warn("PocketBase poll realtime bị gián đoạn:", error) }
-        );
-        if (unsubscribe) subscription.unsubscribers.push(unsubscribe);
-      } catch (error) {
-        console.warn("Không đăng ký được PocketBase realtime cho khảo sát:", error);
-      }
     }
     const refreshTimer = setInterval(() => {
       if (document.visibilityState === "visible") refresh();
@@ -3758,22 +3634,8 @@
     }
     feedbackRefreshInFlight = true;
     try {
-      let publicItems = [];
-      if (pocketbaseEnabled) {
-        try {
-          publicItems = await getPocketBase()?.listFeedback() || [];
-        } catch (error) {
-          console.warn("PocketBase góp ý không khả dụng; tiếp tục dùng API hiện tại:", error);
-        }
-      }
-      try {
-        const result = await api("feedback-list", {}, true);
-        const apiItems = Array.isArray(result.feedback) ? result.feedback : [];
-        publicItems = [...apiItems, ...(Array.isArray(publicItems) ? publicItems : [])];
-      } catch (error) {
-        if (!Array.isArray(publicItems) || !publicItems.length) throw error;
-        console.warn("Không làm mới được góp ý qua API; dùng bản PocketBase gần nhất:", error);
-      }
+      const result = await api("feedback-list", {}, true);
+      const publicItems = Array.isArray(result.feedback) ? result.feedback : [];
       publicItems = publicItems.filter((item, index, items) => items.findIndex((entry) =>
         entry.text === item.text && (entry.displayName || "") === (item.displayName || "")
       ) === index);
@@ -3832,17 +3694,6 @@
             }
           });
         unsubscribeListeners.push(() => { void supabase.removeChannel(channel); });
-      }
-      if (pocketbaseEnabled) {
-        try {
-          const unsubscribe = getPocketBase()?.subscribeFeedback(
-            () => { void refreshPublicFeedback(); },
-            { onError: (error) => console.warn("PocketBase feedback realtime bị gián đoạn:", error) }
-          );
-          if (unsubscribe) unsubscribeListeners.push(unsubscribe);
-        } catch (error) {
-          console.warn("Không đăng ký được PocketBase realtime cho góp ý:", error);
-        }
       }
       feedbackUnsubscribe = () => unsubscribeListeners.forEach((unsubscribe) => unsubscribe());
       feedbackRefreshTimer = setInterval(() => {

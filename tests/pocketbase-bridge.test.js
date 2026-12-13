@@ -7,7 +7,8 @@ const originalEnvironment = {
   POCKETBASE_URL: process.env.POCKETBASE_URL,
   VITE_POCKETBASE_URL: process.env.VITE_POCKETBASE_URL,
   POCKETBASE_ADMIN_EMAIL: process.env.POCKETBASE_ADMIN_EMAIL,
-  POCKETBASE_ADMIN_PASSWORD: process.env.POCKETBASE_ADMIN_PASSWORD
+  POCKETBASE_ADMIN_PASSWORD: process.env.POCKETBASE_ADMIN_PASSWORD,
+  POCKETBASE_PRIMARY_READY: process.env.POCKETBASE_PRIMARY_READY
 };
 const originalFetch = global.fetch;
 
@@ -59,10 +60,11 @@ test("PocketBase status endpoint reports disabled without server credentials", a
   assert.deepEqual(response.body, { enabled: false, healthy: false, primaryReady: false });
 });
 
-test("PocketBase status reports healthy but primary-not-ready when configured", async () => {
+test("PocketBase status reports primary-ready when healthy and configured", async () => {
   process.env.POCKETBASE_URL = "https://pocketbase.example.invalid";
   process.env.POCKETBASE_ADMIN_EMAIL = "admin@example.invalid";
   process.env.POCKETBASE_ADMIN_PASSWORD = "not-a-real-password";
+  delete process.env.POCKETBASE_PRIMARY_READY;
   global.fetch = async (url, options) => {
     assert.equal(url, "https://pocketbase.example.invalid/api/health");
     assert.equal(options.method, "GET");
@@ -72,8 +74,21 @@ test("PocketBase status reports healthy but primary-not-ready when configured", 
   const response = await postAction("pocketbase-status");
 
   assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.body, { enabled: false, healthy: true, primaryReady: false });
+  assert.deepEqual(response.body, { enabled: true, healthy: true, primaryReady: true });
   assert.equal(JSON.stringify(response.body).includes(process.env.POCKETBASE_ADMIN_PASSWORD), false);
+});
+
+test("PocketBase remains primary-ready when the legacy readiness flag is set", async () => {
+  process.env.POCKETBASE_URL = "https://pocketbase.example.invalid";
+  process.env.POCKETBASE_ADMIN_EMAIL = "admin@example.invalid";
+  process.env.POCKETBASE_ADMIN_PASSWORD = "not-a-real-password";
+  process.env.POCKETBASE_PRIMARY_READY = "true";
+  global.fetch = async () => ({ ok: true, status: 200 });
+
+  const response = await postAction("pocketbase-status");
+
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.body, { enabled: true, healthy: true, primaryReady: true });
 });
 
 test("PocketBase status safely disables the bridge when health check fails", async () => {

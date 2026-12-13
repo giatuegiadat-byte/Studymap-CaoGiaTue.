@@ -147,5 +147,26 @@
       "updateRule": null,
       "deleteRule": null,
       "options": {}
+    },
+    {
+      "id": "pbc_318400008",
+      "name": "study_documents",
+      "type": "base",
+      "system": false,
+      "fields": [
+        {"id":"text318400025","name":"path","type":"text","required":true,"unique":true,"system":false,"hidden":true,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":1,"max":900,"pattern":""},
+        {"id":"json318400006","name":"data","type":"json","required":true,"system":false,"hidden":true,"presentable":false,"maxSize":0},
+        {"id":"number318400007","name":"version","type":"number","required":true,"system":false,"hidden":true,"presentable":false,"onlyInt":true,"min":1},
+        {"id":"date318400008","name":"updated_at","type":"date","required":true,"system":false,"hidden":true,"presentable":false}
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_study_documents_path` ON `study_documents` (`path`)"
+      ],
+      "listRule": null,
+      "viewRule": null,
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "options": {}
     }
 ]

@@ -1,4 +1,4 @@
-const PocketBase = require("pocketbase");
+const PocketBase = require("pocketbase").default;
 const DEFAULT_POCKETBASE_URL = "https://222.255.180.168.sslip.io";
 
 const COLLECTIONS = Object.freeze({
@@ -46,7 +46,7 @@ function isMirrorEnabled() {
 }
 
 function isPrimaryReady() {
-  return false;
+  return isConfigured();
 }
 
 async function createAdminClient() {

@@ -190,7 +190,7 @@ export async function getStatus() {
 
 export async function getProfile(firebaseUser) {
   currentUser(firebaseUser);
-  const result = await request("pocketbase-profile-get");
+  const result = await request("profile-get");
   return result.profile || null;
 }
 
@@ -208,15 +208,12 @@ export async function saveProfile(firebaseUser, profile) {
 
 export function subscribeProfile(firebaseUser, callback, options) {
   currentUser(firebaseUser);
-  return createSubscription(async () => {
-    const result = await request("pocketbase-profile-get");
-    return result.profile || null;
-  }, callback, options);
+  return createSubscription(() => getProfile(firebaseUser), callback, options);
 }
 
 export async function getResources(firebaseUser) {
   currentUser(firebaseUser);
-  const result = await request("pocketbase-resources-get");
+  const result = await request("resources-get");
   return result.resources || null;
 }
 
@@ -225,41 +222,28 @@ export async function saveResources(firebaseUser, resources) {
   if (!resources || typeof resources !== "object" || Array.isArray(resources)) {
     throw new TypeError("resources không hợp lệ.");
   }
-  return request("pocketbase-resources-save", { hearts: resources.hearts });
+  return request("resources-save", { hearts: resources.hearts });
 }
 
 export function subscribeResources(firebaseUser, callback, options) {
   currentUser(firebaseUser);
-  return createSubscription(async () => {
-    const result = await request("pocketbase-resources-get");
-    return result.resources || null;
-  }, callback, options);
+  return createSubscription(() => getResources(firebaseUser), callback, options);
 }
 
 export async function getFarm(firebaseUser) {
   currentUser(firebaseUser);
-  const result = await request("pocketbase-farm-get");
+  const result = await request("farm-read");
   return result.farm || null;
 }
 
 export function subscribeFarm(firebaseUser, callback, options) {
   currentUser(firebaseUser);
-  return createSubscription(async () => {
-    const result = await request("pocketbase-farm-get");
-    return result.farm || null;
-  }, callback, options);
+  return createSubscription(() => getFarm(firebaseUser), callback, options);
 }
 
 export async function listLeaderboard({ weekStart, scope }) {
   if (!weekStart || !scope) throw new TypeError("weekStart và scope là bắt buộc.");
-  const result = await request("pocketbase-leaderboard-list", { weekStart, scope }, false);
-  const weekEndsAt = new Date(`${weekStart}T00:00:00.000Z`);
-  weekEndsAt.setUTCDate(weekEndsAt.getUTCDate() + 7);
-  return {
-    entries: result.entries || [],
-    week: weekStart,
-    weekEndsAt: weekEndsAt.toISOString()
-  };
+  return request("leaderboard", { weekStart, scope }, false);
 }
 
 export function subscribeLeaderboard(query, callback, options) {
@@ -274,7 +258,7 @@ export async function createFeedback(firebaseUser, feedback) {
 }
 
 export async function listFeedback() {
-  const result = await request("pocketbase-feedback-list", {}, false);
+  const result = await request("feedback-list", {}, false);
   return result.feedback || [];
 }
 
@@ -294,10 +278,9 @@ export async function createPollVote(firebaseUser, vote) {
 }
 
 export async function getPollStats(lessonId) {
-  const result = await request("pocketbase-poll-stats", {
+  return request("poll-stats", {
     lessonId: requireLessonId(lessonId)
   }, false);
-  return result.stats || null;
 }
 
 export function subscribePollStats(lessonId, callback, options) {
@@ -307,7 +290,7 @@ export function subscribePollStats(lessonId, callback, options) {
 
 export async function listPollVotes(firebaseUser, lessonId) {
   currentUser(firebaseUser);
-  const result = await request("pocketbase-poll-votes-list", {
+  const result = await request("poll-votes-list", {
     lessonId: requireLessonId(lessonId)
   });
   return result.votes || [];

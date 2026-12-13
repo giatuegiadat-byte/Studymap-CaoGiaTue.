@@ -23,25 +23,12 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-test("serves populated leaderboard from Supabase without initializing Firebase", async () => {
-  process.env.SUPABASE_URL = "https://example.supabase.co";
-  process.env.SUPABASE_SECRET_KEY = "server-secret";
+test("requires Firebase Admin credentials for the Firestore fallback", async () => {
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SECRET_KEY;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   delete process.env.FIREBASE_SERVICE_ACCOUNT;
   delete process.env.FIREBASE_SERVICE_ACCOUNT_BASE64;
-  let requestUrl;
-  global.fetch = async (url) => {
-    requestUrl = url;
-    return new Response(JSON.stringify([{
-      firebase_uid: "student-1",
-      display_name: "Linh",
-      grade: "7",
-      avatar: "comet",
-      pet: "",
-      frame: "",
-      points: 120,
-      updated_at: "2026-12-12T10:00:00.000Z"
-    }]), { status: 200 });
-  };
 
   const response = {
     headers: {},
@@ -61,8 +48,6 @@ test("serves populated leaderboard from Supabase without initializing Firebase",
     body: { action: "leaderboard", scope: "7" }
   }, response);
 
-  assert.equal(response.statusCode, 200);
-  assert.equal(response.body.entries.length, 1);
-  assert.equal(response.body.entries[0].displayName, "Linh");
-  assert.match(requestUrl, /study_leaderboard_entries\?/);
+  assert.equal(response.statusCode, 503);
+  assert.match(response.body.error, /FIREBASE_SERVICE_ACCOUNT/);
 });

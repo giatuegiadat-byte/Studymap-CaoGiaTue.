@@ -3,9 +3,9 @@
 StudyMap is a static HTML/CSS/JavaScript application served by Vercel. There is
 no front-end bundler or compile step. Vercel also deploys the Node.js handlers
 under `api/`; the browser uses Firebase Authentication for sign-in and sends
-cloud data requests through the Admin API. Existing public shared-data flows
-use Supabase first where configured, with Firebase server-side fallback; some
-account snapshots are mirrored to PocketBase.
+cloud data requests through the Admin API. API data operations use PocketBase
+first, Firestore second, and Supabase third. Firebase remains the authentication
+provider; Supabase realtime is used only for notifications.
 
 ## Firebase setup
 
@@ -80,23 +80,23 @@ Import `pb_schema.json` from PocketBase Admin UI → Settings → Import
 collections. Keep collection API rules locked; the Vercel server uses the
 PocketBase superuser credentials and the browser must never receive them.
 
-**Important migration status:** `api/study.js` still performs account,
-rewards, farm, and poll transactions through Firebase/Firestore. Existing
-PocketBase functions mirror selected data and are intentionally not enabled;
-they do not implement all these transactions in PocketBase. The health check only determines whether
-PocketBase is reachable; it does not migrate or make it authoritative. Do not
-expect changing Vercel variables alone to move all app data, and do not run
-production writes to both databases as if they were synchronized. A complete
-PocketBase-primary rollout requires migrating every transaction and its
-idempotency/rate-limit logic before switching the source of truth.
+**Storage flow:** StudyMap API database operations use PocketBase first,
+Firestore second, and Supabase third. Connection, quota, timeout, authorization,
+and server failures advance to the next backend; validation errors and
+transaction conflicts do not. Firebase Authentication remains the sign-in and
+token-verification service. Firestore fallback requires the Firebase Admin
+service account; Supabase fallback requires its server secret.
 
-For the current Firestore-backed deployment, keep exactly one of
-`FIREBASE_SERVICE_ACCOUNT` or `FIREBASE_SERVICE_ACCOUNT_BASE64` configured on
-Vercel. The app/API continues to need this credential for authentication
-verification and current data transactions.
+PocketBase's document adapter stores app records in the `study_documents`
+collection and uses `pb_hooks/studymap.pb.js` for atomic transactions. Import
+`pb_schema.json`, install the hook on the VPS, then restart PocketBase before
+deploying the API. A healthy `/api/health` response alone does not verify that
+the collection and hook are installed. Existing Firestore data is not
+automatically copied to PocketBase; migrate and verify existing records before
+using PocketBase as the primary source, because a successful read of a missing
+PocketBase document does not trigger the outage fallback.
 
-After the PocketBase transaction migration is deployed, configure these
-Vercel Production variables:
+Configure these Vercel Production variables:
 
 | Variable | Value |
 | --- | --- |
@@ -104,33 +104,38 @@ Vercel Production variables:
 | `POCKETBASE_ADMIN_EMAIL` | Email of a dedicated PocketBase superuser |
 | `POCKETBASE_ADMIN_PASSWORD` | Strong password for that superuser |
 
+`POCKETBASE_URL` may be omitted when using the checked-in default. Keep exactly
+one of `FIREBASE_SERVICE_ACCOUNT` or `FIREBASE_SERVICE_ACCOUNT_BASE64` set for
+Firebase token verification and the Firestore fallback. Also set
+`SUPABASE_URL` to the HTTPS project URL and `SUPABASE_SECRET_KEY` to a
+server-only secret (or legacy service-role key). Run the current
+`supabase-schema.sql` in the SQL Editor for the locked `study_documents` table
+and atomic commit RPC used by tier three. `POCKETBASE_PRIMARY_READY` is no
+longer required.
+
 These are server-only secrets. Do not put credentials in `VITE_` variables.
 This project has no Vite build, so Vite-prefixed variables are not injected
 into the static browser code; the API-side default URL is already the VPS URL.
 Do not add `VITE_POCKETBASE_URL`.
 
-To keep PocketBase as the only shared-data source after that migration, remove
-`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from
-Vercel and remove `window.studyMapSupabaseConfig` from `firebase-config.js`.
-Do not remove the Firebase browser config or Firebase service-account variable:
-Firebase Authentication remains the sign-in mechanism unless authentication
-is migrated separately.
+Keep the Supabase server variables for tier-three failover. The existing
+Supabase browser config is used only for realtime change notifications; browser
+reads and writes still go through the API and follow the backend order above.
+Do not remove the Firebase browser config or service-account variable: Firebase
+Authentication remains the sign-in mechanism.
 
-Public leaderboard, feedback, and poll reads use Supabase realtime and the
-StudyMap API; the browser no longer creates Firestore listeners. The Vercel API
-remains required for authenticated score/reward and leaderboard writes. When
-the requested weekly leaderboard already has Supabase entries, the API serves
-them directly without reading Firestore. The browser refreshes the leaderboard
-every two minutes as a realtime recovery check. If `/api/study` returns a Vercel
+Public leaderboard, feedback, and poll data are read through the server API.
+Supabase realtime channels only trigger refreshes and are not an alternate data
+read path. The browser refreshes the leaderboard every two minutes as a
+recovery check. If `/api/study` returns a Vercel
 `FUNCTION_INVOCATION_FAILED` page, check the Vercel Function Logs, verify the
-project uses Node.js 22, and confirm the Firebase Admin environment variables
-above are set for the Production environment before redeploying.
+project uses Node.js 22, and confirm the PocketBase, Firebase Admin, and
+Supabase Production variables above are set before redeploying.
 
 The public StudyMap feedback poll appears on the home page; optional lesson
 polls appear after a curriculum lesson or practice test. Votes and feedback
-are written to Supabase first, with Firebase fallback for definitive
-pre-commit failures. Public lists and poll totals use Supabase first; the API
-can read and import legacy Firestore rows when needed. Each submitted ballot is a vote,
+are submitted through the server API and use the PB, Firestore, then Supabase
+failover order. Each submitted ballot is a vote,
 and a ballot may include multiple choices. Retries reuse an idempotency ID so a
 network timeout cannot count the same submission twice. Anonymous users cannot
 submit polls; users must sign in with Google or a verified email link to
@@ -141,8 +146,8 @@ periodically after sign-in; pending poll votes are not shared until the API
 accepts them. Pending local votes are shown separately and never added to the
 shared totals or percentages, so one device's unsynced ballots cannot make its
 statistics differ from the server-confirmed results shown to other devices.
-When Firestore is over quota, purchases are not queued or reported as successful:
-the server rejects the transaction and the user must retry after service
+When all three backends are unavailable, purchases are not queued or reported
+as successful: the server rejects the transaction and the user must retry after service
 recovers. Purchase transactions avoid unrelated leaderboard writes, and API
 actions that read their own profile inside a transaction skip a redundant
 pre-transaction profile read. On wider screens, the ballot and feedback form sit
@@ -160,12 +165,12 @@ type's hatch time. The server stores each egg type and its corresponding hatch
 result with the shared deadline in the farm document, so the batch continues
 while the player is away. Farm pets, standing crops, and harvested produce show
 fixed appraisal prices; the API determines the sale value and updates the farm
-and gem balance in one Firestore transaction. The sale counter is closed until
+and gem balance in one server transaction. The sale counter is closed until
 the player opens it; it lists pets, growing crops, and harvested produce. Newly
 hatched pets roam the pasture alongside the farm animals. Farm animals
 reproduce automatically after a matching pair reaches the age, care, and
 breeding-cycle requirements; players only need to feed animals and collect
-products. The server checks and records automatic breeding in a Firestore
+products. The server checks and records automatic breeding in a database
 transaction, and the farm page refreshes periodically while open. Publish the
 updated Firestore rules so browser clients cannot forge farm, incubation,
 breeding, or sale state.
@@ -214,63 +219,29 @@ a message, it is not saved. Rate limits and membership checks are enforced in
 the database RPC. Reports are stored in the private `study_message_reports`
 table for administrator review; no chat table is readable by browser clients.
 
-The public feedback list is loaded through `/api/study`, which merges the latest
-100 moderated entries from Supabase and legacy Firestore by stable ID. This is
-important after enabling Supabase: existing Firestore feedback must remain
-visible while the API imports it into Supabase. The browser does not read only
-the Supabase table directly.
+The third-tier document adapter uses the private `study_documents` table, not
+the domain-specific Supabase tables below. It does not automatically copy
+documents from PocketBase or Firestore. Seed and verify historical documents
+before relying on Supabase to recover them after both earlier stores fail.
 
 The Supabase publishable key in `firebase-config.js` is public by design and is
-used only for read-only realtime subscriptions; it is not a secret. The API
-adapter itself uses the server-only secret key. Do not remove Firebase
-credentials: Firebase Authentication is still used to verify Google sign-in.
-Poll totals/votes, public feedback, and
-leaderboard reads/mirrors use Supabase as the primary store. The browser
-supplements partial public feedback and leaderboard results with legacy
-Firestore rows that are not yet in Supabase; Supabase wins when the same
-feedback or leaderboard member exists in both. The browser listens to both
-stores while legacy rows are needed. Poll totals use Firestore only when the
-requested Supabase stats row is absent. The server API also falls back to
-Firebase if a Supabase read fails.
-The Supabase schema does not automatically migrate historical Firestore data,
-so import legacy entries before expecting Supabase-only results.
-Profile, gem, shop, reward, and farm transactions are still Firebase-backed.
-After successful account operations, the API best-effort mirrors the latest
-profile and farm snapshots to Supabase. It orders those snapshots by Firestore
-document update time so a delayed older mirror cannot overwrite a newer one.
-If Firestore is over quota, profile and farm reads may return the latest
-available Supabase snapshot with an explicit read-only marker; the browser
-warns the user and blocks account mutations while in this mode. This is a
-stale-capable recovery view, not transaction failover. The Supabase schema
-alone does not migrate historical Firestore data. The backfill includes the
-Firestore document update-time revision, and the mirror RPC rejects snapshots
-older than the latest mirrored revision. Purchases, rewards, and farm
-actions remain Firebase-backed until their idempotency, claim, rate-limit, and
-limited-stock ledgers are migrated together and reconciled.
-
-The schema includes `studymap_commit_account_state`, an atomic compare-and-set
-RPC with a per-user lock, revision checks, and an idempotency ledger. The API
-also uses the server-only `studymap_mirror_account_snapshot` RPC to apply
-versioned read-recovery snapshots. Re-run the full schema before deploying
-these snapshot changes. Until all mutation handlers and their related ledgers
-are migrated and reconciled, Firebase remains authoritative for profiles,
-gems, rewards, and farm state. An ambiguous Supabase write must not be retried
-as a Firebase transaction because the first write may already have committed.
+used only for read-only realtime notifications. The generic document adapter
+uses the server-only secret key. Firebase credentials remain required for
+Authentication and Firestore fallback. Domain-specific Supabase tables and
+their existing RPCs are separate from `study_documents`; they do not populate
+the generic third-tier store automatically.
 
 ### Preparing account-state backfill
 
-Before any economic transaction is moved to Supabase, run the current
-`supabase-schema.sql`, then use `npm run backfill:supabase:accounts` from a
+For the separate Supabase account-snapshot tables, use
+`npm run backfill:supabase:accounts` from a
 trusted machine with `FIREBASE_SERVICE_ACCOUNT` (or its Base64 variant) and
 the server-only Supabase variables configured. The command defaults to a
 read-only dry run; add `-- --apply` to write the profile and farm snapshots.
 It preserves any existing Supabase rows and prints counts only, not account
-identifiers. The snapshot mirror and read-only recovery path are enabled only
-after the schema is applied and Supabase server credentials are configured.
-The backfill does not migrate reward-claim, weekly-claim, rate-limit, or
-limited-stock ledgers. Keep economic actions
-Firebase-backed until those ledgers and all related mutations are migrated
-together and the imported state has been verified. Run it while Firestore is
+identifiers. This account-snapshot backfill does not seed the generic
+`study_documents` table or migrate reward-claim, weekly-claim, rate-limit, or
+limited-stock ledgers. Run it while Firestore is
 available and account mutations are paused; otherwise a transaction during
 the export can make the imported profile and farm snapshots inconsistent.
 
@@ -284,7 +255,7 @@ the weekly reward, while seasonal issuance is capped at 30 accounts. It cannot
 be purchased or claimed through the regular shop. Holding Top 1 in the same
 grade for three consecutive completed weeks unlocks the profile's animated
 rainbow frame. Claims, pet limits, and frame unlocks are verified and recorded
-by the Firebase Admin API, and seed rewards are credited to the player's farm
+by the server API, and seed rewards are credited to the player's farm
 inventory.
 
 ## Vercel and local checks
@@ -331,12 +302,13 @@ for public production use; do not expose the Node process directly where a
 proxy is available. If backend credentials are needed, create
 `/etc/studymap/studymap.env` as `root:root` with mode `0600` and add server-only
 variables such as `FIREBASE_SERVICE_ACCOUNT` (or
-`FIREBASE_SERVICE_ACCOUNT_BASE64`), `GROQ_API_KEY_1`, and the optional provider
-credentials described below. Then restart with
+`FIREBASE_SERVICE_ACCOUNT_BASE64`), `POCKETBASE_ADMIN_EMAIL`,
+`POCKETBASE_ADMIN_PASSWORD`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`,
+`GROQ_API_KEY_1`, and the optional provider credentials described below. Then restart with
 `sudo systemctl restart studymap`. Never copy secrets from a developer machine
 or commit them to the repository. Without the Firebase Admin service account,
-the site can serve static learning content, but Firebase-backed API actions will
-not work.
+the site can serve static learning content, but authenticated API actions and
+Firestore failover will not work.
 
 For the free IP-derived hostname used for the current VPS,
 `studymapcaogiatue.222.255.180.168.sslip.io`, install Nginx and Certbot, install
