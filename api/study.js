@@ -907,7 +907,16 @@ async function handler(req, res) {
   }
   const { action } = req.body;
   if (action === "pocketbase-status") {
-    return json(res, 200, { enabled: pocketbaseStore.isConfigured() });
+    if (!pocketbaseStore.isConfigured()) {
+      return json(res, 200, { enabled: false, healthy: false });
+    }
+    try {
+      await pocketbaseStore.checkHealth();
+      return json(res, 200, { enabled: true, healthy: true });
+    } catch (error) {
+      console.warn("PocketBase is configured but its health check failed:", error.message);
+      return json(res, 200, { enabled: false, healthy: false });
+    }
   }
   const publicActions = new Set([
     "leaderboard",

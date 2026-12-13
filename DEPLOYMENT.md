@@ -3,8 +3,9 @@
 StudyMap is a static HTML/CSS/JavaScript application served by Vercel. There is
 no front-end bundler or compile step. Vercel also deploys the Node.js handlers
 under `api/`; the browser uses Firebase Authentication for sign-in and sends
-cloud data requests through the Admin API. Public shared data uses Supabase
-first, with Firebase as a server-side fallback where the API supports it.
+cloud data requests through the Admin API. Existing public shared-data flows
+use Supabase first where configured, with Firebase server-side fallback; some
+account snapshots are mirrored to PocketBase.
 
 ## Firebase setup
 
@@ -51,6 +52,72 @@ site still serves and keeps local learning data; cross-account rankings,
 shared polls, server-checked store transactions, and farm synchronization
 report that the server is unavailable instead of treating a failed request as
 a successful cloud write.
+
+## PocketBase VPS and Vercel
+
+The intended topology is: the StudyMap site and API run on Vercel, while the
+VPS runs only PocketBase. The PocketBase hostname must route to PocketBase on
+`127.0.0.1:8090`; it must not serve the StudyMap website. Deploy
+`nginx-pocketbase.conf` as the active Nginx site for
+`222.255.180.168.sslip.io`, and disable any competing Nginx site for that same
+hostname. The certificate files referenced by the config must exist before
+reloading Nginx. Keep PocketBase bound to loopback with `pocketbase.service`;
+do not expose port 8090 directly to the internet.
+
+On the VPS, verify both the local PocketBase service and the public reverse
+proxy:
+
+```sh
+sudo systemctl status pocketbase --no-pager
+curl -i http://127.0.0.1:8090/api/health
+curl -i https://222.255.180.168.sslip.io/api/health
+```
+
+Both health requests must return HTTP 200. The public `/_/` path should show
+the PocketBase admin UI. If the public hostname serves the StudyMap page or
+returns 404 for `/api/health`, fix the Nginx virtual-host conflict before
+configuring Vercel.
+
+Import `pb_schema.json` from PocketBase Admin UI → Settings → Import
+collections. Keep collection API rules locked; the Vercel server uses the
+PocketBase superuser credentials and the browser must never receive them.
+
+**Important migration status:** `api/study.js` still performs account,
+rewards, farm, and poll transactions through Firebase/Firestore. Existing
+PocketBase functions mirror selected data and do not implement all these
+transactions in PocketBase. The health check only determines whether
+PocketBase is reachable; it does not migrate or make it authoritative. Do not
+expect changing Vercel variables alone to move all app data, and do not run
+production writes to both databases as if they were synchronized. A complete
+PocketBase-primary rollout requires migrating every transaction and its
+idempotency/rate-limit logic before switching the source of truth.
+
+For the current Firestore-backed deployment, keep exactly one of
+`FIREBASE_SERVICE_ACCOUNT` or `FIREBASE_SERVICE_ACCOUNT_BASE64` configured on
+Vercel. The app/API continues to need this credential for authentication
+verification and current data transactions.
+
+After the PocketBase transaction migration is deployed, configure these
+Vercel Production variables:
+
+| Variable | Value |
+| --- | --- |
+| `POCKETBASE_URL` | `https://222.255.180.168.sslip.io` |
+| `POCKETBASE_ADMIN_EMAIL` | Email of a dedicated PocketBase superuser |
+| `POCKETBASE_ADMIN_PASSWORD` | Strong password for that superuser |
+
+These are server-only secrets. Do not put credentials in `VITE_` variables.
+This project has no Vite build, so Vite-prefixed variables are not injected
+into the static browser code; the API-side default URL is already the VPS URL.
+`VITE_POCKETBASE_URL` is accepted as a server-side URL compatibility fallback,
+but prefer `POCKETBASE_URL`.
+
+To keep PocketBase as the only shared-data source after that migration, remove
+`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from
+Vercel and remove `window.studyMapSupabaseConfig` from `firebase-config.js`.
+Do not remove the Firebase browser config or Firebase service-account variable:
+Firebase Authentication remains the sign-in mechanism unless authentication
+is migrated separately.
 
 Public leaderboard, feedback, and poll reads use Supabase realtime and the
 StudyMap API; the browser no longer creates Firestore listeners. The Vercel API

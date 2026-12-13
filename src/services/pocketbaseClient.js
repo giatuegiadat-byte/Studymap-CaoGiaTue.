@@ -8,36 +8,9 @@ const COLLECTIONS = Object.freeze({
   pollStats: "study_poll_stats"
 });
 
-const DEFAULT_POCKETBASE_URL = "https://222.255.180.168.sslip.io";
-const HEALTH_TIMEOUT_MS = 2_000;
-
-function getPocketBaseUrl() {
-  const buildTimeUrl = import.meta.env?.VITE_POCKETBASE_URL;
-  const runtimeUrl = window.studyMapPocketBaseConfig?.url;
-  const configuredUrl = typeof buildTimeUrl === "string" && buildTimeUrl.trim()
-    ? buildTimeUrl
-    : typeof runtimeUrl === "string" && runtimeUrl.trim()
-      ? runtimeUrl
-      : DEFAULT_POCKETBASE_URL;
-  return configuredUrl.replace(/\/+$/, "");
-}
-
 export async function checkHealth() {
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
-  try {
-    const response = await fetch(`${getPocketBaseUrl()}/api/health`, {
-      method: "GET",
-      cache: "no-store",
-      signal: controller.signal
-    });
-    if (!response.ok) {
-      throw new Error(`PocketBase health check failed (HTTP ${response.status}).`);
-    }
-    return true;
-  } finally {
-    window.clearTimeout(timeout);
-  }
+  const status = await request("pocketbase-status", {}, false);
+  return Boolean(status.healthy);
 }
 
 const SCHEMA = Object.freeze({
@@ -212,7 +185,6 @@ function createSubscription(readSnapshot, callback, { onError, intervalMs = 15_0
 }
 
 export async function getStatus() {
-  await checkHealth();
   return request("pocketbase-status", {}, false);
 }
 

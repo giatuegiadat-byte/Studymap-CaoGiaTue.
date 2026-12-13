@@ -17,6 +17,24 @@ function getPocketBaseUrl() {
     || DEFAULT_POCKETBASE_URL;
 }
 
+async function checkHealth(timeoutMs = 2_000) {
+  let response;
+  try {
+    response = await fetch(`${getPocketBaseUrl()}/api/health`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (error) {
+    throw new Error("PocketBase health check failed or timed out.", { cause: error });
+  }
+  if (!response.ok) {
+    throw new Error(`PocketBase health check failed (HTTP ${response.status}).`);
+  }
+  return true;
+}
+
 function isConfigured() {
   return Boolean(
     process.env.POCKETBASE_ADMIN_EMAIL
@@ -326,6 +344,7 @@ async function listPollVotes(uid, lessonId) {
 
 module.exports = {
   COLLECTIONS,
+  checkHealth,
   createAdminClient,
   getFarm,
   getPocketBaseUrl,
