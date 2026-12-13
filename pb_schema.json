@@ -1,5 +1,4 @@
-{
-  "collections": [
+[
     {
       "id": "pbc_318400001",
       "name": "study_profiles",
@@ -149,6 +148,4 @@
       "deleteRule": null,
       "options": {}
     }
-  ],
-  "deleteMissing": false
-}
+]
