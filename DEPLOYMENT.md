@@ -142,6 +142,42 @@ collection and hook are available. The custom store route must return
 `401 Unauthorized` to an unauthenticated POST; a `404` means the hook is not
 registered or the request is reaching a different PocketBase instance.
 
+### Migrating existing Firestore documents to PocketBase
+
+The production API uses PocketBase first, but a successful PocketBase read of a
+missing document does not fall back to Firestore. Existing Firestore documents
+therefore need an explicit migration before they appear in public feedback,
+the current leaderboard, or account history.
+
+Run the migration from a trusted machine with Node.js 22 and project
+dependencies installed. Set `FIREBASE_SERVICE_ACCOUNT` or
+`FIREBASE_SERVICE_ACCOUNT_BASE64`, plus `POCKETBASE_ADMIN_EMAIL` and
+`POCKETBASE_ADMIN_PASSWORD`, in that machine's environment; never put these
+credentials in source control or send them in chat. `POCKETBASE_URL` is
+optional and defaults to the production PocketBase URL.
+
+Start with a read-only dry run:
+
+```sh
+npm run migrate:firestore:pocketbase
+```
+
+Review the counts, then run with `--apply` to import documents:
+
+```sh
+npm run migrate:firestore:pocketbase -- --apply
+```
+
+The migration walks top-level Firestore collections and nested subcollections,
+validates serialized document paths and values, and verifies each newly written
+document. It creates only documents missing in PocketBase; existing PocketBase
+documents are never overwritten, so newer PocketBase data wins. The operation
+is idempotent and can be re-run to catch writes made to Firestore while it was
+acting as an outage fallback. Stop account mutations during the migration when
+possible, keep the Firestore backup intact, and review any unsupported value
+or path errors reported by dry-run before applying. This does not migrate
+Firebase Authentication users or Supabase-only relational tables.
+
 Configure these Vercel Production variables:
 
 | Variable | Value |

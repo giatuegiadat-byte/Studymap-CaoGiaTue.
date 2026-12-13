@@ -25,6 +25,7 @@ const requiredFiles = [
   "api/_account-snapshot.js",
   "api/supabase.js",
   "scripts/backfill-supabase-accounts.js",
+  "scripts/migrate-firestore-to-pocketbase.js",
   "supabase-schema.sql",
   "api/_leaderboard-ranking.js",
   "api/rate-limit.js",

@@ -15,7 +15,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check script.js && node --check answer-grading.js && node --check study-features.js && node --check data/question-bank.js && node --check api/study.js && node --check api/fallback-database.js && node --check api/pocketbase-store.js && node --check api/pocketbase-database.js && node --check api/supabase-database.js && node --check pb_hooks/studymap.pb.js && node --check api/public-feedback.js && node --check api/_social.js && node --check api/supabase.js && node --check api/_account-snapshot.js && node --check api/_leaderboard-ranking.js && node --check api/rate-limit.js && node --check api/reward-validation.js && node --check api/question-validation.js && node --check api/content-moderation.js && node --check api/score-pronunciation.js && node --check api/_gemini-key-pool.js && node --check scripts/backfill-supabase-accounts.js && node --check src/services/pocketbaseClient.js",
+    "check": "node --check server.js && node --check script.js && node --check answer-grading.js && node --check study-features.js && node --check data/question-bank.js && node --check api/study.js && node --check api/fallback-database.js && node --check api/pocketbase-store.js && node --check api/pocketbase-database.js && node --check api/supabase-database.js && node --check pb_hooks/studymap.pb.js && node --check api/public-feedback.js && node --check api/_social.js && node --check api/supabase.js && node --check api/_account-snapshot.js && node --check api/_leaderboard-ranking.js && node --check api/rate-limit.js && node --check api/reward-validation.js && node --check api/question-validation.js && node --check api/content-moderation.js && node --check api/score-pronunciation.js && node --check api/_gemini-key-pool.js && node --check scripts/backfill-supabase-accounts.js && node --check scripts/migrate-firestore-to-pocketbase.js && node --check src/services/pocketbaseClient.js",
     "check:deploy": "node scripts/check-deploy.js",
     "test:moderation": "node --test tests/content-moderation.test.js tests/rate-limit.test.js",
     "test:pocketbase": "node --test tests/pocketbase-bridge.test.js tests/pocketbase-database.test.js",
@@ -23,6 +23,7 @@
     "backfill:supabase:accounts": "node scripts/backfill-supabase-accounts.js",
     "test:security": "node --test tests/content-moderation.test.js tests/rate-limit.test.js tests/reward-validation.test.js tests/question-validation.test.js tests/leaderboard-ranking.test.js tests/score-pronunciation.test.js",
     "test:gemini": "node --test tests/content-moderation.test.js tests/score-pronunciation.test.js",
-    "test:grading": "node --test tests/answer-grading.test.js"
+    "test:grading": "node --test tests/answer-grading.test.js",
+    "migrate:firestore:pocketbase": "node scripts/migrate-firestore-to-pocketbase.js"
   }
 }
