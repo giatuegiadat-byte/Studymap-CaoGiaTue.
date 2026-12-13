@@ -517,11 +517,15 @@ function choPetAn() {
   return true;
 }
 
-function chonPet(pet, name) {
+async function chonPet(pet, name) {
   const state = readChuoiHoc();
+  const choiceKey = `studymap-pet-chosen:${taiKhoanDangNhap?.uid || "guest"}`;
   state.pet = pet;
   state.petName = name;
-  state.gems += 10;
+  if (!taiKhoanDangNhap && !state.petSelectionRewardClaimed) {
+    state.gems += 10;
+    state.petSelectionRewardClaimed = true;
+  }
   state.food += 5;
   state.hunger = 35;
   state.petXp = 0;
@@ -535,10 +539,10 @@ function chonPet(pet, name) {
   state.lastFedDate = layNgayHomNay();
   state.lastHungerDate = layNgayHomNay();
   state.lastHungerAt = Date.now();
-  localStorage.setItem(`studymap-pet-chosen:${typeof taiKhoanDangNhap !== "undefined" ? (taiKhoanDangNhap?.uid || "guest") : "guest"}`, pet);
+  localStorage.setItem(choiceKey, pet);
   saveChuoiHoc(state);
   renderChuoiHoc(state);
-  window.studyMapFeatures?.petChanged(pet);
+  if (taiKhoanDangNhap) await window.studyMapFeatures?.petChanged(pet);
   document.getElementById("popup-pet").classList.add("an");
   setPetCompanion(state, "vui", `Chào bạn! Mình là ${name}, bắt đầu nào!`);
   taoPhaoHoa();
@@ -546,23 +550,15 @@ function chonPet(pet, name) {
 }
 
 function moPopupPetNeuCan(user) {
-  if (!user) return;
+  if (!user) return false;
   const state = readChuoiHoc();
   const key = `studymap-pet-chosen:${user.uid}`;
   if (!state.pet || !localStorage.getItem(key)) {
     setPetCompanion(state, "ready", "Đăng nhập thành công! Chọn pet để nhận 5 phần thức ăn!");
     document.getElementById("popup-pet").classList.remove("an");
-  } else {
-    const today = layNgayHomNay();
-    if (state.loginRewardDate !== today) {
-      state.gems += 10;
-      state.food += 5;
-      state.loginRewardDate = today;
-      saveChuoiHoc(state);
-      renderChuoiHoc(state);
-      setPetCompanion(state, "vui", "Chào mừng trở lại! +10 💎 · +5 🍎 hôm nay!");
-    }
+    return false;
   }
+  return true;
 }
 
 async function muaVatPham(type, price) {
@@ -628,7 +624,7 @@ document.getElementById("pet-an").addEventListener("click", choPetAn);
 document.getElementById("pet-dau").addEventListener("click", choPetAn);
 document.getElementById("pet-companion-body").addEventListener("click", choPetAn);
 document.querySelectorAll(".pet-option").forEach((button) => {
-  button.addEventListener("click", () => chonPet(button.dataset.pet, button.dataset.name));
+  button.addEventListener("click", () => { void chonPet(button.dataset.pet, button.dataset.name); });
 });
 document.getElementById("nut-thoat-phong-hoc").addEventListener("click", () => {
   document.getElementById("trang-bai-hoc").classList.add("an");
@@ -921,11 +917,14 @@ async function napTienDoFirebase(user) {
 
   baiLamCaNhan = docLuuTru(khoaBaiLamHienTai(), []);
   renderChuoiHoc(readChuoiHoc());
-  moPopupPetNeuCan(user);
+  const canClaimDailyLoginReward = moPopupPetNeuCan(user);
   capNhatTrangThaiTaiKhoan(`Đã đăng nhập: ${user.displayName || user.email}. Lịch sử bài làm được lưu trên thiết bị này.`);
   veLoTrinhCaNhan(Array.isArray(baiLamCaNhan) ? baiLamCaNhan : []);
-  window.studyMapFeatures?.setUser(user);
+  await window.studyMapFeatures?.setUser(user);
   if (theHeTaiKhoan !== taiKhoanNapTheHe) return;
+  if (canClaimDailyLoginReward) {
+    await window.studyMapFeatures?.claimDailyLoginReward?.();
+  }
 }
 
 async function khoiTaoFirebase() {

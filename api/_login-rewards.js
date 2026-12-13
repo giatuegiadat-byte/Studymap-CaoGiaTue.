@@ -1,0 +1,61 @@
+const MAX_GEM_BALANCE = 1_000_000_000;
+const LOGIN_REWARD_GEMS = 10;
+
+function normalizedGems(value) {
+  return Math.max(0, Math.min(MAX_GEM_BALANCE, Math.floor(Number(value) || 0)));
+}
+
+async function claimDailyLoginReward(db, uid, profileRef, fallbackProfile, day, serverTimestamp) {
+  const claimRef = db.collection("studyLoginRewards").doc(`${uid}_${day}`);
+  return db.runTransaction(async (transaction) => {
+    const [claim, current] = await Promise.all([
+      transaction.get(claimRef),
+      transaction.get(profileRef)
+    ]);
+    const profile = current.exists ? current.data() : fallbackProfile;
+    if (claim.exists) return { claimed: false, gems: normalizedGems(profile.gems) };
+
+    const gems = Math.min(MAX_GEM_BALANCE, normalizedGems(profile.gems) + LOGIN_REWARD_GEMS);
+    transaction.set(profileRef, { ...profile, gems, updatedAt: serverTimestamp() }, { merge: true });
+    transaction.create(claimRef, {
+      uid,
+      day,
+      gems: LOGIN_REWARD_GEMS,
+      createdAt: serverTimestamp()
+    });
+    return { claimed: true, gems };
+  });
+}
+
+async function claimPetWelcomeReward(db, uid, profileRef, fallbackProfile, serverTimestamp) {
+  const claimRef = db.collection("studyPetWelcomeRewards").doc(uid);
+  return db.runTransaction(async (transaction) => {
+    const [claim, currentSnapshot] = await Promise.all([
+      transaction.get(claimRef),
+      transaction.get(profileRef)
+    ]);
+    const current = currentSnapshot.exists ? currentSnapshot.data() : fallbackProfile;
+    if (!current.pet || current.petSelectionRewardEligible !== true
+      || claim.exists || current.petSelectionRewardClaimed === true) {
+      return { claimed: false, gems: normalizedGems(current.gems) };
+    }
+
+    const gems = Math.min(MAX_GEM_BALANCE, normalizedGems(current.gems) + LOGIN_REWARD_GEMS);
+    const updated = {
+      ...current,
+      gems,
+      petSelectionRewardClaimed: true,
+      petSelectionRewardEligible: false,
+      updatedAt: serverTimestamp()
+    };
+    transaction.set(profileRef, updated, { merge: true });
+    transaction.create(claimRef, {
+      uid,
+      gems: LOGIN_REWARD_GEMS,
+      createdAt: serverTimestamp()
+    });
+    return { claimed: true, gems };
+  });
+}
+
+module.exports = { claimDailyLoginReward, claimPetWelcomeReward };

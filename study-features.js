@@ -468,6 +468,8 @@
     const serverManagedActions = new Set([
       "profile-get",
       "profile-update",
+      "claim-login-reward",
+      "claim-pet-welcome-reward",
       "resources-get",
       "leaderboard",
       "answer-submit",
@@ -486,6 +488,8 @@
     ]);
     const accountMutationActions = new Set([
       "profile-update",
+      "claim-login-reward",
+      "claim-pet-welcome-reward",
       "answer-submit",
       "shop-redeem",
       "pet-sell",
@@ -1257,9 +1261,34 @@
       });
       if (generation !== userGeneration) return;
       profile = result.profile;
+      const state = app?.getState?.();
+      if (state && Number.isFinite(Number(profile.gems))) {
+        state.gems = Math.max(0, Number(profile.gems));
+        app.saveState(state);
+      }
+      let petWelcomeRewardClaimed = false;
+      if (profile.pet && profile.petSelectionRewardEligible === true) {
+        const reward = await api("claim-pet-welcome-reward");
+        if (generation !== userGeneration) return;
+        const gems = Number(reward.gems);
+        if (!Number.isFinite(gems) || gems < 0) {
+          throw new Error("Máy chủ trả về số dư kim cương không hợp lệ.");
+        }
+        profile.gems = Math.floor(gems);
+        profile.petSelectionRewardEligible = false;
+        profile.petSelectionRewardClaimed = true;
+        petWelcomeRewardClaimed = Boolean(reward.claimed);
+        if (state) {
+          state.gems = profile.gems;
+          app.saveState(state);
+        }
+      }
       renderProfile();
-      showNotice("Hồ sơ đã được cập nhật và bảng xếp hạng đã đồng bộ.");
+      showNotice(petWelcomeRewardClaimed
+        ? "Hồ sơ đã cập nhật; kim cương thưởng chọn pet đã đồng bộ lên máy chủ."
+        : "Hồ sơ đã được cập nhật và bảng xếp hạng đã đồng bộ.");
       void loadWeeklyRewardStatus();
+      return profile;
     } catch (error) {
       if (generation !== userGeneration) return;
       console.error("Không đồng bộ được cập nhật hồ sơ nhanh:", error);
@@ -1269,6 +1298,7 @@
       } else {
         showNotice(error.message, true);
       }
+      return null;
     }
   }
   function gradeChanged(grade) {
@@ -1282,7 +1312,40 @@
   function petChanged(pet) {
     const picker = document.getElementById("sf-pet-choice");
     if (picker) picker.value = pet;
-    void updateQuickProfile({ pet });
+    return updateQuickProfile({ pet });
+  }
+
+  async function claimDailyLoginReward() {
+    if (!user || accountReadOnlyFallback) return false;
+    const generation = userGeneration;
+    try {
+      const result = await api("claim-login-reward");
+      if (generation !== userGeneration || !user) return false;
+      const gems = Number(result.gems);
+      if (!Number.isFinite(gems) || gems < 0) {
+        throw new Error("Máy chủ trả về số dư kim cương không hợp lệ.");
+      }
+      if (profile) profile.gems = Math.floor(gems);
+      const state = app?.getState?.();
+      if (state) {
+        if (state.loginRewardDate !== result.day) {
+          state.food = Math.max(0, Number(state.food) || 0) + 5;
+          state.loginRewardDate = result.day;
+        }
+        state.gems = Math.floor(gems);
+        app.saveState(state);
+      }
+      renderProfile();
+      renderStats();
+      renderShop();
+      if (result.claimed) showNotice("Thưởng đăng nhập +10 💎 đã được máy chủ xác nhận và lưu.");
+      return Boolean(result.claimed);
+    } catch (error) {
+      if (generation !== userGeneration) return false;
+      console.error("Không nhận được thưởng đăng nhập từ máy chủ:", error);
+      showNotice(`Chưa xác nhận được thưởng đăng nhập; số dư máy chủ được giữ nguyên. ${error.message}`, true);
+      return false;
+    }
   }
 
   async function setUser(nextUser) {
@@ -1322,7 +1385,8 @@
       }
       if (!result.readOnlyFallback && !profile.pet && app?.getState?.().pet) {
         profile.pet = app.getState().pet;
-        void updateQuickProfile({ pet: profile.pet });
+        await updateQuickProfile({ pet: profile.pet });
+        if (generation !== userGeneration) return;
       } else {
         app?.setCompanion?.(profile.pet);
       }
@@ -4014,6 +4078,7 @@
     initialize,
     setUser,
     claimReward,
+    claimDailyLoginReward,
     purchaseLegacy,
     showHeartRecovery,
     gradeChanged,

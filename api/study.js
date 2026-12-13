@@ -6,6 +6,7 @@ const { getWeeklyRankedEntries } = require("./_leaderboard-ranking");
 const { firestoreRevision } = require("./_account-snapshot");
 const pocketbaseStore = require("./pocketbase-store");
 const { createFallbackDatabase } = require("./fallback-database");
+const { claimDailyLoginReward, claimPetWelcomeReward } = require("./_login-rewards");
 const {
   createPocketBaseDatabase,
   documentId,
@@ -488,6 +489,7 @@ function defaultProfile(uid, displayName, grade, legacyGems) {
     gems: Math.max(0, Math.min(100, Math.floor(Number(legacyGems) || 0))),
     points: 0,
     owned: ["default"],
+    petSelectionRewardEligible: true,
     frame: "",
     ownedFrames: [],
     createdAt: FieldValue.serverTimestamp(),
@@ -891,6 +893,8 @@ async function handler(req, res) {
     const profileRequiredActions = new Set([
       "profile-get",
       "profile-update",
+      "claim-login-reward",
+      "claim-pet-welcome-reward",
       "weekly-reward-status",
       "claim-weekly-reward"
     ]);
@@ -900,16 +904,51 @@ async function handler(req, res) {
       : defaultProfile(uid, user.name, req.body.grade, req.body.legacyGems);
 
     if (action === "profile-get") {
-      const verifiedProfile = profile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
+      let verifiedProfile = profile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
         ? profile
         : await verifyProfileDisplayName(profile);
       const needsProfileUpgrade = !profileSnapshot.exists
         || profile.displayNameModerationVersion !== DISPLAY_NAME_MODERATION_VERSION;
-      if (needsProfileUpgrade) {
+      if (profile.petSelectionRewardEligible === undefined) {
+        verifiedProfile = profile.pet
+          ? {
+            ...verifiedProfile,
+            petSelectionRewardClaimed: true,
+            petSelectionRewardEligible: false
+          }
+          : { ...verifiedProfile, petSelectionRewardEligible: true };
+      }
+      if (needsProfileUpgrade
+        || verifiedProfile.petSelectionRewardClaimed !== profile.petSelectionRewardClaimed
+        || verifiedProfile.petSelectionRewardEligible !== profile.petSelectionRewardEligible) {
         await profileRef.set(verifiedProfile, { merge: true });
         await updateLeaderboard(db, uid, verifiedProfile);
       }
       return json(res, 200, { profile: { ...verifiedProfile, createdAt: undefined, updatedAt: undefined } });
+    }
+
+    if (action === "claim-login-reward") {
+      const day = dateKey();
+      const result = await claimDailyLoginReward(
+        db,
+        uid,
+        profileRef,
+        profile,
+        day,
+        FieldValue.serverTimestamp
+      );
+      return json(res, 200, { ...result, day });
+    }
+
+    if (action === "claim-pet-welcome-reward") {
+      const result = await claimPetWelcomeReward(
+        db,
+        uid,
+        profileRef,
+        profile,
+        FieldValue.serverTimestamp
+      );
+      return json(res, 200, result);
     }
 
     if (action === "profile-update") {

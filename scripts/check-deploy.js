@@ -23,6 +23,7 @@ const requiredFiles = [
   "pb_hooks/studymap.pb.js",
   "scripts/install-pocketbase-hook.sh",
   "api/_account-snapshot.js",
+  "api/_login-rewards.js",
   "api/supabase.js",
   "scripts/backfill-supabase-accounts.js",
   "scripts/migrate-firestore-to-pocketbase.js",
