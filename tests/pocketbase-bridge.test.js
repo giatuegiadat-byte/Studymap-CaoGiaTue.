@@ -97,11 +97,21 @@ test("PocketBase status reports primary-ready when healthy and configured", asyn
     assert.equal(requestUrl, "https://pocketbase.example.invalid/api/studymap/store");
     assert.equal(options.method, "POST");
     assert.equal(options.headers["Content-Type"], "application/json");
-    assert.deepEqual(JSON.parse(options.body), {
-      operation: "read",
-      path: "studyMapHealthChecks/probe"
-    });
-    return new Response(JSON.stringify({ exists: false, version: 0, data: null }), {
+    const body = JSON.parse(options.body);
+    if (body.operation === "read") {
+      assert.equal(body.path, "studyMapHealthChecks/probe");
+      return new Response(JSON.stringify({ exists: false, version: 0, data: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    assert.equal(body.operation, "commit");
+    assert.equal(body.reads.length, 0);
+    assert.equal(body.writes.length, 2);
+    assert.equal(body.writes[0].type, "create");
+    assert.match(body.writes[0].path, /^studyMapHealthChecks\/probe_[0-9a-f-]{36}$/);
+    assert.deepEqual(body.writes[1], { type: "delete", path: body.writes[0].path });
+    return new Response(JSON.stringify({ committed: true }), {
       status: 200,
       headers: { "Content-Type": "application/json" }
     });
@@ -119,6 +129,52 @@ test("PocketBase status reports primary-ready when healthy and configured", asyn
     storeStatus: 0
   });
   assert.equal(JSON.stringify(response.body).includes(process.env.POCKETBASE_ADMIN_PASSWORD), false);
+});
+
+test("PocketBase status disables writes when the store read works but its commit fails", async () => {
+  process.env.POCKETBASE_URL = "https://pocketbase.example.invalid";
+  process.env.POCKETBASE_ADMIN_EMAIL = "admin@example.invalid";
+  process.env.POCKETBASE_ADMIN_PASSWORD = "not-a-real-password";
+  global.fetch = async (url, options) => {
+    const requestUrl = String(url);
+    if (requestUrl.endsWith("/api/health")) return { ok: true, status: 200 };
+    if (requestUrl.endsWith("/api/collections/_superusers/auth-with-password")) {
+      return new Response(JSON.stringify({
+        token: "test-token",
+        record: { id: "superuser", collectionName: "_superusers", collectionId: "_superusers" }
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (requestUrl.endsWith("/api/collections/study_documents")) {
+      return new Response(JSON.stringify({
+        id: "study-documents",
+        name: "study_documents",
+        fields: ["path", "data", "version", "updated_at"].map((name) => ({ name }))
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    const body = JSON.parse(options.body);
+    if (body.operation === "read") {
+      return new Response(JSON.stringify({ exists: false, version: 0, data: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    return new Response(JSON.stringify({ error: "write denied" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
+
+  const response = await postAction("pocketbase-status");
+
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.body, {
+    enabled: false,
+    healthy: true,
+    primaryReady: false,
+    storeReady: false,
+    storeStage: "write",
+    storeStatus: 403
+  });
 });
 
 test("PocketBase remains primary-ready when the legacy readiness flag is set", async () => {
@@ -142,10 +198,13 @@ test("PocketBase remains primary-ready when the legacy readiness flag is set", a
         fields: ["path", "data", "version", "updated_at"].map((name) => ({ name }))
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
-    return new Response(JSON.stringify({ exists: false, version: 0, data: null }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" }
-    });
+    const body = JSON.parse(options.body);
+    return new Response(JSON.stringify(body.operation === "read"
+      ? { exists: false, version: 0, data: null }
+      : { committed: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
   };
 
   const response = await postAction("pocketbase-status");

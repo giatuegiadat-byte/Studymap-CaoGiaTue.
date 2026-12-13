@@ -3995,7 +3995,7 @@
       renderLocalFeedback();
     }, { once: true });
     window.setInterval(refreshVisiblePolls, 5 * 60_000);
-    window.setInterval(() => { void refreshPocketBaseMode(); }, 15_000);
+    window.setInterval(() => { void refreshPocketBaseMode(); }, 60_000);
     window.setInterval(() => {
       void syncPendingLocalFeedback();
       for (const [lessonId, subscription] of pollStatsSubscriptions) {

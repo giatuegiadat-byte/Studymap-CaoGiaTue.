@@ -1,3 +1,5 @@
+const { randomUUID } = require("node:crypto");
+
 const DEFAULT_POCKETBASE_URL = "https://222.255.180.168.sslip.io";
 const STORE_ROUTE = "/api/studymap/store";
 const STORE_PROBE_PATH = "studyMapHealthChecks/probe";
@@ -117,6 +119,39 @@ async function checkStore() {
   if (typeof result?.exists !== "boolean") {
     throw Object.assign(new TypeError("PocketBase document store returned an invalid health-check response."), {
       storeStage: "route",
+      status: 200
+    });
+  }
+
+  const writeProbePath = `${STORE_PROBE_PATH}_${randomUUID()}`;
+  let writeResult;
+  try {
+    writeResult = await client.send(STORE_ROUTE, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: {
+        operation: "commit",
+        reads: [],
+        writes: [
+          { type: "create", path: writeProbePath, data: { probe: true } },
+          { type: "delete", path: writeProbePath }
+        ]
+      }
+    });
+  } catch (error) {
+    const responseMessage = error?.response?.details
+      || error?.response?.message
+      || error?.originalError?.response?.details
+      || error?.originalError?.response?.message;
+    throw Object.assign(new Error("PocketBase document store write probe failed."), {
+      storeStage: "write",
+      status: Number(error?.status) || 0,
+      storeError: typeof responseMessage === "string" ? responseMessage.slice(0, 300) : ""
+    });
+  }
+  if (writeResult?.committed !== true) {
+    throw Object.assign(new Error("PocketBase document store did not confirm the write probe."), {
+      storeStage: "write",
       status: 200
     });
   }
