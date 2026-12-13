@@ -128,15 +128,15 @@ routerAdd("POST", "/api/studymap/store", (e) => {
 
                 const data = resolveTransforms(write.data, now);
                 if (write.type === "set" && write.merge && record) {
-                    record.unmarshalJSONField("data", new DynamicModel(
+                    record.set("data", JSON.stringify(
                         Object.assign({}, record.get("data") || {}, data)
                     ));
                 } else if (record) {
-                    record.unmarshalJSONField("data", new DynamicModel(data));
+                    record.set("data", JSON.stringify(data));
                 } else {
                     record = new Record(txApp.findCollectionByNameOrId(COLLECTION));
                     record.set("path", write.path);
-                    record.unmarshalJSONField("data", new DynamicModel(data));
+                    record.set("data", JSON.stringify(data));
                 }
                 record.set("version", (record.getInt("version") || 0) + 1);
                 record.set("updated_at", now);
