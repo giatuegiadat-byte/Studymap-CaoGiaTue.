@@ -468,6 +468,7 @@
     const serverManagedActions = new Set([
       "profile-get",
       "profile-update",
+      "resources-get",
       "leaderboard",
       "answer-submit",
       "shop-redeem",
@@ -3070,12 +3071,16 @@
           saveLocalPollVote(lessonId, selected, rating, voteId);
         }
         voteButton.disabled = false;
-        if (savedLocally) void renderPollStats(stats, lessonId, null, false);
+        if (savedLocally) {
+          await renderPollStats(stats, lessonId, null, false);
+        } else {
+          await renderPollStats(stats, lessonId);
+        }
         showNotice(savedLocally
           ? user
             ? "Cảm ơn bạn! Máy chủ chưa nhận được bình chọn; bình chọn đã lưu trên thiết bị này và chưa được tính vào thống kê chung."
             : "Cảm ơn bạn! Bình chọn đã lưu trên thiết bị này và sẽ được đồng bộ lên thống kê chung khi kết nối lại."
-          : "Cảm ơn bạn đã bình chọn nhiều điểm cùng một lượt. Thống kê chung đang được cập nhật realtime.", false, voteStatus);
+          : "Cảm ơn bạn đã bình chọn nhiều điểm cùng một lượt. Bình chọn đã gửi lên máy chủ; thống kê chung vừa được làm mới.", false, voteStatus);
       } catch (error) {
         console.error("Không ghi được bình chọn:", error);
         showNotice(error.message, true, voteStatus);
