@@ -102,7 +102,8 @@
   const POLL_SYNC_RETRY_INTERVAL_MS = 5 * 60_000;
   const MAX_POLL_SYNC_BATCH = 5;
   const MAX_FEEDBACK_SYNC_BATCH = 4;
-  const LEADERBOARD_REFRESH_INTERVAL_MS = 120_000;
+  const LEADERBOARD_REFRESH_INTERVAL_MS = 15_000;
+  const ACCOUNT_SYNC_INTERVAL_MS = 15_000;
   let feedbackSyncLastAttempt = 0;
   const pendingAccountRequestIds = new Map();
   let app = null;
@@ -145,6 +146,8 @@
   let feedbackRefreshTimer = null;
   let feedbackRefreshInFlight = false;
   let feedbackRefreshRequested = false;
+  let accountSyncTimer = null;
+  let accountSyncInFlight = false;
   let initialized = false;
 
   function node(tag, text, className) {
@@ -263,6 +266,67 @@
       }
     } finally {
       pocketbaseModeCheckInFlight = false;
+    }
+  }
+
+  async function refreshSyncedAccountData() {
+    if (!user || document.visibilityState !== "visible" || accountSyncInFlight) return;
+    accountSyncInFlight = true;
+    const generation = userGeneration;
+    try {
+      const activeUid = user.uid;
+      const [profileResult, resourcesResult] = await Promise.all([
+        api("profile-get", {
+          grade: document.getElementById("khoi-hoc")?.value || "6",
+          legacyGems: app?.getState?.().gems || 0
+        }, false),
+        api("resources-get", {}, false)
+      ]);
+      if (generation !== userGeneration || !user || user.uid !== activeUid) return;
+      if (profileResult?.profile) {
+        profile = profileResult.profile;
+        profileReadOnlyFallback = Boolean(profileResult.readOnlyFallback);
+        accountReadOnlyFallback = profileReadOnlyFallback || farmReadOnlyFallback;
+        const state = app?.getState?.();
+        if (state && Number.isFinite(Number(profile.gems))) {
+          state.gems = Math.max(0, Number(profile.gems));
+          app.saveState(state);
+        }
+        app?.setCompanion?.(profile.pet);
+        renderProfile();
+        renderStats();
+        renderShop();
+        renderFarmCompanion();
+      }
+      if (resourcesResult?.resources && Number.isInteger(Number(resourcesResult.resources.hearts))) {
+        applyPocketBaseHearts(Number(resourcesResult.resources.hearts));
+      }
+      await Promise.all([
+        loadLeaderboard(),
+        loadWeeklyRewardStatus(),
+        loadFarm(),
+        refreshPublicFeedback()
+      ]);
+    } catch (error) {
+      if (generation === userGeneration) {
+        console.warn("Không làm mới đồng bộ tài khoản định kỳ:", error);
+      }
+    } finally {
+      accountSyncInFlight = false;
+    }
+  }
+
+  function startAccountPolling() {
+    if (accountSyncTimer !== null) return;
+    accountSyncTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshSyncedAccountData();
+    }, ACCOUNT_SYNC_INTERVAL_MS);
+  }
+
+  function stopAccountPolling() {
+    if (accountSyncTimer !== null) {
+      window.clearInterval(accountSyncTimer);
+      accountSyncTimer = null;
     }
   }
 
@@ -954,7 +1018,7 @@
     if (farmGrowthTimer === null) farmGrowthTimer = window.setInterval(updateCropProgress, 1_000);
     if (farmRefreshTimer === null) farmRefreshTimer = window.setInterval(() => {
       if (document.body.classList.contains("sf-farm-screen-active")) void loadFarm();
-    }, 60_000);
+    }, 15_000);
     updateCropProgress();
     loadFarm();
   }
@@ -1234,6 +1298,7 @@
     profile = null;
     renderProfile();
     if (!user) {
+      stopAccountPolling();
       profile = localProfile();
       renderProfile();
       await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus()]);
@@ -1276,8 +1341,9 @@
       renderProfile();
       showNotice(`Không kết nối được hồ sơ đám mây: ${error.message} Dữ liệu cục bộ vẫn dùng được.`, true);
     }
-    await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus(), loadFarm()]);
+    await Promise.all([loadLeaderboard(), loadWeeklyRewardStatus(), loadFarm(), refreshPublicFeedback()]);
     if (generation !== userGeneration || !user) return;
+    startAccountPolling();
     if (await enablePocketBase()) await setupPocketBaseRealtime(user);
     else setupProfileRealtime(user.uid);
   }
@@ -3697,7 +3763,7 @@
       feedbackUnsubscribe = () => unsubscribeListeners.forEach((unsubscribe) => unsubscribe());
       feedbackRefreshTimer = setInterval(() => {
         if (document.visibilityState === "visible") void refreshPublicFeedback();
-      }, 30_000);
+      }, 15_000);
     }
     void refreshPublicFeedback();
   }
@@ -3869,7 +3935,13 @@
         }
       }
     }, POLL_SYNC_RETRY_INTERVAL_MS);
-    document.addEventListener("visibilitychange", refreshVisiblePolls);
+    document.addEventListener("visibilitychange", () => {
+      refreshVisiblePolls();
+      if (document.visibilityState === "visible") {
+        startAccountPolling();
+        void refreshSyncedAccountData();
+      }
+    });
     document.addEventListener("change", (event) => {
       if (event.target.id === "sf-grade" && !user) app?.setGrade?.(event.target.value);
     });
@@ -3897,6 +3969,7 @@
         void setUser(firebaseUser);
       } else {
         stopPocketBaseRealtime();
+        stopAccountPolling();
         pocketbaseEnabled = false;
         user = null;
         profile = null;
