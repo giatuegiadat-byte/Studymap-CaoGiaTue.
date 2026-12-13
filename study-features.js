@@ -122,6 +122,7 @@
   let farmMarketOpen = false;
   let userGeneration = 0;
   let pocketbaseEnabled = false;
+  let pocketbaseModeCheckInFlight = false;
   let profileUnsubscribe = null;
   let farmUnsubscribe = null;
   let resourcesUnsubscribe = null;
@@ -241,6 +242,27 @@
       pocketbaseEnabled = false;
       console.warn("Không kiểm tra được trạng thái PocketBase; tiếp tục dùng các nguồn hiện tại:", error);
       return false;
+    }
+  }
+
+  async function refreshPocketBaseMode() {
+    if (pocketbaseModeCheckInFlight || !user || document.visibilityState === "hidden") return;
+    pocketbaseModeCheckInFlight = true;
+    const activeUid = user.uid;
+    try {
+      const status = await getPocketBase()?.getStatus();
+      const enabled = Boolean(status?.enabled);
+      if (enabled === pocketbaseEnabled) return;
+      const firebaseUser = auth?.currentUser;
+      if (firebaseUser?.uid === activeUid && user?.uid === activeUid) await setUser(firebaseUser);
+    } catch (error) {
+      if (pocketbaseEnabled && user?.uid === activeUid) {
+        console.warn("Không kiểm tra được PocketBase; chuyển về Firebase Firestore:", error);
+        const firebaseUser = auth?.currentUser;
+        if (firebaseUser?.uid === activeUid) await setUser(firebaseUser);
+      }
+    } finally {
+      pocketbaseModeCheckInFlight = false;
     }
   }
 
@@ -3988,6 +4010,7 @@
       renderLocalFeedback();
     }, { once: true });
     window.setInterval(refreshVisiblePolls, 5 * 60_000);
+    window.setInterval(() => { void refreshPocketBaseMode(); }, 15_000);
     window.setInterval(() => {
       void syncPendingLocalFeedback();
       for (const [lessonId, subscription] of pollStatsSubscriptions) {

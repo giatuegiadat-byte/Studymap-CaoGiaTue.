@@ -1,4 +1,5 @@
 const PocketBase = require("pocketbase");
+const DEFAULT_POCKETBASE_URL = "https://222.255.180.168.sslip.io";
 
 const COLLECTIONS = Object.freeze({
   profiles: "study_profiles",
@@ -10,19 +11,24 @@ const COLLECTIONS = Object.freeze({
   pollStats: "study_poll_stats"
 });
 
+function getPocketBaseUrl() {
+  return process.env.POCKETBASE_URL?.trim()
+    || process.env.VITE_POCKETBASE_URL?.trim()
+    || DEFAULT_POCKETBASE_URL;
+}
+
 function isConfigured() {
   return Boolean(
-    process.env.POCKETBASE_URL
-    && process.env.POCKETBASE_ADMIN_EMAIL
+    process.env.POCKETBASE_ADMIN_EMAIL
     && process.env.POCKETBASE_ADMIN_PASSWORD
   );
 }
 
 async function createAdminClient() {
   if (!isConfigured()) {
-    throw new Error("PocketBase is not configured. Set POCKETBASE_URL, POCKETBASE_ADMIN_EMAIL, and POCKETBASE_ADMIN_PASSWORD.");
+    throw new Error("PocketBase is not configured. Set POCKETBASE_ADMIN_EMAIL and POCKETBASE_ADMIN_PASSWORD.");
   }
-  const client = new PocketBase(process.env.POCKETBASE_URL);
+  const client = new PocketBase(getPocketBaseUrl());
   client.autoCancellation(false);
   await client.collection("_superusers").authWithPassword(
     process.env.POCKETBASE_ADMIN_EMAIL,
@@ -322,6 +328,7 @@ module.exports = {
   COLLECTIONS,
   createAdminClient,
   getFarm,
+  getPocketBaseUrl,
   getPollStats,
   getProfile,
   getResources,

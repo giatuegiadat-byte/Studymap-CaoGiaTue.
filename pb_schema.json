@@ -1,0 +1,154 @@
+{
+  "collections": [
+    {
+      "id": "pbc_318400001",
+      "name": "study_profiles",
+      "type": "base",
+      "system": false,
+      "fields": [
+        {"id":"text318400001","name":"firebase_uid","type":"text","required":true,"unique":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"json318400001","name":"profile","type":"json","required":true,"system":false,"hidden":false,"presentable":false,"maxSize":0},
+        {"id":"text318400002","name":"revision","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400003","name":"source_revision","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"date318400001","name":"updated_at","type":"date","required":false,"system":false,"hidden":false,"presentable":false}
+      ],
+      "indexes": [],
+      "listRule": null,
+      "viewRule": null,
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "options": {}
+    },
+    {
+      "id": "pbc_318400002",
+      "name": "study_resources",
+      "type": "base",
+      "system": false,
+      "fields": [
+        {"id":"text318400004","name":"firebase_uid","type":"text","required":true,"unique":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"number318400001","name":"hearts","type":"number","required":false,"system":false,"hidden":false,"presentable":false,"onlyInt":true,"min":0,"max":5},
+        {"id":"number318400002","name":"gems","type":"number","required":false,"system":false,"hidden":false,"presentable":false,"onlyInt":true,"min":0},
+        {"id":"text318400005","name":"source_revision","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"date318400002","name":"updated_at","type":"date","required":false,"system":false,"hidden":false,"presentable":false}
+      ],
+      "indexes": [],
+      "listRule": null,
+      "viewRule": null,
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "options": {}
+    },
+    {
+      "id": "pbc_318400003",
+      "name": "study_farms",
+      "type": "base",
+      "system": false,
+      "fields": [
+        {"id":"text318400006","name":"firebase_uid","type":"text","required":true,"unique":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"json318400002","name":"farm","type":"json","required":true,"system":false,"hidden":false,"presentable":false,"maxSize":0},
+        {"id":"text318400007","name":"revision","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400008","name":"source_revision","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"date318400003","name":"updated_at","type":"date","required":false,"system":false,"hidden":false,"presentable":false}
+      ],
+      "indexes": [],
+      "listRule": null,
+      "viewRule": null,
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "options": {}
+    },
+    {
+      "id": "pbc_318400004",
+      "name": "study_leaderboard_entries",
+      "type": "base",
+      "system": false,
+      "fields": [
+        {"id":"text318400009","name":"week_start","type":"text","required":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400010","name":"scope","type":"text","required":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400011","name":"firebase_uid","type":"text","required":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400012","name":"display_name","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":120,"pattern":""},
+        {"id":"text318400013","name":"grade","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400014","name":"avatar","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400015","name":"pet","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400016","name":"frame","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"number318400003","name":"points","type":"number","required":false,"system":false,"hidden":false,"presentable":false,"onlyInt":true,"min":0},
+        {"id":"date318400004","name":"updated_at","type":"date","required":false,"system":false,"hidden":false,"presentable":false}
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_study_leaderboard_week_scope_uid` ON `study_leaderboard_entries` (`week_start`, `scope`, `firebase_uid`)"
+      ],
+      "listRule": null,
+      "viewRule": null,
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "options": {}
+    },
+    {
+      "id": "pbc_318400005",
+      "name": "study_feedback",
+      "type": "base",
+      "system": false,
+      "fields": [
+        {"id":"text318400017","name":"feedback_id","type":"text","required":true,"unique":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400018","name":"firebase_uid","type":"text","required":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400019","name":"text","type":"text","required":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":500,"pattern":""},
+        {"id":"text318400020","name":"display_name","type":"text","required":false,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":120,"pattern":""},
+        {"id":"date318400005","name":"created_at","type":"date","required":false,"system":false,"hidden":false,"presentable":false}
+      ],
+      "indexes": [],
+      "listRule": null,
+      "viewRule": null,
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "options": {}
+    },
+    {
+      "id": "pbc_318400006",
+      "name": "study_poll_votes",
+      "type": "base",
+      "system": false,
+      "fields": [
+        {"id":"text318400021","name":"vote_id","type":"text","required":true,"unique":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400022","name":"firebase_uid","type":"text","required":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":0,"pattern":""},
+        {"id":"text318400023","name":"lesson_id","type":"text","required":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":100,"pattern":""},
+        {"id":"json318400003","name":"choices","type":"json","required":true,"system":false,"hidden":false,"presentable":false,"maxSize":0},
+        {"id":"number318400004","name":"satisfaction","type":"number","required":true,"system":false,"hidden":false,"presentable":false,"onlyInt":true,"min":1,"max":5},
+        {"id":"date318400006","name":"created_at","type":"date","required":false,"system":false,"hidden":false,"presentable":false}
+      ],
+      "indexes": [],
+      "listRule": null,
+      "viewRule": null,
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "options": {}
+    },
+    {
+      "id": "pbc_318400007",
+      "name": "study_poll_stats",
+      "type": "base",
+      "system": false,
+      "fields": [
+        {"id":"text318400024","name":"lesson_id","type":"text","required":true,"unique":true,"system":false,"hidden":false,"presentable":false,"primaryKey":false,"autogeneratePattern":"","min":0,"max":100,"pattern":""},
+        {"id":"number318400005","name":"votes","type":"number","required":false,"system":false,"hidden":false,"presentable":false,"onlyInt":true,"min":0},
+        {"id":"number318400006","name":"satisfaction_total","type":"number","required":false,"system":false,"hidden":false,"presentable":false,"onlyInt":true,"min":0},
+        {"id":"json318400004","name":"satisfaction_counts","type":"json","required":false,"system":false,"hidden":false,"presentable":false,"maxSize":0},
+        {"id":"json318400005","name":"options","type":"json","required":false,"system":false,"hidden":false,"presentable":false,"maxSize":0},
+        {"id":"date318400007","name":"updated_at","type":"date","required":false,"system":false,"hidden":false,"presentable":false}
+      ],
+      "indexes": [],
+      "listRule": null,
+      "viewRule": null,
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "options": {}
+    }
+  ],
+  "deleteMissing": false
+}

@@ -63,8 +63,8 @@ app.use((req, res) => {
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, "0.0.0.0", () => {
-    console.log(`StudyMap đang chạy tại http://0.0.0.0:${port}`);
+  app.listen(port, "127.0.0.1", () => {
+    console.log(`StudyMap đang chạy tại http://127.0.0.1:${port}`);
   });
 }
 

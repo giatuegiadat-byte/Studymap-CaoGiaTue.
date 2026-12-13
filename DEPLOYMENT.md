@@ -274,6 +274,28 @@ or commit them to the repository. Without the Firebase Admin service account,
 the site can serve static learning content, but Firebase-backed API actions will
 not work.
 
+For the free IP-derived hostname used for the current VPS,
+`studymapcaogiatue.222.255.180.168.sslip.io`, install Nginx and Certbot, install
+`nginx-studymap.conf` in `/etc/nginx/sites-available/studymap`, enable the site,
+and issue a Let's Encrypt certificate:
+
+```sh
+sudo apt-get install nginx certbot python3-certbot-nginx
+sudo install -m 0644 /root/web-luyen-de/nginx-studymap.conf /etc/nginx/sites-available/studymap
+sudo ln -s /etc/nginx/sites-available/studymap /etc/nginx/sites-enabled/studymap
+sudo nginx -t
+sudo systemctl reload nginx
+sudo certbot --nginx -d studymapcaogiatue.222.255.180.168.sslip.io
+```
+
+Allow inbound TCP ports 80 and 443 in the VPS provider firewall. Keep the
+Express service bound to localhost; serve the public site through Nginx only.
+Add `studymapcaogiatue.222.255.180.168.sslip.io` in Firebase Console under
+Authentication → Settings → Authorized domains, and add it as an authorized
+JavaScript origin for the Firebase Google OAuth web client if that client
+requires explicit origins. The IP-derived hostname is suitable for testing;
+use a registered domain for a stable production hostname.
+
 Configure these Vercel Production environment variables for the AI providers:
 
 1. `GROQ_API_KEY_1` and `GROQ_API_KEY_2` are separate server-side Groq keys.

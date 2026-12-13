@@ -1,9 +1,11 @@
 const { afterEach, test } = require("node:test");
 const assert = require("node:assert/strict");
 const handler = require("../api/study");
+const pocketbaseStore = require("../api/pocketbase-store");
 
 const originalEnvironment = {
   POCKETBASE_URL: process.env.POCKETBASE_URL,
+  VITE_POCKETBASE_URL: process.env.VITE_POCKETBASE_URL,
   POCKETBASE_ADMIN_EMAIL: process.env.POCKETBASE_ADMIN_EMAIL,
   POCKETBASE_ADMIN_PASSWORD: process.env.POCKETBASE_ADMIN_PASSWORD
 };
@@ -65,4 +67,13 @@ test("PocketBase status endpoint only exposes enabled state when configured", as
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.body, { enabled: true });
   assert.equal(JSON.stringify(response.body).includes(process.env.POCKETBASE_ADMIN_PASSWORD), false);
+});
+
+test("PocketBase server client accepts VITE_POCKETBASE_URL when POCKETBASE_URL is unset", async () => {
+  delete process.env.POCKETBASE_URL;
+  process.env.VITE_POCKETBASE_URL = "https://pocketbase.example.invalid";
+  process.env.POCKETBASE_ADMIN_EMAIL = "admin@example.invalid";
+  process.env.POCKETBASE_ADMIN_PASSWORD = "not-a-real-password";
+
+  assert.equal(pocketbaseStore.getPocketBaseUrl(), "https://pocketbase.example.invalid");
 });
