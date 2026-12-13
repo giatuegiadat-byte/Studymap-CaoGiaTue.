@@ -54,48 +54,6 @@ function resolveTransforms(value, now) {
     return result;
 }
 
-function validatePayload(body) {
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-        throw new BadRequestError("Invalid request body.");
-    }
-    if (body.operation === "read") {
-        if (!validPath(body.path)) {
-            throw new BadRequestError("Invalid document path.");
-        }
-        return;
-    }
-    if (body.operation === "query") {
-        if (typeof body.collectionPath !== "string"
-            || body.collectionPath.length > 900
-            || body.collectionPath.split("/").length % 2 !== 1
-            || !body.collectionPath.split("/").every((segment) => /^[A-Za-z0-9_-]{1,200}$/.test(segment))) {
-            throw new BadRequestError("Invalid collection path.");
-        }
-        return;
-    }
-    if (body.operation !== "commit"
-        || !Array.isArray(body.reads)
-        || !Array.isArray(body.writes)
-        || body.reads.length + body.writes.length > MAX_OPERATIONS) {
-        throw new BadRequestError("Invalid transaction payload.");
-    }
-    for (const item of body.reads) {
-        if (!validPath(item.path)
-            || typeof item.exists !== "boolean"
-            || !Number.isSafeInteger(item.version)
-            || item.version < 0) {
-            throw new BadRequestError("Invalid transaction read.");
-        }
-    }
-    for (const item of body.writes) {
-        if (!validPath(item.path)
-            || !["set", "create", "delete"].includes(item.type)
-            || (item.type !== "delete" && (!item.data || typeof item.data !== "object" || Array.isArray(item.data)))) {
-            throw new BadRequestError("Invalid transaction write.");
-        }
-    }
-}
-
 function applyCommit(app, body) {
     app.runInTransaction((txApp) => {
         const currentRecords = new Map();
@@ -144,6 +102,48 @@ function applyCommit(app, body) {
 }
 
 routerAdd("POST", "/api/studymap/store", (e) => {
+    function validatePayload(body) {
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new BadRequestError("Invalid request body.");
+        }
+        if (body.operation === "read") {
+            if (!validPath(body.path)) {
+                throw new BadRequestError("Invalid document path.");
+            }
+            return;
+        }
+        if (body.operation === "query") {
+            if (typeof body.collectionPath !== "string"
+                || body.collectionPath.length > 900
+                || body.collectionPath.split("/").length % 2 !== 1
+                || !body.collectionPath.split("/").every((segment) => /^[A-Za-z0-9_-]{1,200}$/.test(segment))) {
+                throw new BadRequestError("Invalid collection path.");
+            }
+            return;
+        }
+        if (body.operation !== "commit"
+            || !Array.isArray(body.reads)
+            || !Array.isArray(body.writes)
+            || body.reads.length + body.writes.length > MAX_OPERATIONS) {
+            throw new BadRequestError("Invalid transaction payload.");
+        }
+        for (const item of body.reads) {
+            if (!validPath(item.path)
+                || typeof item.exists !== "boolean"
+                || !Number.isSafeInteger(item.version)
+                || item.version < 0) {
+                throw new BadRequestError("Invalid transaction read.");
+            }
+        }
+        for (const item of body.writes) {
+            if (!validPath(item.path)
+                || !["set", "create", "delete"].includes(item.type)
+                || (item.type !== "delete" && (!item.data || typeof item.data !== "object" || Array.isArray(item.data)))) {
+                throw new BadRequestError("Invalid transaction write.");
+            }
+        }
+    }
+
     try {
         const body = e.requestInfo().body;
         validatePayload(body);
