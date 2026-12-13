@@ -103,11 +103,14 @@ returns 404 for `/api/health`, check the Caddy route and remove or disable any
 other proxy route for this hostname before configuring Vercel.
 
 Import `pb_schema.json` from PocketBase Admin UI → Settings → Import
-collections. Then install and verify the StudyMap hook from the deployed
-repository checkout:
+collections. PocketBase runs outside Vercel, so pushing a hook change does not
+update the running server. After each hook change, pull the repository and
+install the hook from the deployed checkout:
 
 ```sh
-sudo bash /opt/studymap/scripts/install-pocketbase-hook.sh
+cd /opt/studymap
+git pull --ff-only origin main
+sudo bash scripts/install-pocketbase-hook.sh
 ```
 
 The script only copies `pb_hooks/studymap.pb.js` to
