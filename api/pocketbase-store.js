@@ -52,6 +52,24 @@ function isPrimaryReady() {
   return isConfigured();
 }
 
+function responseErrorDetail(error) {
+  const response = error?.response || error?.originalError?.response;
+  const detail = response?.details
+    || response?.data?.details
+    || response?.message
+    || response?.error
+    || error?.message;
+  if (typeof detail === "string" && detail !== "ClientResponseError") return detail.slice(0, 300);
+  if (response) {
+    try {
+      return JSON.stringify(response).slice(0, 300);
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
 async function createAdminClient() {
   if (!isConfigured()) {
     throw new Error("PocketBase is not configured. Set POCKETBASE_ADMIN_EMAIL and POCKETBASE_ADMIN_PASSWORD.");
@@ -104,14 +122,10 @@ async function checkStore() {
       body: { operation: "read", path: STORE_PROBE_PATH }
     });
   } catch (error) {
-    const responseMessage = error?.response?.details
-      || error?.response?.message
-      || error?.originalError?.response?.details
-      || error?.originalError?.response?.message;
     throw Object.assign(new Error("PocketBase document store route failed."), {
       storeStage: "route",
       status: Number(error?.status) || 0,
-      storeError: typeof responseMessage === "string" ? responseMessage.slice(0, 300) : ""
+      storeError: responseErrorDetail(error)
     });
   }
 
@@ -141,14 +155,10 @@ async function checkStore() {
       }
     });
   } catch (error) {
-    const responseMessage = error?.response?.details
-      || error?.response?.message
-      || error?.originalError?.response?.details
-      || error?.originalError?.response?.message;
     throw Object.assign(new Error("PocketBase document store write probe failed."), {
       storeStage: "write",
       status: Number(error?.status) || 0,
-      storeError: typeof responseMessage === "string" ? responseMessage.slice(0, 300) : ""
+      storeError: responseErrorDetail(error)
     });
   }
   if (writeResult?.committed !== true) {
@@ -167,14 +177,10 @@ async function checkStore() {
       throw new Error("PocketBase write probe could not be read back.");
     }
   } catch (error) {
-    const responseMessage = error?.response?.details
-      || error?.response?.message
-      || error?.originalError?.response?.details
-      || error?.originalError?.response?.message;
     throw Object.assign(new Error("PocketBase document store write probe could not be verified."), {
       storeStage: "verify",
       status: Number(error?.status) || 0,
-      storeError: typeof responseMessage === "string" ? responseMessage.slice(0, 300) : ""
+      storeError: responseErrorDetail(error)
     });
   }
   return true;
