@@ -128,7 +128,7 @@ test("falls through Firestore quota errors to the third backend", async () => {
   assert.deepEqual(calls, ["pocketbase", "firestore", "supabase"]);
 });
 
-test("falls through to Supabase when both earlier transaction backends fail", async () => {
+test("does not replay a failed transaction callback against a fallback backend", async () => {
   const calls = [];
   const database = createFallbackDatabase(
     { runTransaction: async () => {
@@ -146,13 +146,8 @@ test("falls through to Supabase when both earlier transaction backends fail", as
     } }
   );
 
-  const result = await database.runTransaction(async (transaction) => {
-    transaction.set({}, { accepted: true });
-    return "committed";
-  });
-
-  assert.equal(result, "committed");
-  assert.deepEqual(calls, ["pocketbase", "firestore", "supabase"]);
+  await assert.rejects(database.runTransaction(async () => "read result"), { status: 0 });
+  assert.deepEqual(calls, ["pocketbase"]);
 });
 
 test("unwraps paired document references inside transactions", async () => {
@@ -268,7 +263,51 @@ test("does not replay a write when its commit acknowledgement is ambiguous", asy
   assert.deepEqual(calls, ["pocketbase"]);
 });
 
-test("does not fail over an ambiguous Firestore transaction commit", async () => {
+test("does not write to a fallback backend after a primary transaction commit fails", async () => {
+  const calls = [];
+  const database = createFallbackDatabase(
+    {
+      runTransaction: async (callback) => {
+        calls.push("pocketbase");
+        await callback({ set() { calls.push("pocketbase:write"); } });
+        throw Object.assign(new Error("PocketBase commit failed"), { status: 500 });
+      }
+    },
+    {
+      runTransaction: async () => {
+        calls.push("firestore");
+        return "committed";
+      }
+    }
+  );
+
+  await assert.rejects(database.runTransaction((transaction) => {
+    transaction.set({}, { gems: 10 });
+  }), { status: 500 });
+  assert.deepEqual(calls, ["pocketbase", "pocketbase:write"]);
+});
+
+test("does not fall back for a failed direct write", async () => {
+  const calls = [];
+  const database = createFallbackDatabase(
+    {
+      collection: () => ({ doc: () => ({ set: async () => {
+        calls.push("pocketbase");
+        throw Object.assign(new Error("PocketBase write failed"), { status: 500 });
+      } }) })
+    },
+    {
+      collection: () => ({ doc: () => ({ set: async () => calls.push("firestore") }) })
+    }
+  );
+
+  await assert.rejects(database.collection("profiles").doc("student-1").set({ gems: 10 }), {
+    status: 500
+  });
+  assert.deepEqual(calls, ["pocketbase"]);
+});
+
+test("does not retry a transaction on another backend after an ambiguous failure", async () => {
   const calls = [];
   const database = createFallbackDatabase(
     { runTransaction: async () => {
@@ -289,8 +328,8 @@ test("does not fail over an ambiguous Firestore transaction commit", async () =>
 
   await assert.rejects(database.runTransaction((transaction) => {
     transaction.set({}, { gems: 10 });
-  }), { code: "deadline-exceeded" });
-  assert.deepEqual(calls, ["pocketbase", "firestore"]);
+  }), { status: 0 });
+  assert.deepEqual(calls, ["pocketbase"]);
 });
 
 test("does not fall back for transaction conflicts", async () => {

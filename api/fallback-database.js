@@ -22,14 +22,6 @@ function shouldFallback(error) {
     || transientCode;
 }
 
-function isAmbiguousWrite(error) {
-  if (error?.ambiguousWrite !== undefined) return error.ambiguousWrite;
-  const status = Number(error?.status);
-  const code = String(error?.code || "").toLowerCase();
-  return status === 0 || status === 408
-    || ["unavailable", "deadline-exceeded", "network", "timeout", "econnreset", "etimedout"].includes(code);
-}
-
 function isWriteMethod(property) {
   return property === "set" || property === "create" || property === "delete";
 }
@@ -82,34 +74,11 @@ function createFallbackDatabase(primary, fallback, transforms = {}, ...additiona
         if (typeof primaryMember !== "function") return primaryMember;
 
         if (property === "runTransaction") {
-          return async (callback, ...options) => {
-            for (let sourceIndex = 0; sourceIndex < values.length; sourceIndex += 1) {
-              let callbackError;
-              let transactionOperationError;
-              let transactionWriteAttempted = false;
-              try {
-                return await values[sourceIndex].runTransaction(async (transaction) => {
-                  try {
-                    return await callback(wrapTransaction(
-                      transaction,
-                      sourceIndex,
-                      (error) => { transactionOperationError = error; },
-                      () => { transactionWriteAttempted = true; }
-                    ));
-                  } catch (error) {
-                    callbackError = error;
-                    throw error;
-                  }
-                }, ...options);
-              } catch (error) {
-                if (callbackError === error && transactionOperationError !== error) throw error;
-                if (transactionWriteAttempted && transactionOperationError !== error && isAmbiguousWrite(error)) {
-                  throw error;
-                }
-                if (sourceIndex === values.length - 1 || !shouldFallback(error)) throw error;
-              }
-            }
-          };
+          // Replaying a callback elsewhere can split its reads and writes across databases.
+          return (callback, ...options) => values[0].runTransaction(
+            (transaction) => callback(wrapTransaction(transaction, 0)),
+            ...options
+          );
         }
 
         if (BUILDER_METHODS.has(property)) {
@@ -123,7 +92,7 @@ function createFallbackDatabase(primary, fallback, transforms = {}, ...additiona
             try {
               return await source[property].apply(source, mapArgs(property, args, sourceIndex));
             } catch (error) {
-              if (isWriteMethod(property) && isAmbiguousWrite(error)) throw error;
+              if (isWriteMethod(property)) throw error;
               if (sourceIndex === values.length - 1 || !shouldFallback(error)) throw error;
             }
           }
@@ -134,27 +103,12 @@ function createFallbackDatabase(primary, fallback, transforms = {}, ...additiona
     return wrapped;
   }
 
-  function wrapTransaction(transaction, sourceIndex, onBackendError, onWriteAttempted) {
+  function wrapTransaction(transaction, sourceIndex) {
     return new Proxy(transaction, {
       get(target, property) {
         const member = target[property];
         if (typeof member !== "function") return member;
-        return (...args) => {
-          const mappedArgs = mapArgs(property, args, sourceIndex);
-          if (isWriteMethod(property)) onWriteAttempted?.();
-          try {
-            const result = member.apply(target, mappedArgs);
-            return result && typeof result.then === "function"
-              ? result.catch((error) => {
-                onBackendError?.(error);
-                throw error;
-              })
-              : result;
-          } catch (error) {
-            onBackendError?.(error);
-            throw error;
-          }
-        };
+        return (...args) => member.apply(target, mapArgs(property, args, sourceIndex));
       }
     });
   }

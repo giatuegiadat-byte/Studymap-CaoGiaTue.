@@ -3,8 +3,10 @@
 StudyMap is a static HTML/CSS/JavaScript application served by Vercel. There is
 no front-end bundler or compile step. Vercel also deploys the Node.js handlers
 under `api/`; the browser uses Firebase Authentication for sign-in and sends
-cloud data requests through the Admin API. API data operations use PocketBase
-first, Firestore second, and Supabase third. Firebase remains the authentication
+cloud data requests through the Admin API. API reads try PocketBase first, then
+Firestore and Supabase. Writes and transactions are never replayed to another
+database after a PocketBase failure, preventing a successful write in one store
+from being hidden by reads from another. Firebase remains the authentication
 provider; Supabase realtime is used only for notifications.
 
 ## Firebase setup
