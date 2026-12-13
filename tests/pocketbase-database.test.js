@@ -154,6 +154,76 @@ test("falls through to Supabase when both earlier transaction backends fail", as
   assert.deepEqual(calls, ["pocketbase", "firestore", "supabase"]);
 });
 
+test("unwraps paired document references inside transactions", async () => {
+  const calls = [];
+  const makeBackend = (name) => ({
+    collection(collectionName) {
+      return {
+        doc(id) {
+          return { backend: name, path: `${collectionName}/${id}` };
+        }
+      };
+    },
+    runTransaction(callback) {
+      return callback({
+        async get(reference) {
+          assert.equal(reference.backend, name);
+          calls.push(`${name}:get`);
+          return reference;
+        },
+        set(reference) {
+          assert.equal(reference.backend, name);
+          calls.push(`${name}:set`);
+        }
+      });
+    }
+  });
+  const database = createFallbackDatabase(
+    makeBackend("pocketbase"),
+    makeBackend("firestore")
+  );
+
+  await database.runTransaction(async (transaction) => {
+    const poll = database.collection("studyPolls").doc("general");
+    const snapshot = await transaction.get(poll);
+    assert.equal(snapshot.path, "studyPolls/general");
+    transaction.set(poll, { votes: 1 });
+  });
+
+  assert.deepEqual(calls, ["pocketbase:get", "pocketbase:set"]);
+});
+
+test("unwraps paired document references passed to getAll", async () => {
+  const makeBackend = (name) => ({
+    collection(collectionName) {
+      return {
+        doc(id) {
+          return { backend: name, path: `${collectionName}/${id}` };
+        }
+      };
+    },
+    async getAll(...references) {
+      assert.ok(references.every((reference) => reference.backend === name));
+      return references;
+    }
+  });
+  const database = createFallbackDatabase(
+    makeBackend("pocketbase"),
+    makeBackend("firestore")
+  );
+  const profiles = [
+    database.collection("studyProfiles").doc("student-1"),
+    database.collection("studyProfiles").doc("student-2")
+  ];
+
+  const snapshots = await database.getAll(...profiles);
+
+  assert.deepEqual(snapshots.map((snapshot) => snapshot.path), [
+    "studyProfiles/student-1",
+    "studyProfiles/student-2"
+  ]);
+});
+
 test("does not route unclassified Firestore errors to Supabase", async () => {
   const calls = [];
   const database = createFallbackDatabase(

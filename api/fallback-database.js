@@ -39,9 +39,11 @@ const BUILDER_METHODS = new Set(["collection", "doc", "where", "orderBy", "limit
 
 function createFallbackDatabase(primary, fallback, transforms = {}, ...additionalFallbacks) {
   const backends = [primary, fallback, ...additionalFallbacks].filter(Boolean);
+  const pairedValues = new WeakMap();
 
   function unwrap(value, sourceIndex) {
-    return value && value.__databasePair ? value.sources[sourceIndex] : value;
+    const sources = value && typeof value === "object" ? pairedValues.get(value) : null;
+    return sources ? sources[sourceIndex] : value;
   }
 
   function transformFallbackValue(value) {
@@ -73,21 +75,20 @@ function createFallbackDatabase(primary, fallback, transforms = {}, ...additiona
       return primaryValue;
     }
 
-    const pair = { sources: values, __databasePair: true };
-    return new Proxy(pair, {
+    const pair = {};
+    const wrapped = new Proxy(pair, {
       get(target, property) {
-        if (property === "__databasePair") return true;
-        const primaryMember = target.sources[0][property];
+        const primaryMember = values[0][property];
         if (typeof primaryMember !== "function") return primaryMember;
 
         if (property === "runTransaction") {
           return async (callback, ...options) => {
-            for (let sourceIndex = 0; sourceIndex < target.sources.length; sourceIndex += 1) {
+            for (let sourceIndex = 0; sourceIndex < values.length; sourceIndex += 1) {
               let callbackError;
               let transactionOperationError;
               let transactionWriteAttempted = false;
               try {
-                return await target.sources[sourceIndex].runTransaction(async (transaction) => {
+                return await values[sourceIndex].runTransaction(async (transaction) => {
                   try {
                     return await callback(wrapTransaction(
                       transaction,
@@ -105,30 +106,32 @@ function createFallbackDatabase(primary, fallback, transforms = {}, ...additiona
                 if (transactionWriteAttempted && transactionOperationError !== error && isAmbiguousWrite(error)) {
                   throw error;
                 }
-                if (sourceIndex === target.sources.length - 1 || !shouldFallback(error)) throw error;
+                if (sourceIndex === values.length - 1 || !shouldFallback(error)) throw error;
               }
             }
           };
         }
 
         if (BUILDER_METHODS.has(property)) {
-          return (...args) => wrap(target.sources.map((source, sourceIndex) =>
+          return (...args) => wrap(values.map((source, sourceIndex) =>
             source[property].apply(source, mapArgs(property, args, sourceIndex))));
         }
 
         return (...args) => (async () => {
-          for (let sourceIndex = 0; sourceIndex < target.sources.length; sourceIndex += 1) {
-            const source = target.sources[sourceIndex];
+          for (let sourceIndex = 0; sourceIndex < values.length; sourceIndex += 1) {
+            const source = values[sourceIndex];
             try {
               return await source[property].apply(source, mapArgs(property, args, sourceIndex));
             } catch (error) {
               if (isWriteMethod(property) && isAmbiguousWrite(error)) throw error;
-              if (sourceIndex === target.sources.length - 1 || !shouldFallback(error)) throw error;
+              if (sourceIndex === values.length - 1 || !shouldFallback(error)) throw error;
             }
           }
         })();
       }
     });
+    pairedValues.set(wrapped, values);
+    return wrapped;
   }
 
   function wrapTransaction(transaction, sourceIndex, onBackendError, onWriteAttempted) {
