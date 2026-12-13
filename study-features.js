@@ -3635,10 +3635,9 @@
     feedbackRefreshInFlight = true;
     try {
       const result = await api("feedback-list", {}, true);
-      const publicItems = Array.isArray(result.feedback) ? result.feedback : [];
-      publicItems = publicItems.filter((item, index, items) => items.findIndex((entry) =>
-        entry.text === item.text && (entry.displayName || "") === (item.displayName || "")
-      ) === index);
+      const publicItems = (Array.isArray(result.feedback) ? result.feedback : []).filter((item, index, items) =>
+        items.findIndex((entry) => entry.text === item.text
+          && (entry.displayName || "") === (item.displayName || "")) === index);
       writeLocal(LOCAL_PUBLIC_FEEDBACK_CACHE_KEY, publicItems);
       publicFeedbackSnapshot = publicItems;
       publicFeedbackWarning = publicItems.length ? "" : "Chưa có góp ý công khai.";
