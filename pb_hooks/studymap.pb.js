@@ -15,14 +15,15 @@ function validPath(path) {
 }
 
 function findDocument(app, path) {
-    try {
-        return app.findFirstRecordByData(COLLECTION, "path", path);
-    } catch (error) {
-        if (error?.status === 404 || /no rows/i.test(String(error))) {
-            return null;
-        }
-        throw error;
-    }
+    const records = app.findRecordsByFilter(
+        COLLECTION,
+        "path = {:path}",
+        "+path",
+        1,
+        0,
+        { path }
+    );
+    return records.length ? records[0] : null;
 }
 
 function exportDocument(record) {
@@ -143,52 +144,53 @@ function applyCommit(app, body) {
 }
 
 routerAdd("POST", "/api/studymap/store", (e) => {
-    const body = e.requestInfo().body;
-    validatePayload(body);
-
-    if (body.operation === "read") {
-        return e.json(200, exportDocument(findDocument($app, body.path)));
-    }
-
-    if (body.operation === "query") {
-        const prefix = body.collectionPath + "/";
-        const items = [];
-        let offset = 0;
-        while (true) {
-            const page = $app.findRecordsByFilter(
-                COLLECTION,
-                "path ~ {:prefix}",
-                "+path",
-                PAGE_SIZE,
-                offset,
-                { prefix: body.collectionPath }
-            );
-            for (const record of page) {
-                const path = record.getString("path");
-                const childId = path.startsWith(prefix) ? path.slice(prefix.length) : "";
-                if (!childId || childId.includes("/")) {
-                    continue;
-                }
-                items.push({
-                    path,
-                    ...exportDocument(record)
-                });
-            }
-            if (page.length < PAGE_SIZE || items.length >= 10000) {
-                break;
-            }
-            offset += PAGE_SIZE;
-        }
-        return e.json(200, { items });
-    }
-
     try {
+        const body = e.requestInfo().body;
+        validatePayload(body);
+
+        if (body.operation === "read") {
+            return e.json(200, exportDocument(findDocument($app, body.path)));
+        }
+
+        if (body.operation === "query") {
+            const prefix = body.collectionPath + "/";
+            const items = [];
+            let offset = 0;
+            while (true) {
+                const page = $app.findRecordsByFilter(
+                    COLLECTION,
+                    "path ~ {:prefix}",
+                    "+path",
+                    PAGE_SIZE,
+                    offset,
+                    { prefix: body.collectionPath }
+                );
+                for (const record of page) {
+                    const path = record.getString("path");
+                    const childId = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+                    if (!childId || childId.includes("/")) {
+                        continue;
+                    }
+                    items.push({
+                        path,
+                        ...exportDocument(record)
+                    });
+                }
+                if (page.length < PAGE_SIZE || items.length >= 10000) {
+                    break;
+                }
+                offset += PAGE_SIZE;
+            }
+            return e.json(200, { items });
+        }
+
         applyCommit($app, body);
         return e.json(200, { committed: true });
     } catch (error) {
         if (String(error).includes("STUDYMAP_CONFLICT")) {
             return e.json(409, { error: "Transaction conflict; retry the operation." });
         }
+        console.error("StudyMap PocketBase store request failed:", error);
         throw error;
     }
 }, $apis.requireSuperuserAuth(), $apis.bodyLimit(1_000_000));
