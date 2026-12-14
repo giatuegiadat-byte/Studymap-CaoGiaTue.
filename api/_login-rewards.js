@@ -1,4 +1,4 @@
-const { normalizeStudyProfile } = require("./study-profile");
+const { normalizeStudyProfile } = require("./_study-profile");
 
 const MAX_GEM_BALANCE = 1_000_000_000;
 const LOGIN_REWARD_GEMS = 10;

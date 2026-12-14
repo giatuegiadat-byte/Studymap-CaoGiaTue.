@@ -15,7 +15,7 @@ const {
 const {
   needsStudyProfileCompaction,
   normalizeStudyProfile
-} = require("./study-profile");
+} = require("./_study-profile");
 const { createSupabaseDatabase } = require("./supabase-database");
 const {
   answerMilestoneBonus,

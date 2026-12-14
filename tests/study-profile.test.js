@@ -3,7 +3,7 @@ const { test } = require("node:test");
 const {
   needsStudyProfileCompaction,
   normalizeStudyProfile
-} = require("../api/study-profile");
+} = require("../api/_study-profile");
 
 test("profile compaction preserves game fields and drops oversized legacy fields", () => {
   const source = {
