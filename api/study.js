@@ -576,6 +576,12 @@ function currentGemBalance(value) {
   return Math.max(0, Math.min(1_000_000_000, Math.floor(Number(value) || 0)));
 }
 
+async function saveResourceHearts(db, uid, hearts, updatedAt) {
+  const resources = { hearts, updatedAt };
+  await db.collection("studyResources").doc(uid).set(resources);
+  return resources;
+}
+
 async function handlePocketBaseAction(action, body, uid, db) {
   if (action === "pocketbase-profile-get") {
     return { profile: await pocketbaseStore.getProfile(uid) };
@@ -889,8 +895,7 @@ async function handler(req, res) {
       if (!Number.isInteger(hearts) || hearts < 0 || hearts > 5) {
         return json(res, 400, { error: "Số tim phải là số nguyên từ 0 đến 5." });
       }
-      const resources = { hearts, updatedAt: FieldValue.serverTimestamp() };
-      await db.collection("studyResources").doc(uid).set(resources, { merge: true });
+      await saveResourceHearts(db, uid, hearts, FieldValue.serverTimestamp());
       return json(res, 200, { resources: { hearts } });
     }
 
@@ -1823,5 +1828,6 @@ handler.authenticate = async (req) => {
   const user = await authenticatedUser(req, app);
   return user ? { user, db: getFirestore(app) } : null;
 };
+handler.saveResourceHearts = saveResourceHearts;
 
 module.exports = handler;
