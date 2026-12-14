@@ -3119,32 +3119,25 @@
         let savedLocally = false;
         const voteId = createPollVoteId();
         try {
-          const result = pocketbaseEnabled
-            ? await getPocketBase()?.createPollVote(auth?.currentUser, {
-              lessonId, choices: selected, satisfaction: rating, voteId
-            })
-            : await api("poll-vote", { lessonId, choices: selected, satisfaction: rating, voteId }, true);
-          if (result.syncPending) {
-            savedLocally = true;
-            saveLocalPollVote(lessonId, selected, rating, voteId);
-          }
+          const result = await api("poll-vote", {
+            lessonId,
+            choices: selected,
+            satisfaction: rating,
+            voteId
+          }, true);
+          if (!result?.ok) throw new Error("Máy chủ chưa xác nhận đã nhận bình chọn.");
+          savedLocally = false;
         } catch (error) {
-          if (error.status && error.status < 500 && error.status !== 404) throw error;
+          if (!isBackendUnavailable(error)) throw error;
           console.error("Không gửi được bình chọn lên máy chủ; sẽ lưu trên thiết bị này:", error);
           savedLocally = true;
           saveLocalPollVote(lessonId, selected, rating, voteId);
         }
         voteButton.disabled = false;
-        if (savedLocally) {
-          await renderPollStats(stats, lessonId, null, false);
-        } else {
-          await renderPollStats(stats, lessonId);
-        }
+        await renderPollStats(stats, lessonId, null, !savedLocally);
         showNotice(savedLocally
-          ? user
-            ? "Cảm ơn bạn! Máy chủ chưa nhận được bình chọn; bình chọn đã lưu trên thiết bị này và chưa được tính vào thống kê chung."
-            : "Cảm ơn bạn! Bình chọn đã lưu trên thiết bị này và sẽ được đồng bộ lên thống kê chung khi kết nối lại."
-          : "Cảm ơn bạn đã bình chọn nhiều điểm cùng một lượt. Bình chọn đã gửi lên máy chủ; thống kê chung vừa được làm mới.", false, voteStatus);
+          ? "Bình chọn đang ở hàng đợi thiết bị này; máy chủ chưa xác nhận nhận dữ liệu. Bình chọn sẽ tự đồng bộ lại khi backend hoạt động."
+          : "Cảm ơn bạn đã bình chọn nhiều điểm cùng một lượt. Máy chủ đã xác nhận bình chọn.", false, voteStatus);
       } catch (error) {
         console.error("Không ghi được bình chọn:", error);
         showNotice(error.message, true, voteStatus);
