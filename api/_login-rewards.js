@@ -1,3 +1,5 @@
+const { normalizeStudyProfile } = require("./study-profile");
+
 const MAX_GEM_BALANCE = 1_000_000_000;
 const LOGIN_REWARD_GEMS = 10;
 
@@ -12,11 +14,11 @@ async function claimDailyLoginReward(db, uid, profileRef, fallbackProfile, day, 
       transaction.get(claimRef),
       transaction.get(profileRef)
     ]);
-    const profile = current.exists ? current.data() : fallbackProfile;
+    const profile = normalizeStudyProfile(current.exists ? current.data() : fallbackProfile);
     if (claim.exists) return { claimed: false, gems: normalizedGems(profile.gems) };
 
     const gems = Math.min(MAX_GEM_BALANCE, normalizedGems(profile.gems) + LOGIN_REWARD_GEMS);
-    transaction.set(profileRef, { ...profile, gems, updatedAt: serverTimestamp() }, { merge: true });
+    transaction.set(profileRef, normalizeStudyProfile({ ...profile, gems, updatedAt: serverTimestamp() }));
     transaction.create(claimRef, {
       uid,
       day,
@@ -34,7 +36,7 @@ async function claimPetWelcomeReward(db, uid, profileRef, fallbackProfile, serve
       transaction.get(claimRef),
       transaction.get(profileRef)
     ]);
-    const current = currentSnapshot.exists ? currentSnapshot.data() : fallbackProfile;
+    const current = normalizeStudyProfile(currentSnapshot.exists ? currentSnapshot.data() : fallbackProfile);
     if (!current.pet || current.petSelectionRewardEligible !== true
       || claim.exists || current.petSelectionRewardClaimed === true) {
       return { claimed: false, gems: normalizedGems(current.gems) };
@@ -48,7 +50,7 @@ async function claimPetWelcomeReward(db, uid, profileRef, fallbackProfile, serve
       petSelectionRewardEligible: false,
       updatedAt: serverTimestamp()
     };
-    transaction.set(profileRef, updated, { merge: true });
+    transaction.set(profileRef, normalizeStudyProfile(updated));
     transaction.create(claimRef, {
       uid,
       gems: LOGIN_REWARD_GEMS,

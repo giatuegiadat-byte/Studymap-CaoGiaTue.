@@ -12,6 +12,10 @@ const {
   documentId,
   serverTimestamp
 } = require("./pocketbase-database");
+const {
+  needsStudyProfileCompaction,
+  normalizeStudyProfile
+} = require("./study-profile");
 const { createSupabaseDatabase } = require("./supabase-database");
 const {
   answerMilestoneBonus,
@@ -355,8 +359,8 @@ async function updateLeaderboard(db, uid, profile) {
     updatedAt: FieldValue.serverTimestamp()
   };
   await Promise.all([
-    db.collection("studyLeaderboards").doc(profile.grade).collection("entries").doc(uid).set(row, { merge: true }),
-    db.collection("studyLeaderboards").doc("all").collection("entries").doc(uid).set(row, { merge: true })
+    db.collection("studyLeaderboards").doc(profile.grade).collection("entries").doc(uid).set(row),
+    db.collection("studyLeaderboards").doc("all").collection("entries").doc(uid).set(row)
   ]);
 }
 
@@ -499,6 +503,8 @@ function defaultProfile(uid, displayName, grade, legacyGems) {
 
 function farmState(value) {
   if (!value || typeof value !== "object") return structuredClone(DEFAULT_FARM);
+  const timestamp = (item) => Number.isFinite(Number(item)) ? Number(item) : 0;
+  const boundedCount = (item, maximum) => Math.max(0, Math.min(maximum, Math.floor(Number(item) || 0)));
   const legacySeeds = value.seeds && typeof value.seeds === "object" ? value.seeds : {};
   const seeds = Object.fromEntries(FARM_CATALOG.seeds.map((seed) => [
     seed.id,
@@ -508,19 +514,44 @@ function farmState(value) {
   seeds["dragon-fruit"] = Math.min(99, seeds["dragon-fruit"] + Math.max(0, Math.floor(Number(legacySeeds.rare) || 0)));
   const pets = Array.isArray(value.pets) ? value.pets
     .filter((pet) => pet && typeof pet.instanceId === "string" && PETS_BY_ID.has(pet.kind))
-    .slice(0, 100) : [];
+    .slice(0, 100)
+    .map((pet) => ({
+      instanceId: pet.instanceId.slice(0, 100),
+      kind: pet.kind,
+      age: boundedCount(pet.age, 1_000_000),
+      happiness: boundedCount(pet.happiness, 100)
+    })) : [];
   const petIds = new Set(pets.map((pet) => pet.instanceId));
   const eggs = Object.fromEntries(FARM_CATALOG.eggs.map((egg) => [
     egg.id,
     Math.max(0, Math.min(20, Math.floor(Number(value.eggs?.[egg.id]) || 0)))
   ]));
-  const incubatingEgg = FARM_CATALOG.normalizeIncubatingEgg(value.incubatingEgg);
+  const normalizedEgg = FARM_CATALOG.normalizeIncubatingEgg(value.incubatingEgg);
+  const incubatingEgg = normalizedEgg ? {
+    instanceId: normalizedEgg.instanceId.slice(0, 100),
+    eggId: normalizedEgg.eggId,
+    eggIds: normalizedEgg.eggIds.slice(0, 3),
+    pets: normalizedEgg.pets.map((pet) => ({
+      instanceId: pet.instanceId.slice(0, 100),
+      petId: pet.petId,
+      eggId: pet.eggId
+    })),
+    startedAt: timestamp(normalizedEgg.startedAt),
+    hatchAt: timestamp(normalizedEgg.hatchAt)
+  } : null;
   const plots = Array.from({ length: 6 }, (_, index) => {
     const crop = value.plots?.[index];
     if (!crop) return null;
     const seedId = SEEDS_BY_ID.has(crop.seedId) ? crop.seedId
       : crop.kind === "rare" ? "dragon-fruit" : crop.kind === "common" ? "carrot" : "";
-    return seedId ? { ...crop, seedId } : null;
+    return seedId ? {
+      seedId,
+      kind: crop.kind === "rare" ? "rare" : "common",
+      plantedAt: timestamp(crop.plantedAt),
+      wateredAt: timestamp(crop.wateredAt),
+      lastSeedAt: timestamp(crop.lastSeedAt || crop.plantedAt),
+      ...(Number.isFinite(Number(crop.lastHarvestAt)) ? { lastHarvestAt: timestamp(crop.lastHarvestAt) } : {})
+    } : null;
   });
   const produceIds = [...FARM_CATALOG.seeds.map((seed) => seed.id), ...Object.keys(FARM_PRODUCE_PRICES)];
   const produce = Object.fromEntries(produceIds.map((id) => [
@@ -543,10 +574,19 @@ function farmState(value) {
     ]))
   };
   return {
-    ...structuredClone(DEFAULT_FARM),
-    ...value,
     plots,
-    animals: Array.isArray(value.animals) ? value.animals.slice(0, FARM_ANIMAL_LIMIT) : [],
+    animals: Array.isArray(value.animals) ? value.animals
+      .filter((animal) => animal && typeof animal.id === "string" && Object.hasOwn(ANIMAL_TYPES, animal.kind))
+      .slice(0, FARM_ANIMAL_LIMIT)
+      .map((animal) => ({
+        id: animal.id.slice(0, 100),
+        kind: animal.kind,
+        bornAt: timestamp(animal.bornAt),
+        lastCollectedAt: timestamp(animal.lastCollectedAt),
+        lastBreedAt: timestamp(animal.lastBreedAt || animal.bornAt),
+        happiness: boundedCount(animal.happiness, 5),
+        lastCareAt: timestamp(animal.lastCareAt)
+      })) : [],
     seeds,
     eggs,
     incubatingEgg,
@@ -555,7 +595,10 @@ function farmState(value) {
       ? [...new Set(value.equippedPets.filter((id) => petIds.has(id)))].slice(0, 3) : [],
     produce,
     shopPurchases,
-    version: 3
+    weather: typeof value.weather === "string" ? value.weather.slice(0, 30) : DEFAULT_FARM.weather,
+    weatherAt: timestamp(value.weatherAt),
+    version: 3,
+    starterAnimalGranted: value.starterAnimalGranted === true
   };
 }
 
@@ -574,6 +617,14 @@ function equippedPetEffects(state) {
 
 function currentGemBalance(value) {
   return Math.max(0, Math.min(1_000_000_000, Math.floor(Number(value) || 0)));
+}
+
+function setStudyProfile(transaction, reference, profile) {
+  transaction.set(reference, normalizeStudyProfile(profile));
+}
+
+function patchStudyProfile(transaction, reference, current, patch) {
+  setStudyProfile(transaction, reference, { ...current, ...patch });
 }
 
 async function saveResourceHearts(db, uid, hearts, updatedAt) {
@@ -909,9 +960,12 @@ async function handler(req, res) {
       "claim-weekly-reward"
     ]);
     const profileSnapshot = profileRequiredActions.has(action) ? await profileRef.get() : null;
-    const profile = profileSnapshot?.exists
+    const storedProfile = profileSnapshot?.exists
       ? profileSnapshot.data()
       : defaultProfile(uid, user.name, req.body.grade, req.body.legacyGems);
+    const profile = normalizeStudyProfile(storedProfile);
+    const profileNeedsCompaction = Boolean(profileSnapshot?.exists
+      && needsStudyProfileCompaction(storedProfile));
 
     if (action === "profile-get") {
       let verifiedProfile = profile.displayNameModerationVersion === DISPLAY_NAME_MODERATION_VERSION
@@ -929,9 +983,10 @@ async function handler(req, res) {
           : { ...verifiedProfile, petSelectionRewardEligible: true };
       }
       if (needsProfileUpgrade
+        || profileNeedsCompaction
         || verifiedProfile.petSelectionRewardClaimed !== profile.petSelectionRewardClaimed
         || verifiedProfile.petSelectionRewardEligible !== profile.petSelectionRewardEligible) {
-        await profileRef.set(verifiedProfile, { merge: true });
+        await profileRef.set(normalizeStudyProfile(verifiedProfile));
         await updateLeaderboard(db, uid, verifiedProfile);
       }
       return json(res, 200, { profile: { ...verifiedProfile, createdAt: undefined, updatedAt: undefined } });
@@ -996,7 +1051,7 @@ async function handler(req, res) {
         pet,
         updatedAt: FieldValue.serverTimestamp()
       };
-      await profileRef.set(updated, { merge: true });
+      await profileRef.set(normalizeStudyProfile(updated));
       await updateLeaderboard(db, uid, updated);
       return json(res, 200, { profile: { ...updated, createdAt: undefined, updatedAt: undefined } });
     }
@@ -1052,7 +1107,7 @@ async function handler(req, res) {
           };
         }
         const answerRule = DAILY_REWARD_LIMITS.answer;
-        const source = current.exists ? current.data() : profile;
+        const source = normalizeStudyProfile(current.exists ? current.data() : profile);
         const answerCount = (Number(usageData.answer) || 0) + 1;
         const milestoneBonus = answerMilestoneBonus(answerCount);
         const earnsDailyStudyReward = !lessonClaim.exists
@@ -1086,8 +1141,8 @@ async function handler(req, res) {
           seedGranted = updatedFarm.seeds.carrot < 99;
           if (seedGranted) updatedFarm.seeds.carrot += 1;
         }
-        transaction.set(profileRef, updated, { merge: true });
-        if (updatedFarm) transaction.set(farmRef, updatedFarm, { merge: true });
+        setStudyProfile(transaction, profileRef, updated);
+        if (updatedFarm) transaction.set(farmRef, updatedFarm);
         transaction.set(usageRef, {
           ...usageData,
           answer: answerCount,
@@ -1158,7 +1213,7 @@ async function handler(req, res) {
       const ownedRef = db.collection("studyOwnedItems").doc(`${uid}_${item.value}`);
       const result = await db.runTransaction(async (transaction) => {
         const [current, owned] = await Promise.all([transaction.get(profileRef), transaction.get(ownedRef)]);
-        const data = current.exists ? current.data() : profile;
+        const data = normalizeStudyProfile(current.exists ? current.data() : profile);
         if (owned.exists) return { error: "Bạn đã sở hữu vật phẩm này.", profile: data };
         if (item.kind === "pet") {
           const petCount = (data.owned || []).filter((value) => COLLECTIBLE_PETS.has(value)).length;
@@ -1166,7 +1221,7 @@ async function handler(req, res) {
         }
         if ((Number(data.gems) || 0) < item.cost) return { error: "Chưa đủ kim cương.", profile: data };
         const updated = { ...data, gems: data.gems - item.cost, owned: [...new Set([...(data.owned || ["default"]), item.value])] };
-        transaction.set(profileRef, updated, { merge: true });
+        setStudyProfile(transaction, profileRef, updated);
         transaction.create(ownedRef, { uid, itemId, createdAt: FieldValue.serverTimestamp() });
         return { profile: updated };
       });
@@ -1183,7 +1238,7 @@ async function handler(req, res) {
       const result = await db.runTransaction(async (transaction) => {
         const current = await transaction.get(profileRef);
         const owned = await transaction.get(ownedRef);
-        const data = current.exists ? current.data() : profile;
+        const data = normalizeStudyProfile(current.exists ? current.data() : profile);
         if (!(data.owned || []).includes(pet)) return { error: "Bạn chưa sở hữu pet này.", profile: data };
         if (data.pet === pet) return { error: "Hãy đổi sang pet khác trước khi bán pet đang đồng hành.", profile: data };
         const updated = {
@@ -1192,7 +1247,7 @@ async function handler(req, res) {
           owned: data.owned.filter((value) => value !== pet),
           updatedAt: FieldValue.serverTimestamp()
         };
-        transaction.set(profileRef, updated, { merge: true });
+        setStudyProfile(transaction, profileRef, updated);
         if (owned.exists) transaction.delete(ownedRef);
         return { profile: updated };
       });
@@ -1207,10 +1262,10 @@ async function handler(req, res) {
       if (!cost || Number(req.body.cost) !== cost) return json(res, 400, { error: "Vật phẩm cửa hàng không hợp lệ." });
       const result = await db.runTransaction(async (transaction) => {
         const current = await transaction.get(profileRef);
-        const data = current.exists ? current.data() : profile;
+        const data = normalizeStudyProfile(current.exists ? current.data() : profile);
         if ((Number(data.gems) || 0) < cost) return { error: "Chưa đủ kim cương.", profile: data };
         const updated = { ...data, gems: Number(data.gems) - cost, updatedAt: FieldValue.serverTimestamp() };
-        transaction.set(profileRef, updated, { merge: true });
+        setStudyProfile(transaction, profileRef, updated);
         return { profile: updated };
       });
       if (result.error) return json(res, 409, { error: result.error, gems: result.profile.gems });
@@ -1230,14 +1285,14 @@ async function handler(req, res) {
         const [current, season, owned] = await Promise.all([
           transaction.get(profileRef), transaction.get(seasonRef), transaction.get(ownedRef)
         ]);
-        const data = current.exists ? current.data() : profile;
+        const data = normalizeStudyProfile(current.exists ? current.data() : profile);
         const seasonData = season.exists ? season.data() : { claimed: 0 };
         const requiredPoints = 500;
         if ((Number(data.points) || 0) < requiredPoints) return { error: `Cần đạt ${requiredPoints} điểm học tập để nhận.` };
         if (owned.exists) return { error: "Tài khoản đã nhận phần thưởng này rồi." };
         if ((Number(seasonData.claimed) || 0) >= reward.maximum) return { error: "Phần quà giới hạn của mùa này đã hết." };
         const updated = { ...data, owned: [...new Set([...(data.owned || ["default"]), reward.value])] };
-        transaction.set(profileRef, updated, { merge: true });
+        setStudyProfile(transaction, profileRef, updated);
         transaction.set(seasonRef, { claimed: (Number(seasonData.claimed) || 0) + 1, maximum: reward.maximum, season: reward.season });
         transaction.create(ownedRef, { uid, itemId, season: reward.season, createdAt: FieldValue.serverTimestamp() });
         return { profile: updated, claimed: seasonData.claimed + 1 };
@@ -1310,7 +1365,7 @@ async function handler(req, res) {
         if (eggAwarded) {
           state.eggs[eggType] = (Number(state.eggs[eggType]) || 0) + 1;
         }
-        let updatedProfile = currentProfile.exists ? currentProfile.data() : profile;
+        let updatedProfile = normalizeStudyProfile(currentProfile.exists ? currentProfile.data() : profile);
         let rainbowUnlocked = false;
         const currentPetOwnedIds = new Set(currentPetOwned.flatMap((snapshot, index) => snapshot.exists ? [WEEKLY_MYSTERY_PETS[index]] : []));
         const petCount = (updatedProfile.owned || []).filter((value) => COLLECTIBLE_PETS.has(value)).length;
@@ -1359,7 +1414,7 @@ async function handler(req, res) {
             };
           }
         }
-        if (petGranted || rainbowUnlocked) transaction.set(profileRef, updatedProfile, { merge: true });
+        if (petGranted || rainbowUnlocked) setStudyProfile(transaction, profileRef, updatedProfile);
         transaction.set(farmRef, state);
         transaction.create(claimRef, {
           uid,
@@ -1527,7 +1582,9 @@ async function handler(req, res) {
         const saved = farmSnapshot.exists ? farmSnapshot.data() : null;
         const current = farmState(saved);
         const now = Date.now();
-        let changed = refreshFarmWeather(current, now) || !farmSnapshot.exists;
+        let changed = refreshFarmWeather(current, now)
+          || !farmSnapshot.exists
+          || JSON.stringify(saved) !== JSON.stringify(current);
         if (!current.starterAnimalGranted) {
           if (!current.animals.length) {
             current.animals.push({
@@ -1596,7 +1653,7 @@ async function handler(req, res) {
           const gems = currentGemBalance(profileSnapshot.data()?.gems);
           if (gems < seed.price) return { error: `Cần ${seed.price} 💎 để mua hạt ${seed.name}.` };
           updatedGems = gems - seed.price;
-          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
+          patchStudyProfile(transaction, profileRef, profileSnapshot.exists ? profileSnapshot.data() : profile, { gems: updatedGems });
           state.seeds[seed.id] = Math.min(99, (Number(state.seeds[seed.id]) || 0) + 1);
           state.shopPurchases = shopPurchases;
         } else if (operation === "buy-egg") {
@@ -1616,7 +1673,7 @@ async function handler(req, res) {
           const gems = currentGemBalance(profileSnapshot.data()?.gems);
           if (gems < egg.price) return { error: `Cần ${egg.price} 💎 để mua trứng ${egg.name}.` };
           updatedGems = gems - egg.price;
-          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
+          patchStudyProfile(transaction, profileRef, profileSnapshot.exists ? profileSnapshot.data() : profile, { gems: updatedGems });
           state.eggs[egg.id] = Math.min(20, (Number(state.eggs[egg.id]) || 0) + 1);
           state.shopPurchases = shopPurchases;
         } else if (operation === "hatch-egg") {
@@ -1678,7 +1735,7 @@ async function handler(req, res) {
           earnedGems = updatedGems - gems;
           state.pets = state.pets.filter((item) => item.instanceId !== instanceId);
           state.equippedPets = state.equippedPets.filter((id) => id !== instanceId);
-          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
+          patchStudyProfile(transaction, profileRef, currentProfile, { gems: updatedGems });
         } else if (operation === "sell-produce") {
           const produceId = String(req.body.seedId || "");
           const seed = SEEDS_BY_ID.get(produceId);
@@ -1694,7 +1751,7 @@ async function handler(req, res) {
           updatedGems = Math.min(1_000_000_000, gems + sale);
           earnedGems = updatedGems - gems;
           state.produce[produceId] = 0;
-          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
+          patchStudyProfile(transaction, profileRef, currentProfile, { gems: updatedGems });
         } else if (operation === "sell-crop") {
           const slot = Number(req.body.slot);
           if (!Number.isInteger(slot) || slot < 0 || slot >= state.plots.length || !state.plots[slot]) {
@@ -1710,7 +1767,7 @@ async function handler(req, res) {
           updatedGems = Math.min(1_000_000_000, gems + seed.sellGems);
           earnedGems = updatedGems - gems;
           state.plots[slot] = null;
-          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
+          patchStudyProfile(transaction, profileRef, currentProfile, { gems: updatedGems });
         } else if (operation === "remove-crop") {
           const slot = Number(req.body.slot);
           if (!Number.isInteger(slot) || slot < 0 || slot >= state.plots.length || !state.plots[slot]) {
@@ -1759,7 +1816,7 @@ async function handler(req, res) {
           const gems = currentGemBalance(profileSnapshot.data()?.gems);
           if (gems < animal.cost) return { error: `Cần ${animal.cost} 💎 để nhận nuôi ${kind}.` };
           updatedGems = gems - animal.cost;
-          transaction.set(profileRef, { gems: updatedGems }, { merge: true });
+          patchStudyProfile(transaction, profileRef, profileSnapshot.exists ? profileSnapshot.data() : profile, { gems: updatedGems });
           state.animals.push({ id: crypto.randomUUID(), kind, bornAt: now, lastCollectedAt: 0, lastBreedAt: now });
         } else if (operation === "collect") {
           const animal = state.animals.find((item) => item.id === req.body.animalId);
@@ -1829,5 +1886,6 @@ handler.authenticate = async (req) => {
   return user ? { user, db: getFirestore(app) } : null;
 };
 handler.saveResourceHearts = saveResourceHearts;
+handler.farmState = farmState;
 
 module.exports = handler;
