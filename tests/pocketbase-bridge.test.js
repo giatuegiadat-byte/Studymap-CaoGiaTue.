@@ -111,7 +111,7 @@ test("PocketBase status reports primary-ready when healthy and configured", asyn
     assert.equal(body.writes.length, 1);
     assert.equal(body.writes[0].type, "set");
     assert.equal(body.writes[0].path, "studyMapHealthChecks/writeProbe");
-    assert.equal(body.writes[0].merge, true);
+    assert.equal(body.writes[0].merge, false);
     return new Response(JSON.stringify({ committed: true }), {
       status: 200,
       headers: { "Content-Type": "application/json" }

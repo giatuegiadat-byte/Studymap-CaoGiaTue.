@@ -149,7 +149,7 @@ async function checkStore() {
             type: "set",
             path: STORE_WRITE_PROBE_PATH,
             data: { probe: "pocketbase-write", checkedAt: new Date().toISOString() },
-            merge: true
+            merge: false
           }
         ]
       }
