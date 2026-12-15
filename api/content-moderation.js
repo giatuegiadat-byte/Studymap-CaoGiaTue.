@@ -1,10 +1,10 @@
 const { randomInt } = require("node:crypto");
 
-const GROQ_MODERATION_TIMEOUT_MS = 2500;
+const GROQ_MODERATION_TIMEOUT_MS = 8000;
 const GROQ_MODERATION_MODEL = "openai/gpt-oss-safeguard-20b";
 const GROQ_MODERATION_FALLBACK_MODEL = "openai/gpt-oss-20b";
 const CLOUDFLARE_MODERATION_MODEL = "@cf/qwen/qwen3.8-27b";
-const CLOUDFLARE_MODERATION_TIMEOUT_MS = 2500;
+const CLOUDFLARE_MODERATION_TIMEOUT_MS = 10000;
 let moderationProviderStartIndex = randomInt(2);
 const MODERATION_UNAVAILABLE_MESSAGE = "Chưa thể kiểm tra nội dung lúc này. Nội dung chưa được đăng; bạn thử lại sau nhé.";
 const SAFE_FEEDBACK_REACTIONS = new Set(["=))", ":)", ":-)", ":D", ":-D", "😊", "🙂", "😄", "😂", "👍"]);
@@ -188,21 +188,24 @@ async function moderateWithGroq(text, contentType, apiKey, model) {
       },
       body: JSON.stringify({
         model,
-        messages: [
-          { role: "system", content: MODERATION_SYSTEM_PROMPT },
-          { role: "user", content: makePrompt(text, contentType) }
-        ],
+        messages: [{
+          role: "user",
+          content: `${MODERATION_SYSTEM_PROMPT}\n\n${makePrompt(text, contentType)}`
+        }],
         temperature: 0,
-        max_completion_tokens: 128,
+        max_completion_tokens: 512,
         response_format: { type: "json_object" }
       })
     });
     const payload = await response.json();
     if (!response.ok) {
+      const errorMessage = typeof payload?.error?.message === "string"
+        ? payload.error.message.slice(0, 240)
+        : "";
       if (response.status === 429) {
-        console.warn("Groq moderation model quota was exceeded; trying fallback:", model);
+        console.warn("Groq moderation model quota was exceeded; trying fallback:", model, errorMessage);
       } else {
-        console.warn("Groq moderation request failed; trying fallback:", model, response.status);
+        console.warn("Groq moderation request failed; trying fallback:", model, response.status, errorMessage);
       }
       return null;
     }
@@ -257,7 +260,10 @@ async function moderateWithCloudflare(text, contentType) {
     );
     const payload = await response.json();
     if (!response.ok || payload?.success === false) {
-      console.warn("Cloudflare Workers AI moderation failed:", response.status);
+      const errorMessage = Array.isArray(payload?.errors)
+        ? payload.errors.map((error) => error?.message).filter((message) => typeof message === "string").join("; ").slice(0, 240)
+        : "";
+      console.warn("Cloudflare Workers AI moderation failed:", response.status, errorMessage);
       return null;
     }
 

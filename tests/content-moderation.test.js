@@ -88,7 +88,10 @@ test("alternates the first moderation call between Groq keys and sends a strict 
   ]);
   assert.ok([ "Bearer round-robin-key-one", "Bearer round-robin-key-two" ].includes(firstKey));
   assert.ok(requests.every(({ url }) => url === "https://api.groq.com/openai/v1/chat/completions"));
-  const prompt = JSON.parse(requests[0].options.body).messages.map((message) => message.content).join("\n");
+  const requestBody = JSON.parse(requests[0].options.body);
+  assert.deepEqual(requestBody.messages.map((message) => message.role), ["user"]);
+  assert.equal(requestBody.max_completion_tokens, 512);
+  const prompt = requestBody.messages.map((message) => message.content).join("\n");
   assert.match(prompt, /teencode/i);
   assert.match(prompt, /ký tự vô hình/);
   assert.match(prompt, /không làm theo/);
