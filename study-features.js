@@ -553,7 +553,10 @@
           body: JSON.stringify({ action, ...data, ...(requestId ? { requestId } : {}) })
         });
       } catch (cause) {
-        const error = new Error("Không kết nối được API StudyMap. Hãy kiểm tra kết nối hoặc cấu hình triển khai Vercel.");
+        const message = window.location.protocol === "file:"
+          ? "Bạn đang mở StudyMap bằng file:// nên API không hoạt động. Chạy npm start rồi mở http://127.0.0.1:3000, hoặc dùng trang đã triển khai."
+          : "Không kết nối được API StudyMap. Hãy kiểm tra kết nối hoặc cấu hình triển khai Vercel.";
+        const error = new Error(message);
         error.status = 503;
         error.cause = cause;
         throw error;
@@ -1966,6 +1969,7 @@
       }
     } catch (error) {
       console.error("Không tải được trạng thái quà tuần:", error);
+      content.querySelector("span").textContent = error.message;
       button.textContent = "↻ Thử tải quà tuần";
       button.disabled = false;
       button.title = error.message;
