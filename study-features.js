@@ -2113,16 +2113,20 @@
   }
 
   async function farmAction(operation, extra = {}) {
-    const actionKey = operation === "harvest-all"
-      ? operation
-      : `${operation}:${Number.isInteger(Number(extra.slot)) ? extra.slot : extra.seedId || extra.eggId || extra.animalId || "farm"}`;
+    const actionKey = farmActionKey(operation, extra);
     if (farmActionsInFlight.has(actionKey)) return;
     farmActionsInFlight.add(actionKey);
     farmRequestSequence += 1;
     const generation = userGeneration;
     const previousGems = Number((profile || localProfile()).gems) || 0;
+    const readyCropCount = operation === "harvest-all"
+      ? FARM_CATALOG.harvestReadyCrops(farm?.plots || [], farm?.produce || {}, Date.now()).harvestedCount
+      : 0;
+    let harvestedCount = readyCropCount;
     let earnedGems = null;
+    let refreshFarmAfterConflict = false;
     const pendingButton = setFarmActionPending(operation, extra);
+    animateFarmAction(operation, extra.slot);
     try {
       if (user) {
         try {
@@ -2130,6 +2134,7 @@
           if (generation !== userGeneration) return;
           farm = result.farm;
           farmShop = result.shop;
+          if (Number.isFinite(Number(result.harvestedCount))) harvestedCount = Number(result.harvestedCount);
           if (Number.isFinite(Number(result.earnedGems))) earnedGems = Number(result.earnedGems);
           if (Number.isFinite(Number(result.gems))) {
             profile = { ...(profile || localProfile()), gems: Math.max(0, Number(result.gems)) };
@@ -2155,7 +2160,7 @@
         renderShop();
       }
       if (operation === "harvest-all") {
-        showNotice(`Đã thu hoạch tất cả cây đủ điều kiện. Đã dùng ${FARM_CATALOG.bulkHarvestCost} 💎.`);
+        showNotice(`Đã thu hoạch ${harvestedCount} cây đủ điều kiện. Đã dùng ${FARM_CATALOG.bulkHarvestCost} 💎.`);
         renderProfile();
       }
       animateFarmAction(operation, extra.slot);
@@ -2165,30 +2170,48 @@
       showNotice(error.message, true);
       document.getElementById("sf-farm-scene")?.classList.add("sf-shake");
       window.setTimeout(() => document.getElementById("sf-farm-scene")?.classList.remove("sf-shake"), 450);
+      refreshFarmAfterConflict = operation === "harvest-all" && error.status === 409;
     } finally {
       farmActionsInFlight.delete(actionKey);
-      if (pendingButton?.isConnected) {
-        pendingButton.disabled = false;
-        pendingButton.removeAttribute("aria-busy");
-        pendingButton.textContent = pendingButton.dataset.idleLabel || pendingButton.textContent;
+      const currentButton = getFarmActionButton(operation, extra);
+      for (const button of new Set([pendingButton, currentButton])) {
+        if (!button?.isConnected) continue;
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = button.dataset.idleLabel || button.textContent;
       }
+      updateCropProgress();
+      if (refreshFarmAfterConflict && generation === userGeneration) void loadFarm();
     }
   }
 
-  function setFarmActionPending(operation, extra) {
+  function farmActionKey(operation, extra = {}) {
+    if (operation === "harvest-all") return operation;
+    return `${operation}:${Number.isInteger(Number(extra.slot)) ? extra.slot : extra.seedId || extra.eggId || extra.animalId || "farm"}`;
+  }
+
+  function getFarmActionButton(operation, extra) {
     if (!["plant", "water", "harvest", "harvest-all"].includes(operation)) return null;
-    const button = operation === "harvest-all"
+    return operation === "harvest-all"
       ? document.querySelector(`[data-farm-operation="${operation}"]`)
       : document.querySelector(`[data-farm-operation="${operation}"][data-farm-slot="${Number(extra.slot)}"]`);
-    if (!button) return null;
-    button.dataset.idleLabel = button.textContent;
+  }
+
+  function markFarmActionButtonPending(button, operation) {
+    if (!button) return;
+    if (!button.dataset.idleLabel) button.dataset.idleLabel = button.textContent;
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
     button.textContent = operation === "plant"
-      ? "⏳ Đang gieo…"
+      ? "Đang gieo…"
       : operation === "water"
-        ? "⏳ Đang tưới…"
-        : "⏳ Đang thu hoạch…";
+        ? "Đang tưới…"
+        : "Đang thu hoạch…";
+  }
+
+  function setFarmActionPending(operation, extra) {
+    const button = getFarmActionButton(operation, extra);
+    markFarmActionButtonPending(button, operation);
     return button;
   }
 
@@ -2584,9 +2607,19 @@
       : gemBalance < FARM_CATALOG.bulkHarvestCost
         ? `Cần ${FARM_CATALOG.bulkHarvestCost} 💎 để thu hoạch tất cả.`
         : `Thu hoạch ${readyCropCount} cây đủ điều kiện với giá ${FARM_CATALOG.bulkHarvestCost} 💎.`;
+    if (farmActionsInFlight.has("harvest-all")) {
+      markFarmActionButtonPending(harvestAllButton, "harvest-all");
+    }
     harvestAllButton.addEventListener("click", () => {
       if (harvestAllButton.disabled || harvestAllButton.getAttribute("aria-busy") === "true") return;
-      if (!window.confirm(`Thu hoạch ${readyCropCount} cây đủ điều kiện với giá ${FARM_CATALOG.bulkHarvestCost} kim cương?`)) return;
+      const currentReadyCount = FARM_CATALOG.harvestReadyCrops(farm.plots || [], farm.produce || {}, Date.now()).harvestedCount;
+      if (!currentReadyCount) {
+        harvestAllButton.disabled = true;
+        harvestAllButton.title = "Chưa có cây nào đủ điều kiện thu hoạch.";
+        showNotice("Chưa có cây nào đủ điều kiện thu hoạch tất cả.", true);
+        return;
+      }
+      if (!window.confirm(`Thu hoạch ${currentReadyCount} cây đủ điều kiện với giá ${FARM_CATALOG.bulkHarvestCost} kim cương?`)) return;
       void farmAction("harvest-all");
     });
     harvestAllRoot.replaceChildren(harvestAllButton);
@@ -2596,6 +2629,7 @@
       const cropKind = crop?.kind === "rare" ? "rare" : "common";
       const cropSeed = crop && FARM_CATALOG.seeds.find((seed) => seed.id === crop.seedId);
       const plot = node("article", undefined, `sf-plot${crop ? ` sf-plot-growing sf-plot-${cropKind} sf-seed-${crop.seedId}` : ""}`);
+      plot.dataset.farmSlot = String(slot);
       if (cropSeed) {
         plot.dataset.seed = cropSeed.id;
         plot.style.setProperty("--crop-hue", `${cropSeed.effectHue}deg`);
@@ -2609,6 +2643,9 @@
         plant.dataset.farmOperation = "plant";
         plant.dataset.farmSlot = String(slot);
         plant.disabled = availableSeeds.length === 0;
+        if (farmActionsInFlight.has(farmActionKey("plant", { slot }))) {
+          markFarmActionButtonPending(plant, "plant");
+        }
         plant.addEventListener("click", () => farmAction("plant", {
           slot,
           seedId: document.getElementById("sf-seed-kind").value
@@ -2640,6 +2677,9 @@
           water.type = "button";
           water.dataset.farmOperation = "water";
           water.dataset.farmSlot = String(slot);
+          if (farmActionsInFlight.has(farmActionKey("water", { slot }))) {
+            markFarmActionButtonPending(water, "water");
+          }
           water.addEventListener("click", () => farmAction("water", { slot }));
           plot.append(water);
         }
@@ -2651,6 +2691,9 @@
           harvest.dataset.farmOperation = "harvest";
           harvest.dataset.farmSlot = String(slot);
           harvest.disabled = !FARM_CATALOG.canHarvestCrop(crop, cropSeed, Date.now(), farm.produce);
+          if (farmActionsInFlight.has(farmActionKey("harvest", { slot }))) {
+            markFarmActionButtonPending(harvest, "harvest");
+          }
           harvest.addEventListener("click", () => farmAction("harvest", { slot }));
           plot.append(harvest);
         }
@@ -2742,6 +2785,11 @@
       if (label) label.textContent = `${plot.dataset.cropName || "Cây trồng"} · ${plot.dataset.cropRegrowing === "true" ? "Lượt sau mọc chậm hơn · " : ""}${percent >= 100 ? "Trưởng thành" : `Đang lớn · ${percent}%`}`;
       if (progress) progress.setAttribute("aria-valuenow", String(percent));
       if (fill) fill.style.width = `${percent}%`;
+      if (harvest && farmActionsInFlight.has(farmActionKey("harvest", {
+        slot: Number(plot.dataset.farmSlot)
+      }))) {
+        markFarmActionButtonPending(harvest, "harvest");
+      }
       if (harvest && harvest.getAttribute("aria-busy") !== "true") {
         harvest.disabled = percent < 100 || plot.dataset.watered !== "true";
       }
@@ -2750,7 +2798,9 @@
     if (harvestAll && farm) {
       const readyCount = FARM_CATALOG.harvestReadyCrops(farm.plots || [], farm.produce || {}, Date.now()).harvestedCount;
       const gems = Number(profile?.gems ?? localProfile().gems) || 0;
-      harvestAll.disabled = readyCount === 0 || gems < FARM_CATALOG.bulkHarvestCost;
+      const isPending = farmActionsInFlight.has("harvest-all");
+      if (isPending) markFarmActionButtonPending(harvestAll, "harvest-all");
+      harvestAll.disabled = isPending || readyCount === 0 || gems < FARM_CATALOG.bulkHarvestCost;
       harvestAll.title = readyCount === 0
         ? "Chưa có cây nào đủ điều kiện thu hoạch."
         : gems < FARM_CATALOG.bulkHarvestCost

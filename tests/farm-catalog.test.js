@@ -153,3 +153,19 @@ test("bulk harvest collects only watered, mature crops with remaining harvests",
   assert.equal(result.plots[1].harvestCount, 0);
   assert.equal(result.plots[2].harvestCount, seed.harvestLimit);
 });
+
+test("bulk harvest does nothing when no crop is ready", () => {
+  const seed = FARM_CATALOG.seeds.find(({ id }) => id === "strawberry");
+  const plots = [
+    null,
+    { seedId: seed.id, plantedAt: 100, wateredAt: 0, harvestCount: 0 },
+    { seedId: seed.id, plantedAt: 100 + seed.growMs, wateredAt: 101, harvestCount: 0 },
+    { seedId: "unknown-seed", plantedAt: 100, wateredAt: 101, harvestCount: 0 }
+  ];
+  const produce = {};
+  const result = FARM_CATALOG.harvestReadyCrops(plots, produce, 100 + seed.growMs);
+
+  assert.equal(result.harvestedCount, 0);
+  assert.deepEqual(result.plots, plots);
+  assert.deepEqual(result.produce, produce);
+});

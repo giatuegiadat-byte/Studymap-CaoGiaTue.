@@ -3334,6 +3334,8 @@ html {
 .sf-game-action:hover:not(:disabled) { transform: translateY(-1px); background: #f2faeb; }
 .sf-game-action:disabled { opacity: .46; cursor: not-allowed; }
 .sf-game-action[aria-busy="true"] { opacity: .82; cursor: progress; }
+.sf-game-action[aria-busy="true"]::after { content: " ⟳"; display: inline-block; animation: sf-action-spin .8s linear infinite; }
+@keyframes sf-action-spin { to { transform: rotate(360deg); } }
 .sf-shovel-action { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .sf-shovel-icon { width: 1.15em; height: 1.15em; flex: 0 0 1.15em; fill: currentColor; }
 .sf-farm-note { position: relative; z-index: 1; margin: -4px 17px -5px; color: #607955; font-size: .73rem; line-height: 1.5; }
@@ -3434,6 +3436,7 @@ html {
 }
 @media (prefers-reduced-motion: reduce) {
   .sf-podium-card, .sf-farm-page, .sf-farm-sky::after, .sf-farm-sky-bird, .sf-incubator-egg { animation: none !important; }
+  .sf-game-action[aria-busy="true"]::after { animation: none; }
   .sf-farm-entry, .sf-plot, .sf-game-action { transition: none !important; }
 }
 

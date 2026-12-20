@@ -1723,6 +1723,7 @@ async function handler(req, res) {
         refreshFarmWeather(state, now);
         let updatedGems = null;
         let earnedGems = null;
+        let harvestedCount = null;
         if (operation === "buy-seed") {
           const seed = SEEDS_BY_ID.get(String(req.body.seedId || ""));
           if (!seed) return { error: "Hạt giống không hợp lệ." };
@@ -1915,6 +1916,7 @@ async function handler(req, res) {
           patchStudyProfile(transaction, profileRef, currentProfile, { gems: updatedGems });
           state.plots = harvestResult.plots;
           state.produce = harvestResult.produce;
+          harvestedCount = harvestResult.harvestedCount;
         } else if (operation === "buy-animal") {
           const kind = String(req.body.kind || "");
           const animal = ANIMAL_TYPES[kind];
@@ -1954,7 +1956,8 @@ async function handler(req, res) {
           farm: state,
           shop: FARM_CATALOG.getFarmShopRotation(uid, now, state.shopPurchases),
           gems: updatedGems,
-          earnedGems
+          earnedGems,
+          harvestedCount
         };
       });
       if (result.error) return json(res, 409, { error: result.error });
@@ -1962,7 +1965,8 @@ async function handler(req, res) {
         farm: result.farm,
         shop: result.shop,
         ...(result.gems === null ? {} : { gems: result.gems }),
-        ...(result.earnedGems === null ? {} : { earnedGems: result.earnedGems })
+        ...(result.earnedGems === null ? {} : { earnedGems: result.earnedGems }),
+        ...(result.harvestedCount === null ? {} : { harvestedCount: result.harvestedCount })
       });
     }
 
