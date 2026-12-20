@@ -1581,7 +1581,6 @@ async function handler(req, res) {
         { scope: "grade", leaderboardScope: grade, claimScope: grade },
         { scope: "all", leaderboardScope: "all", claimScope: "all" }
       ];
-      const petOwnedRefs = WEEKLY_MYSTERY_PETS.map((petId) => db.collection("studyOwnedItems").doc(`${uid}_${petId}`));
       const topPetReward = LIMITED_REWARDS["top-dragon"];
       const topPetSeasonRef = db.collection("studyLimitedRewards").doc(`${topPetReward.season}_top-dragon`);
       const farmRef = db.collection("studyFarms").doc(uid);
