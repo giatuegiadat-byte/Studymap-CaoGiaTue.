@@ -335,15 +335,25 @@ the export can make the imported profile and farm snapshots inconsistent.
 ## Weekly leaderboard rewards
 
 The weekly board counts only points earned from server-validated learning
-rewards during the current UTC week (Monday through Sunday). After that week
-ends, each grade's Top 1 can claim one rare seed; ranks 2 and 3 can claim one
-common seed. Top 1 also receives the exclusive Long Van companion when claiming
-the weekly reward, while seasonal issuance is capped at 30 accounts. It cannot
-be purchased or claimed through the regular shop. Holding Top 1 in the same
-grade for three consecutive completed weeks unlocks the profile's animated
-rainbow frame. Claims, pet limits, and frame unlocks are verified and recorded
-by the server API, and seed rewards are credited to the player's farm
-inventory.
+rewards during the current UTC week (Monday through Sunday, closing at 07:00
+Monday Vietnam time). After that week ends, each grade's Top 1 can claim one
+Transcendent seed and special egg; rank 2 can claim one Prismatic seed and a
+high-tier egg, while rank 3 can claim one Divine seed. Top 1 may also receive
+the rotating mystery pet, depending on collection space and remaining seasonal availability. The
+exclusive Long Van companion is part of that rotation and seasonal issuance is
+capped at 30 accounts; it cannot be purchased or claimed through the regular
+shop. Holding Top 1 in the same grade for three consecutive completed weeks
+unlocks the profile's animated rainbow frame. Awards are not sent automatically:
+eligible students sign in and use the weekly "Nhận quà" button, which displays
+the awarded items and a brief celebration after the server records the claim.
+Claims, pet limits, and frame unlocks are verified and recorded by the server
+API, and seed/egg rewards are credited to the player's farm inventory. A full
+seed or egg inventory must be cleared before the claim can complete.
+
+Multi-harvest crops continue producing after each two-fruit cycle. Regrowth
+takes four minutes and still requires watering; crop sale values remain low
+while seed purchase prices scale up by rarity. One-time crops still disappear
+after their single harvest.
 
 ## Vercel and local checks
 

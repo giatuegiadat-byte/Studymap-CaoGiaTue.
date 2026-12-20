@@ -42,7 +42,7 @@ function trangThaiChuoiMacDinh() {
     food: 0, hunger: 20, lastHungerAt: 0, pet: "", petName: "", petXp: 0, petLevelPenalty: 0,
     petRecoveryCorrect: 0, petPenaltyCheckedDate: "", petLastStudiedDate: "",
     dailyCorrect: 0, dailyDate: "", lastFedDate: "", lastHungerDate: "",
-    loginRewardDate: "", lastDate: "", history: [], claimed: {}
+    loginRewardDate: "", lastDate: "", history: [], shieldedDays: [], claimed: {}
   };
 }
 
@@ -145,21 +145,11 @@ function taoPhaoHoa() {
 function capNhatChuoiHoc() {
   const today = layNgayHomNay();
   const state = readChuoiHoc();
-  if (state.lastDate === today) {
+  const result = window.studyMapStreak.advanceLearningStreak(state, today, doiNgay);
+  if (!result.changed) {
     renderChuoiHoc(state);
     return state;
   }
-  if (state.lastDate && doiNgay(state.lastDate, 1) === today) {
-    state.streak += 1;
-  } else if (state.lastDate && doiNgay(state.lastDate, 2) === today && state.shields > 0) {
-    state.shields -= 1;
-    state.streak += 1;
-  } else {
-    state.streak = 1;
-  }
-  state.longest = Math.max(state.longest, state.streak);
-  state.lastDate = today;
-  state.history = [...new Set([...(state.history || []), today])].slice(-60);
   let reward = 0;
   [3, 7, 14, 30, 60].forEach((milestone) => {
     if (state.streak === milestone && !state.claimed[milestone]) {
@@ -336,8 +326,15 @@ function renderChuoiHoc(state = readChuoiHoc()) {
     const day = doiNgay(today, offset);
     const date = new Date(`${day}T12:00:00`);
     const item = document.createElement("span");
-    item.className = "ngay-chuoi" + (day === today ? " hom-nay" : "") + ((state.history || []).includes(day) ? " da-hoc" : "");
-    item.innerHTML = `<i>${(state.history || []).includes(day) ? "✓" : ""}</i><b>${names[(date.getDay() + 6) % 7]}</b>`;
+    const learned = (state.history || []).includes(day);
+    const frozen = (state.shieldedDays || []).includes(day);
+    item.className = "ngay-chuoi"
+      + (day === today ? " hom-nay" : "")
+      + (learned ? " da-hoc" : "")
+      + (frozen ? " dong-bang" : "");
+    item.title = frozen ? "Ngày đã được đóng băng để bảo vệ chuỗi" : learned ? "Đã học" : "Chưa học";
+    item.setAttribute("aria-label", `${day}: ${item.title}`);
+    item.innerHTML = `<i>${learned ? "✓" : frozen ? "❄" : ""}</i><b>${names[(date.getDay() + 6) % 7]}</b>`;
     week.append(item);
   }
 }

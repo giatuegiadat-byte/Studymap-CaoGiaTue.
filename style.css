@@ -993,6 +993,8 @@ main {
 .sf-weather span { font-size: 1.5rem; animation: troi 7s ease infinite; }
 .sf-farm-meta { margin: 10px 0; color: #3c6745; font-size: .84rem; font-weight: 700; }
 .sf-plots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.sf-harvest-all-action { position: relative; z-index: 1; display: flex; justify-content: flex-end; padding: 0 17px; }
+.sf-harvest-all-button { min-height: 40px; }
 .sf-plot {
   display: grid;
   min-width: 0;
@@ -2883,6 +2885,15 @@ html {
   color: #14532d;
   box-shadow: 0 0 0 3px rgba(34, 197, 94, .13), 0 0 15px rgba(34, 197, 94, .3);
 }
+.ngay-chuoi.dong-bang {
+  color: #0369a1;
+}
+.ngay-chuoi.dong-bang i {
+  border-color: #38bdf8;
+  background: linear-gradient(145deg, #e0f2fe, #7dd3fc);
+  color: #075985;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, .15), 0 0 15px rgba(14, 165, 233, .28);
+}
 .ngay-chuoi.hom-nay i {
   border-color: #8b5cf6;
   box-shadow: 0 0 0 3px rgba(139, 92, 246, .18), 0 0 14px rgba(139, 92, 246, .22);
@@ -3563,6 +3574,11 @@ html {
 .sf-weekly-claim:disabled { opacity: .7; cursor: default; }
 .sf-weekly-claimed { border-color: #c9e6d3; background: linear-gradient(105deg,#effbf2,#fbfff8); }
 .sf-weekly-claimed .sf-weekly-reward-copy strong, .sf-weekly-claimed .sf-weekly-reward-copy > span { color: #47764e; }
+.sf-weekly-reveal { position: relative; overflow: hidden; animation: sf-weekly-reveal .72s cubic-bezier(.2,.8,.2,1) both; }
+.sf-weekly-reveal::after { position: absolute; inset: -70% -30%; background: linear-gradient(115deg,transparent 42%,rgba(255,255,255,.78) 50%,transparent 58%); content: ""; pointer-events: none; animation: sf-weekly-shine 1.2s ease-out both; }
+.sf-weekly-reward-stamp { display: grid; width: 42px; height: 42px; flex: 0 0 auto; place-items: center; border-radius: 14px; background: linear-gradient(145deg,#fff1ad,#f7d96c); box-shadow: 0 4px 12px rgba(171,129,36,.16); font-size: 1.4rem; }
+@keyframes sf-weekly-reveal { 0% { opacity: .35; transform: translateY(8px) scale(.97); } 65% { transform: translateY(-2px) scale(1.015); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes sf-weekly-shine { from { transform: translateX(-45%) rotate(0deg); } to { transform: translateX(45%) rotate(0deg); } }
 .sf-podium-card .sf-podium-name small { color: #96752c; font-weight: 750; }
 .sf-rainbow-frame {
   border: 4px solid transparent !important;
@@ -3758,6 +3774,7 @@ html {
 }
 @media (prefers-reduced-motion: reduce) {
   .sf-profile-hero::before, .sf-rainbow-frame, .sf-avatar-pet-rare, .sf-podium-pet-rare, .sf-plot-rare .sf-plot-icon, .sf-roaming-animal, .sf-pasture-cloud, .sf-roaming-companion, .sf-weather-layer, .sf-pasture-land::before, .sf-pasture-land::after, .sf-farm-scene.sf-action-success { animation: none !important; }
+  .sf-weekly-reveal, .sf-weekly-reveal::after { animation: none !important; }
 }
 
 .sf-farm-page:not(.an) {

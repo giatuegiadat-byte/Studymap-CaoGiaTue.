@@ -71,10 +71,10 @@ const LIMITED_REWARDS = {
   "top-dragon": { maximum: 30, season: "2026-27", kind: "pet", value: "top-dragon" }
 };
 const WEEKLY_REWARD_ROTATION = [
-  { topSeed: "dragon-fruit", otherSeed: "carrot", egg: "transcendent-egg" },
-  { topSeed: "mushroom", otherSeed: "strawberry", egg: "legendary-egg" },
-  { topSeed: "sugar-apple", otherSeed: "blueberry", egg: "mythical-egg" },
-  { topSeed: "mango", otherSeed: "tomato", egg: "divine-egg" }
+  { topSeed: "trinity-fruit", secondSeed: "giant-pinecone", thirdSeed: "grape", egg: "transcendent-egg", secondEgg: "mythical-egg" },
+  { topSeed: "crimson-thorn", secondSeed: "sugar-apple", thirdSeed: "mango", egg: "transcendent-egg", secondEgg: "divine-egg" },
+  { topSeed: "great-pumpkin", secondSeed: "ember-lily", thirdSeed: "cacao", egg: "transcendent-egg", secondEgg: "mythical-egg" },
+  { topSeed: "zebrazinkle", secondSeed: "beanstalk", thirdSeed: "pepper", egg: "transcendent-egg", secondEgg: "divine-egg" }
 ];
 const WEEKLY_MYSTERY_PETS = ["top-dragon", "owl", "fox", "moon-cat", "season-pet"];
 const DAILY_REWARD_LIMITS = { answer: { gems: 1, points: 2 }, lesson: { gems: 5, points: 10, max: 3 } };
@@ -304,6 +304,15 @@ function weeklyRewardFor(key) {
   const weekNumber = Math.floor(Date.parse(`${key}T00:00:00.000Z`) / (7 * 24 * 60 * 60 * 1000));
   const index = ((weekNumber % WEEKLY_REWARD_ROTATION.length) + WEEKLY_REWARD_ROTATION.length) % WEEKLY_REWARD_ROTATION.length;
   return WEEKLY_REWARD_ROTATION[index];
+}
+
+function weeklyRewardForRank(key, rank) {
+  if (![1, 2, 3].includes(rank)) return null;
+  const reward = weeklyRewardFor(key);
+  return {
+    seed: rank === 1 ? reward.topSeed : rank === 2 ? reward.secondSeed : reward.thirdSeed,
+    egg: rank === 1 ? reward.egg : rank === 2 ? reward.secondEgg : ""
+  };
 }
 
 function selectWeeklyMysteryPet(key, owned, ownedItemIds, petCapacityAvailable, topPetAvailable) {
@@ -544,14 +553,24 @@ function farmState(value) {
     if (!crop) return null;
     const seedId = SEEDS_BY_ID.has(crop.seedId) ? crop.seedId
       : crop.kind === "rare" ? "dragon-fruit" : crop.kind === "common" ? "carrot" : "";
-    return seedId ? {
+    if (!seedId) return null;
+    const seed = SEEDS_BY_ID.get(seedId);
+    const harvestCount = Math.max(0, Math.floor(Number(crop.harvestCount) || 0));
+    if (seed.harvest !== "multiple" && harvestCount >= seed.harvestLimit) return null;
+    const recoveringAfterCycle = seed.harvest === "multiple" && harvestCount >= seed.harvestLimit;
+    const cropGrowMs = Number(crop.growMs);
+    return {
       seedId,
       kind: crop.kind === "rare" ? "rare" : "common",
-      plantedAt: timestamp(crop.plantedAt),
+      plantedAt: timestamp(recoveringAfterCycle ? crop.lastHarvestAt || crop.plantedAt : crop.plantedAt),
       wateredAt: timestamp(crop.wateredAt),
       lastSeedAt: timestamp(crop.lastSeedAt || crop.plantedAt),
+      harvestCount: recoveringAfterCycle ? 0 : Math.min(seed.harvestLimit, harvestCount),
+      ...((recoveringAfterCycle || cropGrowMs >= seed.regrowMs)
+        ? { growMs: seed.regrowMs }
+        : {}),
       ...(Number.isFinite(Number(crop.lastHarvestAt)) ? { lastHarvestAt: timestamp(crop.lastHarvestAt) } : {})
-    } : null;
+    };
   });
   const produceIds = [...FARM_CATALOG.seeds.map((seed) => seed.id), ...Object.keys(FARM_PRODUCE_PRICES)];
   const produce = Object.fromEntries(produceIds.map((id) => [
@@ -1038,20 +1057,27 @@ async function handler(req, res) {
       if (!moderation.allowed) {
         return json(res, 422, { error: "Tên hiển thị chưa phù hợp, hãy chọn tên văn minh hơn nhé." });
       }
-      if (!(profile.owned || ["default"]).includes(avatar)
-        || (pet && !BASIC_PETS.has(pet) && !(profile.owned || []).includes(pet))) {
-        return json(res, 403, { error: "Bạn chưa mở khóa vật phẩm này." });
-      }
-      const updated = {
-        ...profile,
-        displayName,
-        displayNameModerationVersion: DISPLAY_NAME_MODERATION_VERSION,
-        grade,
-        avatar,
-        pet,
-        updatedAt: FieldValue.serverTimestamp()
-      };
-      await profileRef.set(normalizeStudyProfile(updated));
+      const updateResult = await db.runTransaction(async (transaction) => {
+        const currentSnapshot = await transaction.get(profileRef);
+        const current = normalizeStudyProfile(currentSnapshot.exists ? currentSnapshot.data() : storedProfile);
+        if (!(current.owned || ["default"]).includes(avatar)
+          || (pet && !BASIC_PETS.has(pet) && !(current.owned || []).includes(pet))) {
+          return { error: "Bạn chưa mở khóa vật phẩm này." };
+        }
+        const updated = {
+          ...current,
+          displayName,
+          displayNameModerationVersion: DISPLAY_NAME_MODERATION_VERSION,
+          grade,
+          avatar,
+          pet,
+          updatedAt: FieldValue.serverTimestamp()
+        };
+        transaction.set(profileRef, normalizeStudyProfile(updated));
+        return { profile: updated };
+      });
+      if (updateResult.error) return json(res, 403, { error: updateResult.error });
+      const updated = updateResult.profile;
       await updateLeaderboard(db, uid, updated);
       return json(res, 200, { profile: { ...updated, createdAt: undefined, updatedAt: undefined } });
     }
@@ -1312,8 +1338,9 @@ async function handler(req, res) {
       const petOwnedRefs = WEEKLY_MYSTERY_PETS.map((petId) => db.collection("studyOwnedItems").doc(`${uid}_${petId}`));
       const topPetReward = LIMITED_REWARDS["top-dragon"];
       const topPetSeasonRef = db.collection("studyLimitedRewards").doc(`${topPetReward.season}_top-dragon`);
-      const [claimSnapshot, topPetSeason, ...petOwnedSnapshots] = await Promise.all([
-        claimRef.get(), topPetSeasonRef.get(), ...petOwnedRefs.map((ref) => ref.get())
+      const farmRef = db.collection("studyFarms").doc(uid);
+      const [claimSnapshot, topPetSeason, farmSnapshot, ...petOwnedSnapshots] = await Promise.all([
+        claimRef.get(), topPetSeasonRef.get(), farmRef.get(), ...petOwnedRefs.map((ref) => ref.get())
       ]);
       const topPetAvailable = (Number(topPetSeason.data()?.claimed) || 0) < topPetReward.maximum;
       const petOwnedIds = new Set(petOwnedSnapshots.flatMap((snapshot, index) => snapshot.exists ? [WEEKLY_MYSTERY_PETS[index]] : []));
@@ -1325,27 +1352,45 @@ async function handler(req, res) {
         petCapacityAvailable,
         topPetAvailable
       );
-      const weeklyReward = weeklyRewardFor(requestedWeek);
-      const award = rank ? (rank === 1 ? weeklyReward.topSeed : weeklyReward.otherSeed) : "";
+      const rankReward = weeklyRewardForRank(requestedWeek, rank);
+      const award = rankReward?.seed || "";
       if (action === "weekly-reward-status") {
         const claimedReward = claimSnapshot.exists ? claimSnapshot.data() : {};
+        const statusRank = claimSnapshot.exists ? Number(claimedReward.rank) || rank : rank;
+        const statusGrade = claimSnapshot.exists ? claimedReward.grade || grade : grade;
+        const statusPoints = claimSnapshot.exists
+          ? Number(claimedReward.points) || 0
+          : ranked.docs[rank - 1]?.data()?.points || 0;
+        const farmStateForClaim = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
+        const blockedReason = !claimSnapshot.exists && rankReward
+          ? farmStateForClaim.seeds[rankReward.seed] >= 99
+            ? "Túi hạt giống tương ứng đã đầy. Hãy gieo bớt rồi nhận quà nhé."
+            : rankReward.egg && (Number(farmStateForClaim.eggs[rankReward.egg]) || 0) >= 20
+              ? "Kho trứng đã đầy. Hãy ấp một quả trước khi nhận quà nhé."
+              : ""
+          : "";
         return json(res, 200, {
           week: requestedWeek,
-          rank: rank || null,
+          rank: statusRank || null,
           award: claimSnapshot.exists ? claimedReward.award : award,
+          egg: claimSnapshot.exists ? claimedReward.egg || "" : rankReward?.egg || "",
           claimed: claimSnapshot.exists,
           petAwarded: Boolean(claimedReward.petAwarded),
           petOwned: Boolean(claimedReward.petAwarded),
+          petAwardId: claimedReward.petAwardId || "",
+          rainbowUnlocked: Boolean(claimedReward.rainbowUnlocked),
           petCapacityAvailable,
           petAvailable: !claimSnapshot.exists && rank === 1 && Boolean(mysteryPetId),
           eggAwarded: Boolean(claimedReward.eggAwarded ?? claimedReward.premiumEggAwarded),
           premiumEggAwarded: Boolean(claimedReward.premiumEggAwarded),
-          points: ranked.docs[rank - 1]?.data()?.points || 0
+          points: statusPoints,
+          grade: statusGrade,
+          canClaim: !blockedReason,
+          blockedReason
         });
       }
       if (!rank || rank > 3) return json(res, 403, { error: "Tuần trước bạn chưa nằm trong Top 3 khối. Cùng cố gắng cho tuần này nhé!" });
       if (claimSnapshot.exists) return json(res, 409, { error: "Phần thưởng tuần này đã được nhận rồi." });
-      const farmRef = db.collection("studyFarms").doc(uid);
       const awardResult = await db.runTransaction(async (transaction) => {
         const [farmSnapshot, currentProfile, existingClaim, topPetSeason, ...currentPetOwned] = await Promise.all([
           transaction.get(farmRef), transaction.get(profileRef), transaction.get(claimRef),
@@ -1353,10 +1398,10 @@ async function handler(req, res) {
         ]);
         if (existingClaim.exists) return { error: "Phần thưởng tuần này đã được nhận rồi." };
         const state = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
-        const seedType = rank === 1 ? weeklyReward.topSeed : weeklyReward.otherSeed;
+        const seedType = rankReward.seed;
         const seedLimit = 99;
         if (state.seeds[seedType] >= seedLimit) return { error: "Túi hạt giống tương ứng đã đầy. Hãy gieo bớt rồi nhận quà nhé." };
-        const eggType = rank === 1 ? weeklyReward.egg : "";
+        const eggType = rankReward.egg;
         if (eggType && (Number(state.eggs[eggType]) || 0) >= 20) {
           return { error: "Kho trứng đã đầy. Hãy ấp một quả trước khi nhận quà nhé." };
         }
@@ -1423,13 +1468,23 @@ async function handler(req, res) {
           award: seedType,
           egg: eggType,
           petAwarded: petGranted,
+          petAwardId: mysteryPetId,
           eggAwarded,
           premiumEggAwarded: eggType === "transcendent-egg",
+          rainbowUnlocked,
           week: requestedWeek,
           points: ranked.docs[rank - 1].data().points,
           createdAt: FieldValue.serverTimestamp()
         });
-        return { farm: state, profile: updatedProfile, rainbowUnlocked, petGranted, eggAwarded, premiumEggAwarded: eggType === "transcendent-egg" };
+        return {
+          farm: state,
+          profile: updatedProfile,
+          rainbowUnlocked,
+          petGranted,
+          petAwardId: mysteryPetId,
+          eggAwarded,
+          premiumEggAwarded: eggType === "transcendent-egg"
+        };
       });
       if (awardResult.error) return json(res, 409, { error: awardResult.error });
       if (awardResult.rainbowUnlocked || awardResult.petGranted) await updateLeaderboard(db, uid, awardResult.profile);
@@ -1438,7 +1493,9 @@ async function handler(req, res) {
         profile: { frame: awardResult.profile.frame || "", owned: awardResult.profile.owned || ["default"] },
         rank,
         award,
+        egg: rankReward.egg,
         petGranted: awardResult.petGranted,
+        petAwardId: awardResult.petAwardId,
         eggAwarded: awardResult.eggAwarded,
         premiumEggAwarded: awardResult.premiumEggAwarded,
         rainbowUnlocked: awardResult.rainbowUnlocked
@@ -1789,6 +1846,9 @@ async function handler(req, res) {
           if (!Number.isInteger(Number(req.body.slot)) || slot < 0 || slot >= 6 || !state.plots[slot]) {
             return { error: "Không có cây ở ô đất này." };
           }
+          if (FARM_CATALOG.isCropExhausted(state.plots[slot], SEEDS_BY_ID.get(state.plots[slot].seedId))) {
+            return { error: "Cây đã thu hoạch hết trái; cây vẫn được giữ lại trong ô đất." };
+          }
           state.plots[slot] = { ...state.plots[slot], wateredAt: now };
         } else if (operation === "harvest") {
           const slot = Math.floor(Number(req.body.slot));
@@ -1798,14 +1858,35 @@ async function handler(req, res) {
           const crop = state.plots[slot];
           if (!crop) return { error: "Ô đất này chưa có cây." };
           const seed = SEEDS_BY_ID.get(crop.seedId);
-          const growTime = seed?.growMs || (crop.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000);
-          if (now - crop.plantedAt < growTime) return { error: "Cây vẫn đang lớn, mình chờ thêm một chút nhé." };
+          if (FARM_CATALOG.isCropExhausted(crop, seed)) {
+            return { error: "Cây đã thu hoạch hết trái; cây vẫn được giữ lại trong ô đất." };
+          }
+          if (now - crop.plantedAt < (Number(crop.growMs) || seed?.growMs || (crop.kind === "rare" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000))) {
+            return { error: "Cây vẫn đang lớn, mình chờ thêm một chút nhé." };
+          }
           if (!crop.wateredAt) return { error: "Cây cần được tưới trước khi thu hoạch." };
           const produceId = seed?.id || (crop.kind === "rare" ? "dragon-fruit" : "carrot");
+          if ((Number(state.produce[produceId]) || 0) >= 999) {
+            return { error: "Kho nông sản này đã đầy, hãy bán bớt trước khi thu hoạch." };
+          }
           state.produce[produceId] = Math.min(999, (Number(state.produce[produceId]) || 0) + 1);
-          state.plots[slot] = seed?.harvest === "multiple"
-            ? { ...crop, plantedAt: now, wateredAt: 0, lastHarvestAt: now }
-            : null;
+          state.plots[slot] = FARM_CATALOG.nextCropAfterHarvest(crop, seed, now);
+        } else if (operation === "harvest-all") {
+          const harvestResult = FARM_CATALOG.harvestReadyCrops(state.plots, state.produce, now);
+          if (!harvestResult.harvestedCount) {
+            return { error: "Chưa có cây nào đủ điều kiện thu hoạch tất cả." };
+          }
+          const profileRef = db.collection("studyProfiles").doc(uid);
+          const profileSnapshot = await transaction.get(profileRef);
+          const currentProfile = profileSnapshot.exists ? profileSnapshot.data() : profile;
+          const gems = currentGemBalance(currentProfile.gems);
+          if (gems < FARM_CATALOG.bulkHarvestCost) {
+            return { error: `Cần ${FARM_CATALOG.bulkHarvestCost} 💎 để thu hoạch tất cả.` };
+          }
+          updatedGems = gems - FARM_CATALOG.bulkHarvestCost;
+          patchStudyProfile(transaction, profileRef, currentProfile, { gems: updatedGems });
+          state.plots = harvestResult.plots;
+          state.produce = harvestResult.produce;
         } else if (operation === "buy-animal") {
           const kind = String(req.body.kind || "");
           const animal = ANIMAL_TYPES[kind];
@@ -1887,5 +1968,8 @@ handler.authenticate = async (req) => {
 };
 handler.saveResourceHearts = saveResourceHearts;
 handler.farmState = farmState;
+handler.weeklyRewardForRank = weeklyRewardForRank;
+handler.weekKey = weekKey;
+handler.priorWeekKey = priorWeekKey;
 
 module.exports = handler;

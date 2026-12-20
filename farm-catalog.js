@@ -13,6 +13,17 @@
     prismatic: { label: "Prismatic", color: "#49b8bb", sellGems: 500 },
     transcendent: { label: "Transcendent", color: "#d95161", sellGems: 1000 }
   };
+  const SEED_PRICES_BY_RARITY = {
+    common: { buy: 5, sell: 1 },
+    uncommon: { buy: 8, sell: 1 },
+    rare: { buy: 14, sell: 2 },
+    legendary: { buy: 22, sell: 4 },
+    mythical: { buy: 38, sell: 6 },
+    divine: { buy: 65, sell: 10 },
+    prismatic: { buy: 110, sell: 18 },
+    transcendent: { buy: 180, sell: 30 }
+  };
+  const BULK_HARVEST_COST = 10;
 
   const seedRows = [
     ["carrot", "Cà rốt", "🥕", "common", 10, "single", "10", "Cây cơ bản, lớn nhanh; Bunny yêu thích."],
@@ -62,13 +73,50 @@
 
   const seeds = seedRows.map(([id, name, icon, rarity, sheckles, harvest, source, description], index) => ({
     id, name, icon, rarity, sheckles, harvest, source, description,
-    price: Math.max(1, Math.ceil(sheckles / 1000000)),
-    sellGems: ({ common: 1, uncommon: 2, rare: 4, legendary: 8, mythical: 16, divine: 30, prismatic: 60, transcendent: 100 }[rarity] || 1),
+    price: SEED_PRICES_BY_RARITY[rarity]?.buy || 1,
+    sellGems: SEED_PRICES_BY_RARITY[rarity]?.sell || 1,
+    harvestLimit: harvest === "multiple" ? 2 : 1,
     growMs: ({ common: 45, uncommon: 90, rare: 180, legendary: 300, mythical: 480, divine: 720, prismatic: 900, transcendent: 1200 }[rarity] || 720) * 1000,
+    regrowMs: 4 * 60 * 1000,
     sell: Math.max(1, Math.floor(Math.max(1, Math.ceil(sheckles / 1000000)) * (harvest === "multiple" ? 0.12 : 0.18))),
     effectHue: Math.round(index * 137.508 % 360),
     effectDuration: `${2.8 + (index % 9) * 0.37}s`
   }));
+
+  function isCropExhausted(crop, seed) {
+    return !crop || !seed || Math.max(0, Math.floor(Number(crop.harvestCount) || 0)) >= seed.harvestLimit;
+  }
+
+  function canHarvestCrop(crop, seed, now, produce) {
+    return !isCropExhausted(crop, seed)
+      && Number(now) - Number(crop.plantedAt) >= (Number(crop.growMs) || seed.growMs)
+      && Number(crop.wateredAt) > 0
+      && (!produce || (Number(produce[seed.id]) || 0) < 999);
+  }
+
+  function nextCropAfterHarvest(crop, seed, now) {
+    if (!crop || !seed || isCropExhausted(crop, seed)) return crop;
+    if (seed.harvest !== "multiple") return null;
+    const harvestCount = Math.max(0, Math.floor(Number(crop.harvestCount) || 0)) + 1;
+    if (harvestCount >= seed.harvestLimit) {
+      return { ...crop, plantedAt: now, wateredAt: 0, lastHarvestAt: now, harvestCount: 0, growMs: seed.regrowMs };
+    }
+    return { ...crop, plantedAt: now, wateredAt: 0, lastHarvestAt: now, harvestCount };
+  }
+
+  function harvestReadyCrops(plots, produce, now) {
+    const nextPlots = plots.slice();
+    const nextProduce = { ...produce };
+    let harvestedCount = 0;
+    nextPlots.forEach((crop, slot) => {
+      const seed = seeds.find((item) => item.id === crop?.seedId);
+      if (!canHarvestCrop(crop, seed, now, nextProduce)) return;
+      nextProduce[seed.id] = Math.min(999, (Number(nextProduce[seed.id]) || 0) + 1);
+      nextPlots[slot] = nextCropAfterHarvest(crop, seed, now);
+      harvestedCount += 1;
+    });
+    return { plots: nextPlots, produce: nextProduce, harvestedCount };
+  }
 
   const petRows = {
     common: [
@@ -410,6 +458,11 @@
   return Object.freeze({
     rarities: RARITIES,
     seeds,
+    bulkHarvestCost: BULK_HARVEST_COST,
+    isCropExhausted,
+    canHarvestCrop,
+    nextCropAfterHarvest,
+    harvestReadyCrops,
     pets,
     eggs,
     normalizeIncubatingEgg,
