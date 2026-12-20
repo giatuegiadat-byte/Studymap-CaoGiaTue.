@@ -76,3 +76,35 @@ test("farm compaction preserves game state and migrates crop regrowth without lo
   assert.equal(Object.hasOwn(compacted.pets[0], "legacyPayload"), false);
   assert.ok(Buffer.byteLength(JSON.stringify(compacted)) < 100_000);
 });
+
+test("farm state keeps the full pet collection while migrating only ten pets into the garden", () => {
+  const source = {
+    pets: Array.from({ length: 12 }, (_, index) => ({
+      instanceId: `pet-${index + 1}`,
+      kind: "dog",
+      age: 1,
+      happiness: 100
+    }))
+  };
+
+  const compacted = handler.farmState(source);
+
+  assert.equal(compacted.pets.length, 12);
+  assert.deepEqual(compacted.gardenPetIds, Array.from({ length: 10 }, (_, index) => `pet-${index + 1}`));
+});
+
+test("farm state validates and caps explicitly placed garden pets", () => {
+  const source = {
+    pets: Array.from({ length: 12 }, (_, index) => ({
+      instanceId: `pet-${index + 1}`,
+      kind: "dog",
+      age: 1,
+      happiness: 100
+    })),
+    gardenPetIds: ["pet-12", "pet-12", "missing-pet", "pet-11", ...Array.from({ length: 10 }, (_, index) => `pet-${index + 1}`)]
+  };
+
+  const compacted = handler.farmState(source);
+
+  assert.deepEqual(compacted.gardenPetIds, ["pet-12", "pet-11", ...Array.from({ length: 8 }, (_, index) => `pet-${index + 1}`)]);
+});

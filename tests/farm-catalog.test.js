@@ -105,6 +105,20 @@ test("seed prices scale by rarity and first-cycle crop returns stay below purcha
   }
 });
 
+test("weekly reward pets have rarity values but cannot hatch from regular eggs", () => {
+  const weeklyPets = [
+    "firefly", "koi", "red-panda", "cloud-rabbit", "crystal-fox", "star-deer",
+    "moon-moth", "coral-otter", "moon-cat", "season-pet", "top-dragon"
+  ];
+  for (const id of weeklyPets) {
+    const pet = FARM_CATALOG.pets.find((candidate) => candidate.id === id);
+    assert.ok(pet, `${id} must exist in the catalog`);
+    assert.equal(pet.leaderboardOnly, true);
+    assert.ok(pet.sellGems > 0);
+    assert.ok(FARM_CATALOG.eggs.every((egg) => !egg.petIds.includes(id)), `${id} must stay exclusive to leaderboard rewards`);
+  }
+});
+
 test("single-harvest crops disappear while multi-harvest crops regrow on a longer cycle", () => {
   const seed = FARM_CATALOG.seeds.find(({ id }) => id === "strawberry");
   const firstCrop = { seedId: seed.id, plantedAt: 100, wateredAt: 50, harvestCount: 0 };

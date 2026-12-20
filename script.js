@@ -187,7 +187,9 @@ function setPetCompanion(state, mood = "ready", message = "") {
   }
   document.getElementById("pet-companion-face").textContent = {
     cat:"🐱", dog:"🐶", rabbit:"🐰", dragon:"🐲", robot:"🤖",
-    owl:"🦉", fox:"🦊", "moon-cat":"🐈‍⬛", "season-pet":"🦄", "top-dragon":"🐉✨"
+    owl:"🦉", fox:"🦊", "moon-cat":"🐈‍⬛", "season-pet":"🦄", "top-dragon":"🐉✨",
+    firefly:"✨", koi:"🐟", "red-panda":"🦝", "cloud-rabbit":"☁️🐇",
+    "crystal-fox":"💎🦊", "star-deer":"🌟🦌", "moon-moth":"🌙🦋", "coral-otter":"🪸🦦"
   }[state.pet] || "🐱";
   companion.classList.remove("pet-vui", "pet-an", "pet-sai", "pet-no");
   void companion.offsetWidth;
@@ -914,14 +916,12 @@ async function napTienDoFirebase(user) {
 
   baiLamCaNhan = docLuuTru(khoaBaiLamHienTai(), []);
   renderChuoiHoc(readChuoiHoc());
-  const canClaimDailyLoginReward = moPopupPetNeuCan(user);
+  moPopupPetNeuCan(user);
   capNhatTrangThaiTaiKhoan(`Đã đăng nhập: ${user.displayName || user.email}. Lịch sử bài làm được lưu trên thiết bị này.`);
   veLoTrinhCaNhan(Array.isArray(baiLamCaNhan) ? baiLamCaNhan : []);
   await window.studyMapFeatures?.setUser(user);
   if (theHeTaiKhoan !== taiKhoanNapTheHe) return;
-  if (canClaimDailyLoginReward) {
-    await window.studyMapFeatures?.claimDailyLoginReward?.();
-  }
+  await window.studyMapFeatures?.claimDailyLoginReward?.();
 }
 
 async function khoiTaoFirebase() {
@@ -976,7 +976,10 @@ window.studyMapApp = {
     state.pet = pet || "";
     state.petName = {
       cat: "Mèo", dog: "Cún", rabbit: "Thỏ", dragon: "Rồng", robot: "Robot",
-      owl: "Cú học giả", fox: "Cáo tinh anh", "moon-cat": "Mèo ánh trăng", "season-pet": "Pet mùa giải", "top-dragon": "Long Vân vinh danh"
+      owl: "Cú học giả", fox: "Cáo tinh anh", "moon-cat": "Mèo ánh trăng", "season-pet": "Pet mùa giải", "top-dragon": "Long Vân vinh danh",
+      firefly: "Đom đóm ngọc", koi: "Cá Koi ánh trăng", "red-panda": "Gấu trúc đỏ",
+      "cloud-rabbit": "Thỏ mây", "crystal-fox": "Cáo pha lê", "star-deer": "Hươu sao",
+      "moon-moth": "Bướm đêm ánh trăng", "coral-otter": "Rái cá san hô"
     }[state.pet] || "";
     saveChuoiHoc(state);
     renderChuoiHoc(state);

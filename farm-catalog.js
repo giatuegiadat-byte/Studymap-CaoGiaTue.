@@ -57,6 +57,18 @@
     ["great-pumpkin", "Đại bí ngô", "🎃", "transcendent", 15000000000, "multiple", "15.000.000.000", "Có thể tạo đột biến Ghostly."],
     ["zebrazinkle", "Cây ngựa vằn", "🦓", "transcendent", 20000000000, "multiple", "20.000.000.000", "Cây sọc trắng đen bậc cao."],
     ["trinity-fruit", "Quả Tam Hợp", "🍍", "transcendent", 100000000000, "multiple", "100.000.000.000", "Có thể ban đột biến Safari ngẫu nhiên."],
+    ["cosmic-peach", "Đào Ngân Hà", "🌌", "transcendent", 12000000000, "multiple", "Sự kiện", "Đào phát sáng với những đốm sao li ti."],
+    ["aurora-orchid", "Lan Cực Quang", "🌠", "transcendent", 18000000000, "multiple", "Sự kiện", "Cánh hoa đổi màu như dải cực quang."],
+    ["thunder-melon", "Dưa Sấm", "⚡", "transcendent", 22000000000, "multiple", "Sự kiện", "Quả dưa mang sắc vàng và năng lượng sấm."],
+    ["nebula-berry", "Việt Quất Tinh Vân", "🪐", "transcendent", 28000000000, "multiple", "Sự kiện", "Chùm quả tím lấp lánh như tinh vân."],
+    ["crystal-lotus", "Sen Pha Lê", "💎", "prismatic", 38000000, "multiple", "Sự kiện", "Hoa sen trong veo, tỏa ánh sáng dịu."],
+    ["moonberry", "Nguyệt Quả", "🌙", "prismatic", 45000000, "multiple", "Sự kiện", "Quả mọng phát sáng vào ban đêm."],
+    ["sky-fern", "Dương Xỉ Mây", "☁️", "prismatic", 60000000, "multiple", "Sự kiện", "Tán lá mềm nhẹ như những cụm mây."],
+    ["aurora-berry", "Mâm Xôi Cực Quang", "🌈", "prismatic", 72000000, "multiple", "Sự kiện", "Quả mọng đổi sắc theo ánh sáng."],
+    ["lotus", "Hoa Sen", "🪷", "divine", 2800000, "multiple", "2.800.000", "Hoa nước thanh khiết, cho nhiều đợt thu hoạch."],
+    ["lavender", "Oải Hương", "💜", "divine", 1200000, "multiple", "1.200.000", "Cụm hoa thơm dịu, thường xuất hiện trong vườn mát."],
+    ["yuzu", "Thanh Yên", "🍋", "divine", 4000000, "multiple", "4.000.000", "Cây họ cam quýt cho quả thơm và chua nhẹ."],
+    ["saffron-crocus", "Hoa Nghệ Tây", "🌷", "divine", 5000000, "single", "5.000.000", "Hoa quý với nhụy đỏ cam nổi bật."],
     ["weeping-branch", "Cành than khóc", "🌿", "divine", 25000000, "multiple", "Sự kiện", "Có thể tạo đột biến Desolate."],
     ["bonanza-bloom", "Hoa Bonanza", "🌸", "divine", 25000000, "multiple", "Sự kiện", "Hỗ trợ giảm thời gian ấp trứng."],
     ["firework-fern", "Dương xỉ pháo hoa", "🎆", "divine", 25000000, "multiple", "Sự kiện", "Pháo hoa giúp cây quanh đó lớn nhanh."],
@@ -133,6 +145,8 @@
       ["pumpkin-rat", "Pumpkin Rat", "🐀", "Tương tác với cây họ bí.", "value"]
     ],
     uncommon: [
+      ["firefly", "Đom đóm ngọc", "✨", "Tỏa ánh sáng dịu trong khu vườn.", "growth", true],
+      ["cloud-rabbit", "Thỏ mây", "☁️🐇", "Nhẹ nhàng bay qua những luống cây.", "growth", true],
       ["black-bunny", "Black Bunny", "🐇", "Tăng giá trị thu hoạch Cà rốt.", "value"],
       ["cat", "Cat", "🐱", "Khi nghỉ ngơi, giúp quả mới mọc to hơn.", "value"],
       ["chicken", "Chicken", "🐔", "Tăng tốc độ ấp trứng.", "hatch"],
@@ -144,6 +158,9 @@
       ["goat", "Goat", "🐐", "Ăn cỏ và tạo phần thưởng nhỏ.", "gems"]
     ],
     rare: [
+      ["koi", "Cá Koi ánh trăng", "🐟", "Vảy cá lấp lánh như ánh trăng trên mặt nước.", "value", true],
+      ["red-panda", "Gấu trúc đỏ", "🦝", "Bạn đồng hành tinh nghịch của khu vườn.", "yield", true],
+      ["moon-moth", "Bướm đêm ánh trăng", "🌙🦋", "Đôi cánh phát sáng trong đêm.", "growth", true],
       ["orange-tabby", "Orange Tabby", "🐈", "Khi nghỉ, giúp quả mới mọc lớn hơn.", "value"],
       ["spotted-deer", "Spotted Deer", "🦌", "Tăng cơ hội giữ quả Berry sau thu hoạch.", "yield"],
       ["pig", "Pig", "🐖", "Tăng cơ hội xuất hiện biến thể quả.", "value"],
@@ -160,6 +177,8 @@
       ["ostrich", "Ostrich", "🪶", "Trứng nở ra Pet có tuổi khởi đầu cao hơn.", "hatch"]
     ],
     legendary: [
+      ["crystal-fox", "Cáo pha lê", "💎🦊", "Bộ lông trong suốt phản chiếu ánh sáng.", "value", true],
+      ["coral-otter", "Rái cá san hô", "🪸🦦", "Bơi lội giữa những nhánh san hô rực rỡ.", "yield", true],
       ["cow", "Cow", "🐄", "Tăng tốc độ phát triển cây.", "growth"],
       ["silver-monkey", "Silver Monkey", "🐒", "Tăng cơ hội nhân đôi nông sản.", "yield"],
       ["sea-otter", "Sea Otter", "🦦", "Tưới cây xung quanh và giúp cây lớn nhanh.", "growth"],
@@ -182,6 +201,7 @@
       ["panda", "Panda", "🐼", "Ăn Tre và tăng giá trị bán.", "value"]
     ],
     mythical: [
+      ["star-deer", "Hươu sao", "🌟🦌", "Gạc tỏa sáng như bầu trời đầy sao.", "growth", true],
       ["red-giant-ant", "Red Giant Ant", "🐜", "Tăng cơ hội nhân đôi nông sản.", "yield"],
       ["red-fox", "Red Fox", "🦊", "Có thể tìm hạt giống hiếm.", "seed"],
       ["giant-ant", "Giant Ant", "🐜", "Tăng sản lượng khi thu hoạch.", "yield"],
@@ -194,6 +214,8 @@
       ["mimic-octopus", "Mimic Octopus", "🐙", "Sao chép kỹ năng của Pet khác.", "growth"]
     ],
     divine: [
+      ["moon-cat", "Mèo ánh trăng", "🐈‍⬛", "Người bạn bí ẩn dưới ánh trăng.", "value", true],
+      ["season-pet", "Pet mùa giải", "🦄", "Bạn đồng hành đặc biệt của cuộc đua tuần.", "growth", true],
       ["dragonfly", "Dragonfly", "🪰", "Có cơ hội tạo biến thể Gold giá trị cao.", "value"],
       ["raccoon", "Raccoon", "🦝", "Có thể tìm nông sản quý.", "yield"],
       ["night-owl", "Night Owl", "🦉", "Tăng kinh nghiệm cho Pet đang trang bị.", "xp"],
@@ -203,11 +225,14 @@
       ["kitsune", "Kitsune", "🦊", "Lan truyền biến thể giữa các cây.", "value"],
       ["t-rex", "T-Rex", "🦖", "Lan truyền biến thể giữa các cây.", "value"],
       ["spinosaurus", "Spinosaurus", "🦕", "Lan truyền biến thể giữa các cây.", "value"]
+    ],
+    transcendent: [
+      ["top-dragon", "Long Vân vinh danh", "🐉✨", "Pet vinh danh đặc biệt từ bảng xếp hạng tuần.", "value", true]
     ]
   };
 
-  const pets = Object.entries(petRows).flatMap(([rarity, rows]) => rows.map(([id, name, icon, ability, effect]) => ({
-    id, name, icon, rarity, ability, effect,
+  const pets = Object.entries(petRows).flatMap(([rarity, rows]) => rows.map(([id, name, icon, ability, effect, leaderboardOnly]) => ({
+    id, name, icon, rarity, ability, effect, leaderboardOnly: leaderboardOnly === true,
     sellGems: RARITIES[rarity]?.sellGems || 1
   })));
   const eggs = Object.entries(RARITIES)
@@ -220,7 +245,7 @@
     price: data.eggCost,
     hatchMs: data.hatchMs,
     sellGems: data.sellGems,
-    petIds: pets.filter((pet) => pet.rarity === rarity).map((pet) => pet.id)
+    petIds: pets.filter((pet) => pet.rarity === rarity && !pet.leaderboardOnly).map((pet) => pet.id)
   }));
   eggs.push({
     id: "transcendent-egg",
@@ -231,7 +256,7 @@
     leaderboardOnly: true,
     hatchMs: 4 * 60 * 60 * 1000,
     sellGems: 1000,
-    petIds: pets.filter((pet) => pet.rarity === "divine").map((pet) => pet.id)
+    petIds: pets.filter((pet) => pet.rarity === "divine" && !pet.leaderboardOnly).map((pet) => pet.id)
   });
 
   function normalizeIncubatingEgg(value) {

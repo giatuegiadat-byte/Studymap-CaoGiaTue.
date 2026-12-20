@@ -42,7 +42,7 @@ function createDatabase(initialDocuments = {}) {
   };
 }
 
-test("daily login reward is persisted once and returns the authoritative balance", async () => {
+test("daily login reward grants five gems and refills hearts once per day", async () => {
   const db = createDatabase({ "studyProfiles/user-1": { gems: 0, points: 4 } });
   const profileRef = db.collection("studyProfiles").doc("user-1");
   const timestamp = () => "now";
@@ -50,22 +50,39 @@ test("daily login reward is persisted once and returns the authoritative balance
   const first = await claimDailyLoginReward(db, "user-1", profileRef, {}, "2026-12-13", timestamp);
   const retry = await claimDailyLoginReward(db, "user-1", profileRef, {}, "2026-12-13", timestamp);
 
-  assert.deepEqual(first, { claimed: true, gems: 10 });
-  assert.deepEqual(retry, { claimed: false, gems: 10 });
+  assert.deepEqual(first, { claimed: true, gems: 5, hearts: 5 });
+  assert.deepEqual(retry, { claimed: false, gems: 5, hearts: 5 });
   assert.equal(db.documents.get("studyProfiles/user-1").points, 4);
-  assert.equal(db.documents.get("studyProfiles/user-1").gems, 10);
-  assert.equal(db.documents.get("studyLoginRewards/user-1_2026-12-13").gems, 10);
+  assert.equal(db.documents.get("studyProfiles/user-1").gems, 5);
+  assert.deepEqual(db.documents.get("studyResources/user-1"), { hearts: 5, updatedAt: "now" });
+  assert.equal(db.documents.get("studyLoginRewards/user-1_2026-12-13").gems, 5);
+  assert.equal(db.documents.get("studyLoginRewards/user-1_2026-12-13").hearts, 5);
 });
 
-test("daily login reward caps the balance and does not change it on retries", async () => {
+test("daily login retry preserves hearts already spent after claiming", async () => {
   const db = createDatabase({ "studyProfiles/user-1": { gems: 999_999_995 } });
   const profileRef = db.collection("studyProfiles").doc("user-1");
 
   const first = await claimDailyLoginReward(db, "user-1", profileRef, {}, "2026-12-13", () => null);
+  db.documents.set("studyResources/user-1", { hearts: 2 });
   const retry = await claimDailyLoginReward(db, "user-1", profileRef, {}, "2026-12-13", () => null);
 
-  assert.deepEqual(first, { claimed: true, gems: 1_000_000_000 });
-  assert.deepEqual(retry, { claimed: false, gems: 1_000_000_000 });
+  assert.deepEqual(first, { claimed: true, gems: 1_000_000_000, hearts: 5 });
+  assert.deepEqual(retry, { claimed: false, gems: 1_000_000_000, hearts: 2 });
+});
+
+test("daily login reward can be claimed again on a new day and refills hearts", async () => {
+  const db = createDatabase({
+    "studyProfiles/user-1": { gems: 20 },
+    "studyResources/user-1": { hearts: 1 }
+  });
+  const profileRef = db.collection("studyProfiles").doc("user-1");
+
+  const result = await claimDailyLoginReward(db, "user-1", profileRef, {}, "2026-12-14", () => "tomorrow");
+
+  assert.deepEqual(result, { claimed: true, gems: 25, hearts: 5 });
+  assert.equal(db.documents.get("studyResources/user-1").hearts, 5);
+  assert.ok(db.documents.has("studyLoginRewards/user-1_2026-12-14"));
 });
 
 test("pet welcome reward is granted once after an eligible first pet selection", async () => {

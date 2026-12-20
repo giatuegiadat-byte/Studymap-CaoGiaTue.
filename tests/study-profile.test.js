@@ -49,3 +49,16 @@ test("profile compaction leaves legacy pet reward flags unset", () => {
   assert.equal(Object.hasOwn(compacted, "petSelectionRewardEligible"), false);
   assert.equal(Object.hasOwn(compacted, "petSelectionRewardClaimed"), false);
 });
+
+test("profile compaction preserves valid duplicate pet counts and removes invalid counts", () => {
+  const compacted = normalizeStudyProfile({
+    owned: ["default", "moon-cat"],
+    petCopies: { "moon-cat": 3, invalid_key: 2, "zero-pet": 0, "fraction-pet": 1.5 }
+  });
+
+  assert.deepEqual(compacted.petCopies, { "moon-cat": 3 });
+  assert.equal(needsStudyProfileCompaction({
+    owned: ["default", "moon-cat"],
+    petCopies: { "moon-cat": 3, invalid_key: 2 }
+  }), true);
+});

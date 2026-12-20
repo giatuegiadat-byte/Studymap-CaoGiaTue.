@@ -17,8 +17,27 @@
   };
   const PETS = {
     cat: "🐱", dog: "🐶", rabbit: "🐰", dragon: "🐲", robot: "🤖",
-    owl: "🦉", fox: "🦊", "moon-cat": "🐈‍⬛", "season-pet": "🦄", "top-dragon": "🐉✨"
+    owl: "🦉", fox: "🦊", "moon-cat": "🐈‍⬛", "season-pet": "🦄", "top-dragon": "🐉✨",
+    firefly: "✨", koi: "🐟", "red-panda": "🦝", "cloud-rabbit": "☁️🐇",
+    "crystal-fox": "💎🦊", "star-deer": "🌟🦌", "moon-moth": "🌙🦋", "coral-otter": "🪸🦦"
   };
+  const PET_NAMES = {
+    cat: "Mèo", dog: "Cún", rabbit: "Thỏ", dragon: "Rồng", robot: "Robot",
+    owl: "Cú học giả", fox: "Cáo tinh anh", "moon-cat": "Mèo ánh trăng",
+    "season-pet": "Pet mùa giải", "top-dragon": "Long Vân vinh danh",
+    firefly: "Đom đóm ngọc", koi: "Cá Koi ánh trăng", "red-panda": "Gấu trúc đỏ",
+    "cloud-rabbit": "Thỏ mây", "crystal-fox": "Cáo pha lê", "star-deer": "Hươu sao",
+    "moon-moth": "Bướm đêm ánh trăng", "coral-otter": "Rái cá san hô"
+  };
+  const COLLECTIBLE_PET_IDS = new Set([
+    "owl", "fox", "moon-cat", "season-pet", "top-dragon",
+    "firefly", "koi", "red-panda", "cloud-rabbit", "crystal-fox", "star-deer", "moon-moth", "coral-otter"
+  ]);
+  function petCopies(profile, pet) {
+    const copies = Number(profile.petCopies?.[pet]);
+    if (Number.isInteger(copies) && copies > 0) return copies;
+    return (profile.owned || []).includes(pet) ? 1 : 0;
+  }
   const ANIMALS = {
     chicken: { name: "Gà đẻ trứng", icon: "🐔", product: "egg", sellGems: 2, interval: 30 * 60 * 1000 },
     cow: { name: "Bò sữa", icon: "🐄", product: "milk", sellGems: 4, interval: 2 * 60 * 60 * 1000 },
@@ -654,12 +673,6 @@
         const [current, owned] = await Promise.all([transaction.get(profileRef), transaction.get(ownedRef)]);
         const data2 = current.exists ? current.data() : defaultProfile(uid, currentUser.displayName, "6", 0);
         if (owned.exists) return { error: "Bạn đã sở hữu vật phẩm này.", profile: data2 };
-        const COLLECTIBLE_PETS = new Set(["owl", "fox", "moon-cat", "season-pet", "top-dragon"]);
-        const PET_COLLECTION_LIMIT = 10;
-        if (item.kind === "pet") {
-          const petCount = (data2.owned || []).filter((value) => COLLECTIBLE_PETS.has(value)).length;
-          if (petCount >= PET_COLLECTION_LIMIT) return { error: `Bộ sưu tập đã đủ ${PET_COLLECTION_LIMIT} pet.`, profile: data2 };
-        }
         if ((Number(data2.gems) || 0) < item.cost) return { error: "Chưa đủ kim cương.", profile: data2 };
         const updated = { ...data2, gems: data2.gems - item.cost, owned: [...new Set([...(data2.owned || ["default"]), item.value])] };
         transaction.set(profileRef, updated, { merge: true });
@@ -730,7 +743,7 @@
       plots: Array(6).fill(null),
       animals: [],
       seeds: { carrot: 3 },
-      eggs: {}, incubatingEgg: null, pets: [], equippedPets: [], produce: {},
+      eggs: {}, incubatingEgg: null, pets: [], gardenPetIds: [], equippedPets: [], produce: {},
       weather: "sunny",
       weatherAt: Date.now(),
       version: 3,
@@ -775,6 +788,10 @@
       eggs: value.eggs && typeof value.eggs === "object" ? value.eggs : {},
       incubatingEgg: FARM_CATALOG.normalizeIncubatingEgg(value.incubatingEgg),
       pets: Array.isArray(value.pets) ? value.pets : [],
+      gardenPetIds: Array.isArray(value.gardenPetIds)
+        ? [...new Set(value.gardenPetIds.filter((id) => typeof id === "string"
+          && (Array.isArray(value.pets) ? value.pets : []).some((pet) => pet && pet.instanceId === id)))].slice(0, 10)
+        : (Array.isArray(value.pets) ? value.pets : []).slice(0, 10).map((pet) => pet.instanceId),
       equippedPets: Array.isArray(value.equippedPets) ? value.equippedPets : [],
       produce: value.produce && typeof value.produce === "object" ? value.produce : {},
       version: 3
@@ -865,6 +882,16 @@
         animal.happiness = Math.min(5, (Number(animal.happiness) || 0) + 1);
         animal.lastCareAt = now;
       });
+    } else if (operation === "place-pet") {
+      const instanceId = String(extra.instanceId || "");
+      if (!state.pets.some((item) => item.instanceId === instanceId)) throw new Error("Không tìm thấy pet này trong ba lô.");
+      if (state.gardenPetIds.includes(instanceId)) throw new Error("Pet này đang ở trong vườn.");
+      if (state.gardenPetIds.length >= 10) throw new Error("Vườn đã đủ 10 pet. Hãy cất một bạn vào ba lô trước nhé.");
+      state.gardenPetIds.push(instanceId);
+    } else if (operation === "store-pet") {
+      const instanceId = String(extra.instanceId || "");
+      if (!state.gardenPetIds.includes(instanceId)) throw new Error("Pet này không ở trong vườn.");
+      state.gardenPetIds = state.gardenPetIds.filter((id) => id !== instanceId);
     } else {
       throw new Error("Thao tác nông trại không hợp lệ.");
     }
@@ -952,8 +979,8 @@
         <div class="sf-plots" id="sf-plots"></div>
         <section class="sf-incubator" id="sf-incubator" aria-label="Ổ ấp trứng trong vườn"></section>
         <div class="sf-pasture">
-          <div class="sf-pasture-label"><span>🐄</span><span>Đồng cỏ của đàn vật nuôi</span><button class="sf-market-toggle" id="sf-toggle-farm-market" type="button" aria-expanded="false" aria-controls="sf-farm-market">💰 Bán pet & nông sản</button><small id="sf-pasture-count">0/10</small></div>
-          <div class="sf-pasture-land" aria-label="Vật nuôi dạo chơi trên đồng cỏ">
+          <div class="sf-pasture-label"><span>🐾</span><span>Vườn pet · tối đa 10 bạn</span><button class="sf-market-toggle" id="sf-toggle-farm-market" type="button" aria-expanded="false" aria-controls="sf-farm-market">💰 Bán pet & nông sản</button><small id="sf-pasture-count">0/10 pet</small></div>
+          <div class="sf-pasture-land" aria-label="Pet được thả dạo chơi trong vườn">
             <span class="sf-pasture-fence" aria-hidden="true"></span>
             <span class="sf-pasture-path" aria-hidden="true"></span>
             <span class="sf-pasture-barn" aria-hidden="true">🏡</span>
@@ -971,8 +998,9 @@
               <span class="sf-companion-sparkle" aria-hidden="true">✦</span>
             </span>
           </div>
-          <p class="sf-pasture-empty" id="sf-pasture-empty">Đồng cỏ đang chờ những người bạn đầu tiên của bạn.</p>
+          <p class="sf-pasture-empty" id="sf-pasture-empty">Khu vườn đang chờ những người bạn đầu tiên của bạn.</p>
         </div>
+        <section class="sf-backpack" id="sf-farm-backpack" aria-label="Ba lô nông trại"></section>
         <div class="sf-barn">
           <div class="sf-garden-title"><span>🐓</span><div><strong>Góc vật nuôi</strong><small>Chuồng nhỏ ấm áp · tối đa 10 bạn</small></div></div>
           <div class="sf-animals" id="sf-animals"></div>
@@ -1052,7 +1080,7 @@
       avatar.append(option);
     });
     [["", "Chưa trang bị"], ...Object.entries(PETS)].forEach(([key, icon]) => {
-      const option = node("option", key ? `${icon} ${key}` : icon);
+      const option = node("option", key ? `${icon} ${PET_NAMES[key] || key}` : icon);
       option.value = key;
       pet.append(option);
     });
@@ -1387,17 +1415,18 @@
       if (profile) profile.gems = Math.floor(gems);
       const state = app?.getState?.();
       if (state) {
-        if (state.loginRewardDate !== result.day) {
+        if (result.claimed && state.loginRewardDate !== result.day) {
           state.food = Math.max(0, Number(state.food) || 0) + 5;
-          state.loginRewardDate = result.day;
         }
+        state.loginRewardDate = result.day;
         state.gems = Math.floor(gems);
         app.saveState(state);
       }
+      if (Number.isInteger(result.hearts)) app?.setHeartCount?.(result.hearts);
       renderProfile();
       renderStats();
       renderShop();
-      if (result.claimed) showNotice("Thưởng đăng nhập +10 💎 đã được máy chủ xác nhận và lưu.");
+      if (result.claimed) showNotice("Quà đăng nhập hôm nay đã nhận: +5 💎 và hồi đầy 5 ❤️.");
       return Boolean(result.claimed);
     } catch (error) {
       if (generation !== userGeneration) return false;
@@ -1806,7 +1835,7 @@
     const content = node("div", undefined, "sf-weekly-reward-copy");
     content.append(
       node("strong", "🎁 Quà đua hạng tuần"),
-      node("span", "Top 1–3 mỗi khối nhận hạt giống giá trị; Top 1 VIP hơn với trứng đặc biệt và cơ hội nhận pet bí mật.")
+      node("span", "Top 1–3 mỗi khối nhận cây/trứng luân phiên; cơ hội nhận pet là Top 1: 100%, Top 2: 70%, Top 3: 40%. Nếu trúng lượt nhận pet, pet sẽ được rút tiếp theo độ hiếm trong nhóm pet của tuần.")
     );
     panel.append(content);
     if (!user) {
@@ -1824,15 +1853,19 @@
       const weekLabel = status.week
         ? new Date(`${status.week}T00:00:00.000Z`).toLocaleDateString("vi-VN", { timeZone: "UTC" })
         : "";
+      const petName = PET_NAMES[status.petAwardId] || "pet bí ẩn";
       if (status.claimed) {
         panel.classList.add("sf-weekly-claimed");
         content.querySelector("span").textContent =
-          `Bạn đã nhận quà Top ${status.rank} khối ${status.grade} của tuần bắt đầu ${weekLabel}${seedName ? `: ${seedName}` : ""}${eggName ? ` và ${eggName}` : ""}${status.petAwardId ? `, pet ${FARM_CATALOG.pets.find((pet) => pet.id === status.petAwardId)?.name || "bất ngờ"}` : ""}${status.rainbowUnlocked ? " và khung cầu vồng" : ""}.`;
+          `Bạn đã nhận quà Top ${status.rank} khối ${status.grade} của tuần bắt đầu ${weekLabel}${seedName ? `: ${seedName}` : ""}${eggName ? ` và ${eggName}` : ""}${status.petAwardId ? `, pet ${petName}` : status.petRollAttempted ? " (lần rút pet này chưa trúng)" : ""}${status.rainbowUnlocked ? " và khung cầu vồng" : ""}.`;
         button.textContent = `✅ Đã nhận quà Top ${status.rank}`;
         button.disabled = true;
       } else if (status.rank && status.rank <= 3) {
+        const petChanceText = status.petAvailable
+            ? ` Có ${status.petChancePercent}% cơ hội nhận pet; nếu trúng, pet được rút theo độ hiếm.`
+            : " Pet lượt này hiện không còn trong danh sách trao thưởng.";
         content.querySelector("span").textContent =
-          `Bạn đạt Top ${status.rank} khối trong tuần bắt đầu ${weekLabel}. Quà gồm ${seedName || "1 hạt giống"}${eggName ? ` và ${eggName}` : ""}${status.petAvailable ? ", kèm pet bất ngờ nếu còn chỗ nhận" : ""}${status.blockedReason ? ` ${status.blockedReason}` : ""}`;
+          `Bạn đạt Top ${status.rank} khối trong tuần bắt đầu ${weekLabel}. Quà gồm ${seedName || "1 hạt giống"}${eggName ? ` và ${eggName}` : ""}${petChanceText}${status.blockedReason ? ` ${status.blockedReason}` : ""}`;
         button.textContent = status.blockedReason ? "Kiểm tra lại kho" : `Nhận quà Top ${status.rank}`;
         button.disabled = false;
         button.addEventListener("click", status.blockedReason
@@ -1894,7 +1927,7 @@
     }
     const seedName = FARM_CATALOG.seeds.find((seed) => seed.id === result.award)?.name || "hạt giống";
     const eggName = FARM_CATALOG.eggs.find((egg) => egg.id === result.egg)?.name;
-    const petName = FARM_CATALOG.pets.find((pet) => pet.id === result.petAwardId)?.name;
+    const petName = PET_NAMES[result.petAwardId];
     const rewards = [
       seedName,
       ...(result.eggAwarded && eggName ? [eggName] : []),
@@ -1904,6 +1937,11 @@
     showWeeklyRewardCelebration(result, rewards);
     showNotice(`🎉 Quà Top ${result.rank} đã được trao: ${rewards.join(", ")}.`);
     try {
+      if (result.profile) {
+        profile.owned = result.profile.owned || profile.owned || ["default"];
+        profile.petCopies = result.profile.petCopies || profile.petCopies || {};
+        profile.frame = result.profile.frame || "";
+      }
       farm = result.farm;
       await loadFarm();
       renderProfile();
@@ -1949,44 +1987,56 @@
       ["pet-fox", "🦊", "Pet Cáo tinh anh", 950, "pet"],
       ["pet-moon-cat", "🐈‍⬛", "Pet Mèo ánh trăng", 1500, "pet"]
     ];
-    const collectiblePets = (current.owned || []).filter((value) =>
-      ["owl", "fox", "moon-cat", "season-pet", "top-dragon"].includes(value)
-    ).length;
-    document.getElementById("sf-wallet").textContent += ` · Bộ sưu tập pet ${collectiblePets}/10`;
+    const listedPets = new Set(products
+      .filter(([, , , , kind]) => kind === "pet")
+      .map(([id]) => id.replace(/^pet-/, "")));
+    (current.owned || []).filter((pet) => COLLECTIBLE_PET_IDS.has(pet) && !listedPets.has(pet)).forEach((pet) => {
+      const config = FARM_CATALOG.pets.find((item) => item.id === pet);
+      if (config) products.push([`pet-${pet}`, config.icon, `Pet ${PET_NAMES[pet] || config.name}`, 0, "pet"]);
+    });
+    const collectiblePets = (current.owned || []).filter((value) => COLLECTIBLE_PET_IDS.has(value));
+    const totalPetCopies = collectiblePets.reduce((total, pet) => total + petCopies(current, pet), 0);
+    document.getElementById("sf-wallet").textContent += ` · Bộ sưu tập pet ${collectiblePets.length} loài · ${totalPetCopies} bản`;
     shop.replaceChildren();
     products.forEach(([id, icon, name, cost, kind]) => {
-      const card = node("article", undefined, "sf-shop-item");
-      card.append(node("span", icon, "sf-shop-icon"), node("strong", name), node("small", `${cost} 💎 · ${kind === "pet" ? "Pet đồng hành" : "Avatar"}`));
+      const pet = id.replace(/^pet-/, "");
       const owned = (current.owned || ["default"]).includes(id.replace(/^avatar-/, "").replace(/^pet-/, ""));
+      const copies = kind === "pet" ? petCopies(current, pet) : 0;
+      const config = kind === "pet" ? FARM_CATALOG.pets.find((item) => item.id === pet) : null;
+      const refund = kind === "pet"
+        ? cost > 0 ? Math.floor(cost / 2) : Math.max(0, Math.floor(Number(config?.sellGems) || 0))
+        : 0;
       const canSell = owned && kind === "pet";
-      const refund = Math.floor(cost / 2);
-      const button = node("button", canSell ? `Bán · +${refund} 💎` : owned ? "Đã mở khóa" : "Đổi kim cương", canSell ? "sf-pet-sell" : "nut-phu");
+      const card = node("article", undefined, "sf-shop-item");
+      const detail = kind === "pet"
+        ? owned ? `${copies} bản · ${config?.rarity || "pet đồng hành"}` : `${cost} 💎 · Pet đồng hành`
+        : `${cost} 💎 · Avatar`;
+      card.append(node("span", icon, "sf-shop-icon"), node("strong", name), node("small", detail));
+      const button = node("button", canSell ? `Bán 1 bản · +${refund} 💎` : owned ? "Đã mở khóa" : "Đổi kim cương", canSell ? "sf-pet-sell" : "nut-phu");
       button.type = "button";
-      button.disabled = canSell ? current.pet === id.replace(/^pet-/, "") : owned || (Number(current.gems) || 0) < cost;
-      button.title = canSell && current.pet === id.replace(/^pet-/, "")
+      button.disabled = canSell ? current.pet === pet && copies <= 1 : owned || (Number(current.gems) || 0) < cost;
+      button.title = canSell && current.pet === pet && copies <= 1
         ? "Hãy đổi sang pet khác trước khi bán."
-        : canSell ? "Bán lại với 50% giá đổi." : "";
+        : canSell ? "Bán một bản pet. Pet đang đồng hành chỉ bán được nếu bạn còn bản khác." : "";
       button.addEventListener("click", () => canSell
-        ? sellPet(id.replace(/^pet-/, ""), refund)
+        ? sellPet(pet, refund)
         : redeemItem(id, kind));
-      if (kind === "pet") {
-        const collectionFull = collectiblePets >= 10;
-        if (!owned) button.disabled = button.disabled || collectionFull;
-        if (collectionFull && !owned) button.title = "Bộ sưu tập đã đủ 10 pet.";
-      }
       card.append(button);
       shop.append(card);
     });
   }
 
   async function sellPet(pet, refund) {
-    if (!window.confirm(`Bán pet này để nhận ${refund} 💎? Pet đang đồng hành không thể bán.`)) return;
+    if (!window.confirm(`Bán 1 bản pet này để nhận ${refund} 💎?`)) return;
+    let refundReceived = refund;
     try {
       if (user) {
         try {
           const result = await api("pet-sell", { pet });
           profile.gems = Number(result.profile.gems) || 0;
           profile.owned = result.profile.owned || [];
+          profile.petCopies = result.profile.petCopies || {};
+          refundReceived = Number(result.refund) || refund;
         } catch (error) {
           if (!error.message.includes("chưa được cấu hình") && !error.message.includes("Không kết nối được")) throw error;
           sellLocally();
@@ -2000,7 +2050,7 @@
         app.saveState(state);
       }
       renderProfile();
-      showNotice(`Đã bán pet và nhận ${refund} 💎.`);
+      showNotice(`Đã bán 1 bản pet và nhận ${refundReceived} 💎.`);
     } catch (error) {
       console.error("Không bán được pet:", error);
       showNotice(error.message, true);
@@ -2009,9 +2059,17 @@
     function sellLocally() {
       const local = profile || localProfile();
       if ((local.owned || []).indexOf(pet) < 0) throw new Error("Bạn chưa sở hữu pet này.");
-      if (local.pet === pet) throw new Error("Hãy đổi sang pet khác trước khi bán pet đang đồng hành.");
-      local.owned = local.owned.filter((value) => value !== pet);
+      const copies = petCopies(local, pet);
+      if (local.pet === pet && copies <= 1) throw new Error("Hãy đổi sang pet khác trước khi bán pet đang đồng hành.");
+      const petCopiesState = { ...(local.petCopies || {}) };
+      if (copies > 1) petCopiesState[pet] = copies - 1;
+      else {
+        delete petCopiesState[pet];
+        local.owned = local.owned.filter((value) => value !== pet);
+      }
+      local.petCopies = petCopiesState;
       local.gems = (Number(local.gems) || 0) + refund;
+      refundReceived = refund;
       profile = local;
       writeLocal(LOCAL_PROFILE_KEY, local);
     }
@@ -2052,12 +2110,10 @@
       const local = profile || localProfile();
       const value = itemId.replace(/^avatar-/, "").replace(/^pet-/, "");
       if ((local.owned || []).includes(value)) throw new Error("Bạn đã sở hữu vật phẩm này.");
-      if (kind === "pet" && (local.owned || []).filter((pet) =>
-        ["owl", "fox", "moon-cat", "season-pet", "top-dragon"].includes(pet)
-      ).length >= 10) throw new Error("Bộ sưu tập đã đủ 10 pet.");
       if (Number(local.gems) < costs[itemId]) throw new Error("Chưa đủ kim cương.");
       local.gems -= costs[itemId];
       local.owned = [...new Set([...(local.owned || []), value])];
+      if (kind === "pet") local.petCopies = { ...(local.petCopies || {}), [value]: 1 };
       profile = local;
       writeLocal(LOCAL_PROFILE_KEY, local);
     }
@@ -2066,10 +2122,19 @@
   function defaultFarm() {
     return {
       plots: Array(6).fill(null), animals: [],
-      seeds: { carrot: 3 }, eggs: {}, incubatingEgg: null, pets: [], equippedPets: [], produce: {},
+      seeds: { carrot: 3 }, eggs: {}, incubatingEgg: null, pets: [], gardenPetIds: [], equippedPets: [], produce: {},
       shopPurchases: { bucket: -1, seeds: {}, eggs: {} },
       weather: "sunny", weatherAt: Date.now(), version: 3, starterAnimalGranted: false
     };
+  }
+
+  function normalizeGardenPetIds(state) {
+    state.pets = Array.isArray(state.pets) ? state.pets : [];
+    const petIds = new Set(state.pets.filter(Boolean).map((pet) => pet.instanceId));
+    state.gardenPetIds = Array.isArray(state.gardenPetIds)
+      ? [...new Set(state.gardenPetIds.filter((id) => typeof id === "string" && petIds.has(id)))].slice(0, 10)
+      : state.pets.slice(0, 10).map((pet) => pet.instanceId);
+    return state.gardenPetIds;
   }
 
   async function loadFarm() {
@@ -2217,6 +2282,7 @@
 
   function advanceLocalFarm(state) {
     const now = Date.now();
+    normalizeGardenPetIds(state);
     let changed = refreshFarmWeather(state, now);
     if (!state.starterAnimalGranted) {
       if (!state.animals.length) {
@@ -2264,6 +2330,7 @@
     state.shopPurchases = state.shopPurchases || { bucket: -1, seeds: {}, eggs: {} };
     state.incubatingEgg = state.incubatingEgg || null;
     state.pets = Array.isArray(state.pets) ? state.pets : [];
+    normalizeGardenPetIds(state);
     state.equippedPets = Array.isArray(state.equippedPets) ? state.equippedPets : [];
     const now = Date.now();
     refreshFarmWeather(state, now);
@@ -2384,6 +2451,16 @@
       const crop = Number.isInteger(slot) && slot >= 0 && slot < 6 ? state.plots[slot] : null;
       if (!crop) throw new Error("Không có cây ở ô đất này để nhổ.");
       state.plots[slot] = null;
+    } else if (operation === "place-pet") {
+      const instanceId = String(extra.instanceId || "");
+      if (!state.pets.some((item) => item.instanceId === instanceId)) throw new Error("Không tìm thấy pet này trong ba lô.");
+      if (state.gardenPetIds.includes(instanceId)) throw new Error("Pet này đang ở trong vườn.");
+      if (state.gardenPetIds.length >= 10) throw new Error("Vườn đã đủ 10 pet. Hãy cất một bạn vào ba lô trước nhé.");
+      state.gardenPetIds.push(instanceId);
+    } else if (operation === "store-pet") {
+      const instanceId = String(extra.instanceId || "");
+      if (!state.gardenPetIds.includes(instanceId)) throw new Error("Pet này không ở trong vườn.");
+      state.gardenPetIds = state.gardenPetIds.filter((id) => id !== instanceId);
     } else if (operation === "sell-farm-pet") {
       const pet = state.pets.find((item) => item.instanceId === extra.instanceId);
       if (!pet) throw new Error("Không tìm thấy pet này trong nông trại.");
@@ -2395,6 +2472,7 @@
       profile = localProfileData;
       writeLocal(LOCAL_PROFILE_KEY, localProfileData);
       state.pets = state.pets.filter((item) => item.instanceId !== pet.instanceId);
+      state.gardenPetIds = state.gardenPetIds.filter((id) => id !== pet.instanceId);
       state.equippedPets = (state.equippedPets || []).filter((id) => id !== pet.instanceId);
     } else if (operation === "sell-produce") {
       const seed = FARM_CATALOG.seeds.find((item) => item.id === extra.seedId)
@@ -2551,8 +2629,98 @@
     if (remaining === 0) renderFarmShop();
   }
 
+  function renderFarmBackpack() {
+    const root = document.getElementById("sf-farm-backpack");
+    if (!root || !farm) return;
+    const gardenPetIds = normalizeGardenPetIds(farm);
+    const seeds = FARM_CATALOG.seeds || [];
+    const seedTotal = seeds.reduce((sum, seed) => sum + Math.max(0, Number(farm.seeds?.[seed.id]) || 0), 0);
+    root.replaceChildren();
+
+    const header = node("div", undefined, "sf-backpack-heading");
+    const title = node("div", undefined, "sf-backpack-title");
+    title.append(node("span", "🎒", "sf-backpack-icon"));
+    const titleText = node("div");
+    titleText.append(
+      node("strong", "Ba lô nông trại"),
+      node("small", `${(farm.pets || []).length - gardenPetIds.length} pet đang cất · ${seedTotal} hạt giống`)
+    );
+    title.append(titleText);
+    header.append(title, node("span", "Kho đồ của bạn", "sf-backpack-tag"));
+    root.append(header);
+
+    const petsSection = node("section", undefined, "sf-backpack-section");
+    const petsHeading = node("div", undefined, "sf-backpack-section-heading");
+    petsHeading.append(
+      node("h4", "🐾 Thú cưng"),
+      node("small", `${gardenPetIds.length}/10 đang ở vườn · ${(farm.pets || []).length} sở hữu`)
+    );
+    petsSection.append(petsHeading);
+    const petGrid = node("div", undefined, "sf-backpack-grid sf-backpack-pets");
+    (farm.pets || []).forEach((instance) => {
+      const pet = FARM_CATALOG.pets.find((item) => item.id === instance.kind);
+      if (!pet) return;
+      const inGarden = gardenPetIds.includes(instance.instanceId);
+      const rarity = FARM_CATALOG.rarities?.[pet.rarity] || {};
+      const card = node("article", undefined, `sf-backpack-card sf-backpack-pet${inGarden ? " is-in-garden" : ""}`);
+      if (rarity.color) card.style.setProperty("--backpack-accent", rarity.color);
+      card.append(
+        node("span", pet.icon, "sf-backpack-item-icon"),
+        node("strong", pet.name),
+        node("small", `${rarity.label || pet.rarity} · ${inGarden ? "Đang ở vườn" : "Đang trong ba lô"}`)
+      );
+      const action = node("button", inGarden ? "↩ Cất vào ba lô" : "🌿 Thả vào vườn", "sf-backpack-action");
+      action.type = "button";
+      action.disabled = !inGarden && gardenPetIds.length >= 10;
+      action.title = action.disabled
+        ? "Vườn đã đủ 10 pet. Cất một pet đang ở vườn để thả bạn này."
+        : inGarden ? "Đưa pet này về ba lô." : "Thả pet này vào vườn.";
+      action.addEventListener("click", () => {
+        void farmAction(inGarden ? "store-pet" : "place-pet", { instanceId: instance.instanceId });
+      });
+      card.append(action);
+      petGrid.append(card);
+    });
+    if (!petGrid.childElementCount) {
+      petGrid.append(node("p", "Ba lô chưa có pet. Bạn có thể nhận pet từ ổ ấp trứng.", "sf-backpack-empty"));
+    }
+    petsSection.append(petGrid);
+    root.append(petsSection);
+
+    const seedsSection = node("section", undefined, "sf-backpack-section sf-backpack-seed-section");
+    const seedsHeading = node("div", undefined, "sf-backpack-section-heading");
+    seedsHeading.append(node("h4", "🌱 Hạt giống"), node("small", "Chọn hạt rồi gieo vào ô đất trống"));
+    seedsSection.append(seedsHeading);
+    const seedGrid = node("div", undefined, "sf-backpack-grid sf-backpack-seeds");
+    seeds.forEach((seed) => {
+      const count = Math.max(0, Number(farm.seeds?.[seed.id]) || 0);
+      const selected = document.getElementById("sf-seed-kind")?.value === seed.id;
+      const card = node("article", undefined, `sf-backpack-card sf-backpack-seed${count ? "" : " is-empty"}${selected ? " is-selected" : ""}`);
+      card.append(
+        node("span", seed.icon, "sf-backpack-item-icon"),
+        node("strong", seed.name),
+        node("small", `${FARM_CATALOG.rarities?.[seed.rarity]?.label || seed.rarity} · ×${count}`)
+      );
+      const action = node("button", selected ? "✓ Đang chọn" : "Chọn gieo", "sf-backpack-action");
+      action.type = "button";
+      action.disabled = count < 1;
+      action.addEventListener("click", () => {
+        const selector = document.getElementById("sf-seed-kind");
+        if (!selector || !count) return;
+        selector.value = seed.id;
+        renderFarmBackpack();
+        showNotice(`Đã chọn hạt ${seed.name}. Chọn ô đất trống để gieo nhé.`);
+      });
+      card.append(action);
+      seedGrid.append(card);
+    });
+    seedsSection.append(seedGrid);
+    root.append(seedsSection);
+  }
+
   function renderFarm() {
     if (!farm) return;
+    normalizeGardenPetIds(farm);
     const weather = WEATHER[farm.weather] || WEATHER.sunny;
     const scene = document.getElementById("sf-farm-scene");
     if (!scene) return;
@@ -2725,6 +2893,7 @@
     renderFarmShop();
     renderEggIncubator();
     renderFarmMarket();
+    renderFarmBackpack();
     const animalRoot = document.getElementById("sf-animals");
     animalRoot.replaceChildren(node("p", "Một lần cho ăn sẽ chăm sóc tất cả vật nuôi đã đến lượt.", "sf-animal-hint"));
     const pasture = document.getElementById("sf-roaming-animals");
@@ -2737,7 +2906,7 @@
         if (!config) return;
         pasture.append(createRoamingFarmAnimal(config.icon, `${config.name} dạo chơi`, index, 16 + index * 2.5, animal.kind));
       });
-      (farm.pets || []).slice(0, 20).forEach((instance, index) => {
+      (farm.pets || []).filter((instance) => farm.gardenPetIds.includes(instance.instanceId)).forEach((instance, index) => {
         const config = FARM_CATALOG.pets.find((pet) => pet.id === instance.kind);
         if (!config) return;
         const roamingPet = createRoamingFarmAnimal(
@@ -2752,8 +2921,8 @@
         pasture.append(roamingPet);
       });
     }
-    if (pastureCount) pastureCount.textContent = `${(farm.animals || []).length}/10 vật nuôi · ${(farm.pets || []).length} pet`;
-    if (pastureEmpty) pastureEmpty.hidden = Boolean(farm.animals?.length || farm.pets?.length);
+    if (pastureCount) pastureCount.textContent = `${farm.gardenPetIds.length}/10 pet`;
+    if (pastureEmpty) pastureEmpty.hidden = Boolean(farm.animals?.length || farm.gardenPetIds.length);
     if (farm.animals?.length) {
       const care = node("button", "🍎 Cho ăn", "sf-game-action sf-feed-herd");
       care.type = "button";
@@ -3023,7 +3192,7 @@
     heading.append(node("span", "💰"), node("div", undefined, "sf-incubator-title"));
     heading.querySelector(".sf-incubator-title").append(
       node("strong", "Quầy thẩm định & bán"),
-      node("small", "Xem giá trước khi xác nhận. Bán cây đang trồng, pet trong vườn hoặc nông sản đã thu hoạch.")
+      node("small", "Xem giá trước khi xác nhận. Bán pet trong ba lô hoặc vườn, cây đang trồng và nông sản đã thu hoạch.")
     );
     market.append(heading);
 
@@ -3248,7 +3417,7 @@
       : `Sau "${title}", bạn yêu thích điểm nào? Có thể bỏ qua hoặc thu gọn.`));
     const publicPollHint = user
       ? "Cảm ơn bạn đã đăng nhập! Mỗi lần gửi là một lượt bình chọn; trong mỗi lượt có thể chọn nhiều điểm."
-      : "Đăng nhập Google miễn phí để lưu tiến độ, nhận 10 💎 và gửi bình chọn vào thống kê chung.";
+      : "Đăng nhập Google miễn phí để lưu tiến độ, nhận quà hằng ngày +5 💎 và hồi 5 ❤️, đồng thời gửi bình chọn vào thống kê chung.";
     panel.append(node("small", publicSection
       ? publicPollHint
       : "Không bắt buộc · Có thể chọn nhiều điểm yêu thích", "sf-poll-hint"));
@@ -4346,7 +4515,7 @@
       if (hint && panel.classList.contains("sf-poll-public")) {
         hint.textContent = user
           ? "Cảm ơn bạn đã đăng nhập! Mỗi tài khoản được ghi nhận một lượt cho mỗi khảo sát."
-          : "Đăng nhập Google miễn phí để lưu tiến độ, nhận 10 💎 và gửi bình chọn vào thống kê chung.";
+          : "Đăng nhập Google miễn phí để lưu tiến độ, nhận quà hằng ngày +5 💎 và hồi 5 ❤️, đồng thời gửi bình chọn vào thống kê chung.";
       }
     });
   }

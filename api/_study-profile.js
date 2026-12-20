@@ -29,6 +29,13 @@ function boundedStringList(value, maximumItems, maximumLength) {
     .map((item) => item.slice(0, maximumLength)))].slice(0, maximumItems);
 }
 
+function normalizePetCopies(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value)
+    .filter(([pet, copies]) => /^[a-z0-9-]{1,60}$/.test(pet) && Number.isInteger(Number(copies)) && Number(copies) > 0)
+    .map(([pet, copies]) => [pet, finiteInteger(copies, 1, 1_000_000_000)]));
+}
+
 function normalizeStudyProfile(value) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const owned = boundedStringList(source.owned, 100, 100);
@@ -48,6 +55,8 @@ function normalizeStudyProfile(value) {
   if (typeof source.petSelectionRewardEligible === "boolean") {
     profile.petSelectionRewardEligible = source.petSelectionRewardEligible;
   }
+  const petCopies = normalizePetCopies(source.petCopies);
+  if (Object.keys(petCopies).length) profile.petCopies = petCopies;
   if (typeof source.petSelectionRewardClaimed === "boolean") {
     profile.petSelectionRewardClaimed = source.petSelectionRewardClaimed;
   }
