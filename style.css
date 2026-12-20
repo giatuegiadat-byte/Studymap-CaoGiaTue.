@@ -3612,20 +3612,20 @@ html {
 .sf-profile-edit-title h4 { font-size: .9rem; }
 .sf-profile-edit-title p { font-size: .72rem; }
 .sf-weekly-reward {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  display: grid;
+  gap: 9px;
   margin: 0 0 16px;
-  padding: 13px 15px;
+  padding: 12px;
   border: 1px solid #ebd895;
   border-radius: 15px;
   background: linear-gradient(105deg,#fff8dd,#fffdf4 68%,#f8f2d9);
 }
+.sf-weekly-reward > strong { padding: 0 3px; color: #775a1b; font-size: .88rem; }
+.sf-weekly-reward-entry { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 11px; border: 1px solid rgba(235,216,149,.72); border-radius: 12px; background: rgba(255,255,255,.62); }
 .sf-weekly-reward-copy { display: grid; gap: 4px; min-width: 0; }
 .sf-weekly-reward-copy strong { color: #775a1b; font-size: .88rem; }
 .sf-weekly-reward-copy > span, .sf-weekly-reward-note { color: #82724d; font-size: .73rem; line-height: 1.45; }
-.sf-weekly-reward-note { flex: 0 0 auto; }
+.sf-weekly-reward-note { padding: 0 3px; }
 .sf-weekly-claim {
   flex: 0 0 auto;
   padding: 9px 12px;
@@ -3641,8 +3641,8 @@ html {
 }
 .sf-weekly-claim:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 5px 13px rgba(171,129,36,.17); }
 .sf-weekly-claim:disabled { opacity: .7; cursor: default; }
-.sf-weekly-claimed { border-color: #c9e6d3; background: linear-gradient(105deg,#effbf2,#fbfff8); }
-.sf-weekly-claimed .sf-weekly-reward-copy strong, .sf-weekly-claimed .sf-weekly-reward-copy > span { color: #47764e; }
+.sf-weekly-reward-entry.sf-weekly-claimed { border-color: #c9e6d3; background: linear-gradient(105deg,#effbf2,#fbfff8); }
+.sf-weekly-reward-entry.sf-weekly-claimed .sf-weekly-reward-copy strong, .sf-weekly-reward-entry.sf-weekly-claimed .sf-weekly-reward-copy > span { color: #47764e; }
 .sf-weekly-reveal { position: relative; overflow: hidden; animation: sf-weekly-reveal .72s cubic-bezier(.2,.8,.2,1) both; }
 .sf-weekly-reveal::after { position: absolute; inset: -70% -30%; background: linear-gradient(115deg,transparent 42%,rgba(255,255,255,.78) 50%,transparent 58%); content: ""; pointer-events: none; animation: sf-weekly-shine 1.2s ease-out both; }
 .sf-weekly-reward-stamp { display: grid; width: 42px; height: 42px; flex: 0 0 auto; place-items: center; border-radius: 14px; background: linear-gradient(145deg,#fff1ad,#f7d96c); box-shadow: 0 4px 12px rgba(171,129,36,.16); font-size: 1.4rem; }
@@ -3823,7 +3823,7 @@ html {
   .sf-stat:nth-child(4) { border-top: 1px solid #efedf8; }
   .sf-profile-card > .sf-badges { padding-inline: 11px; }
   .sf-profile-settings { margin-inline: 10px; }
-  .sf-weekly-reward { align-items: stretch; flex-direction: column; gap: 9px; padding: 11px; }
+  .sf-weekly-reward-entry { align-items: stretch; flex-direction: column; gap: 9px; padding: 11px; }
   .sf-weekly-claim { width: 100%; }
   .sf-pasture { margin-inline: 10px; }
   .sf-pasture-land { height: 188px; }

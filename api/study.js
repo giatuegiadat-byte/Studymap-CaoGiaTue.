@@ -759,6 +759,7 @@ function patchStudyProfile(transaction, reference, current, patch) {
 async function grantWeeklyReward(db, {
   uid,
   grade,
+  scope = "grade",
   rank,
   week,
   profile,
@@ -774,7 +775,9 @@ async function grantWeeklyReward(db, {
   if (!rankReward || rankReward.seed !== expectedReward?.seed || rankReward.egg !== expectedReward?.egg) {
     return { error: "Phần thưởng tuần không khớp với thứ hạng." };
   }
-  const claimRef = db.collection("studyWeeklySeedClaims").doc(`${week}_${grade}_${uid}`);
+  const leaderboardScope = scope === "all" ? "all" : grade;
+  const claimScope = scope === "all" ? "all" : grade;
+  const claimRef = db.collection("studyWeeklySeedClaims").doc(`${week}_${claimScope}_${uid}`);
   const farmRef = db.collection("studyFarms").doc(uid);
   const profileRef = db.collection("studyProfiles").doc(uid);
   const petOwnedRefs = WEEKLY_MYSTERY_PETS.map((petId) => db.collection("studyOwnedItems").doc(`${uid}_${petId}`));
@@ -843,7 +846,7 @@ async function grantWeeklyReward(db, {
       const previousTwoWeeks = [priorWeekKey(week), priorWeekKey(priorWeekKey(week))];
       const previousTopEntries = await Promise.all(previousTwoWeeks.map((previousWeek) =>
         getWeeklyRankedEntries(
-          db.collection("studyWeeklyLeaderboards").doc(`${previousWeek}_${grade}`).collection("entries"),
+          db.collection("studyWeeklyLeaderboards").doc(`${previousWeek}_${leaderboardScope}`).collection("entries"),
           1
         )
       ));
@@ -862,6 +865,7 @@ async function grantWeeklyReward(db, {
     transaction.create(claimRef, {
       uid,
       grade,
+      scope: leaderboardScope,
       rank,
       award: seedType,
       egg: eggType,
@@ -1572,68 +1576,93 @@ async function handler(req, res) {
       const requestedWeek = req.body.week || priorWeekKey(weekKey());
       if (!validWeekKey(requestedWeek)) return json(res, 400, { error: "Tuần nhận quà không hợp lệ hoặc chưa kết thúc." });
       const grade = profile.grade;
-      const entriesRef = db.collection("studyWeeklyLeaderboards").doc(`${requestedWeek}_${grade}`).collection("entries");
-      const ranked = await getWeeklyRankedEntries(entriesRef, 3);
-      const rank = ranked.docs.findIndex((entry) => entry.id === uid) + 1;
-      const claimRef = db.collection("studyWeeklySeedClaims").doc(`${requestedWeek}_${grade}_${uid}`);
+      const requestedScope = req.body.scope === "all" ? "all" : "grade";
+      const scopes = [
+        { scope: "grade", leaderboardScope: grade, claimScope: grade },
+        { scope: "all", leaderboardScope: "all", claimScope: "all" }
+      ];
       const petOwnedRefs = WEEKLY_MYSTERY_PETS.map((petId) => db.collection("studyOwnedItems").doc(`${uid}_${petId}`));
       const topPetReward = LIMITED_REWARDS["top-dragon"];
       const topPetSeasonRef = db.collection("studyLimitedRewards").doc(`${topPetReward.season}_top-dragon`);
       const farmRef = db.collection("studyFarms").doc(uid);
-      const [claimSnapshot, topPetSeason, farmSnapshot, ...petOwnedSnapshots] = await Promise.all([
-        claimRef.get(), topPetSeasonRef.get(), farmRef.get(), ...petOwnedRefs.map((ref) => ref.get())
-      ]);
-      const topPetAvailable = (Number(topPetSeason.data()?.claimed) || 0) < topPetReward.maximum;
-      const petCandidates = weeklyMysteryPetCandidates(
-        requestedWeek,
-        rank,
-        topPetAvailable
-      );
+      if (action === "weekly-reward-status") {
+        const [rankedScopes, claimSnapshots, topPetSeason, farmSnapshot] = await Promise.all([
+          Promise.all(scopes.map(({ leaderboardScope }) =>
+            getWeeklyRankedEntries(
+              db.collection("studyWeeklyLeaderboards").doc(`${requestedWeek}_${leaderboardScope}`).collection("entries"),
+              3
+            )
+          )),
+          Promise.all(scopes.map(({ claimScope }) =>
+            db.collection("studyWeeklySeedClaims").doc(`${requestedWeek}_${claimScope}_${uid}`).get()
+          )),
+          topPetSeasonRef.get(),
+          farmRef.get()
+        ]);
+        const topPetAvailable = (Number(topPetSeason.data()?.claimed) || 0) < topPetReward.maximum;
+        const farmStateForClaim = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
+        const awards = scopes.map(({ scope }, index) => {
+          const ranked = rankedScopes[index];
+          const claimSnapshot = claimSnapshots[index];
+          const rank = ranked.docs.findIndex((entry) => entry.id === uid) + 1;
+          const rankReward = weeklyRewardForRank(requestedWeek, rank);
+          const claimedReward = claimSnapshot.exists ? claimSnapshot.data() : {};
+          const statusRank = claimSnapshot.exists ? Number(claimedReward.rank) || rank : rank;
+          const statusPoints = claimSnapshot.exists
+            ? Number(claimedReward.points) || 0
+            : ranked.docs[rank - 1]?.data()?.points || 0;
+          const petCandidates = weeklyMysteryPetCandidates(requestedWeek, rank, topPetAvailable);
+          const blockedReason = !claimSnapshot.exists && rankReward
+            ? farmStateForClaim.seeds[rankReward.seed] >= 99
+              ? "Túi hạt giống tương ứng đã đầy. Hãy gieo bớt rồi nhận quà nhé."
+              : rankReward.egg && (Number(farmStateForClaim.eggs[rankReward.egg]) || 0) >= 20
+                ? "Kho trứng đã đầy. Hãy ấp một quả trước khi nhận quà nhé."
+                : ""
+            : "";
+          return {
+            scope,
+            week: requestedWeek,
+            rank: statusRank || null,
+            award: claimSnapshot.exists ? claimedReward.award : rankReward?.seed || "",
+            egg: claimSnapshot.exists ? claimedReward.egg || "" : rankReward?.egg || "",
+            claimed: claimSnapshot.exists,
+            petAwarded: Boolean(claimedReward.petAwarded),
+            petOwned: Boolean(claimedReward.petAwarded),
+            petAwardId: claimedReward.petAwardId || "",
+            petChancePercent: claimSnapshot.exists
+              ? Number(claimedReward.petChancePercent) || weeklyPetDropChanceForRank(statusRank)
+              : weeklyPetDropChanceForRank(rank),
+            petRollAttempted: Boolean(claimedReward.petRollAttempted),
+            rainbowUnlocked: Boolean(claimedReward.rainbowUnlocked),
+            petAvailable: !claimSnapshot.exists && petCandidates.length > 0,
+            eggAwarded: Boolean(claimedReward.eggAwarded ?? claimedReward.premiumEggAwarded),
+            premiumEggAwarded: Boolean(claimedReward.premiumEggAwarded),
+            points: statusPoints,
+            grade: claimSnapshot.exists ? claimedReward.grade || grade : grade,
+            canClaim: !blockedReason,
+            blockedReason
+          };
+        });
+        return json(res, 200, { week: requestedWeek, grade, awards });
+      }
+
+      const { leaderboardScope, claimScope } = scopes.find(({ scope }) => scope === requestedScope);
+      const entriesRef = db.collection("studyWeeklyLeaderboards").doc(`${requestedWeek}_${leaderboardScope}`).collection("entries");
+      const ranked = await getWeeklyRankedEntries(entriesRef, 3);
+      const rank = ranked.docs.findIndex((entry) => entry.id === uid) + 1;
+      const claimRef = db.collection("studyWeeklySeedClaims").doc(`${requestedWeek}_${claimScope}_${uid}`);
+      const claimSnapshot = await claimRef.get();
       const rankReward = weeklyRewardForRank(requestedWeek, rank);
       const award = rankReward?.seed || "";
-      if (action === "weekly-reward-status") {
-        const claimedReward = claimSnapshot.exists ? claimSnapshot.data() : {};
-        const statusRank = claimSnapshot.exists ? Number(claimedReward.rank) || rank : rank;
-        const statusGrade = claimSnapshot.exists ? claimedReward.grade || grade : grade;
-        const statusPoints = claimSnapshot.exists
-          ? Number(claimedReward.points) || 0
-          : ranked.docs[rank - 1]?.data()?.points || 0;
-        const farmStateForClaim = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
-        const blockedReason = !claimSnapshot.exists && rankReward
-          ? farmStateForClaim.seeds[rankReward.seed] >= 99
-            ? "Túi hạt giống tương ứng đã đầy. Hãy gieo bớt rồi nhận quà nhé."
-            : rankReward.egg && (Number(farmStateForClaim.eggs[rankReward.egg]) || 0) >= 20
-              ? "Kho trứng đã đầy. Hãy ấp một quả trước khi nhận quà nhé."
-              : ""
-          : "";
-        return json(res, 200, {
-          week: requestedWeek,
-          rank: statusRank || null,
-          award: claimSnapshot.exists ? claimedReward.award : award,
-          egg: claimSnapshot.exists ? claimedReward.egg || "" : rankReward?.egg || "",
-          claimed: claimSnapshot.exists,
-          petAwarded: Boolean(claimedReward.petAwarded),
-          petOwned: Boolean(claimedReward.petAwarded),
-          petAwardId: claimedReward.petAwardId || "",
-          petChancePercent: claimSnapshot.exists
-            ? Number(claimedReward.petChancePercent) || weeklyPetDropChanceForRank(statusRank)
-            : weeklyPetDropChanceForRank(rank),
-          petRollAttempted: Boolean(claimedReward.petRollAttempted),
-          rainbowUnlocked: Boolean(claimedReward.rainbowUnlocked),
-          petAvailable: !claimSnapshot.exists && petCandidates.length > 0,
-          eggAwarded: Boolean(claimedReward.eggAwarded ?? claimedReward.premiumEggAwarded),
-          premiumEggAwarded: Boolean(claimedReward.premiumEggAwarded),
-          points: statusPoints,
-          grade: statusGrade,
-          canClaim: !blockedReason,
-          blockedReason
-        });
+      if (!rank || rank > 3) {
+        const category = requestedScope === "all" ? "toàn StudyMap" : `khối ${grade}`;
+        return json(res, 403, { error: `Tuần trước bạn chưa nằm trong Top 3 ${category}. Cùng cố gắng cho tuần này nhé!` });
       }
-      if (!rank || rank > 3) return json(res, 403, { error: "Tuần trước bạn chưa nằm trong Top 3 khối. Cùng cố gắng cho tuần này nhé!" });
       if (claimSnapshot.exists) return json(res, 409, { error: "Phần thưởng tuần này đã được nhận rồi." });
       const awardResult = await grantWeeklyReward(db, {
         uid,
         grade,
+        scope: leaderboardScope,
         rank,
         week: requestedWeek,
         profile,

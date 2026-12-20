@@ -157,6 +157,42 @@ test("claim transaction grants each top-three rank its random weekly pet chance 
   }
 });
 
+test("grade and all-StudyMap weekly awards can be claimed independently", async () => {
+  const uid = "dual-rank";
+  const grade = "7";
+  const week = "2026-12-07";
+  const profile = { uid, grade, owned: ["default"] };
+  const db = createDatabase({
+    [`studyProfiles/${uid}`]: profile
+  });
+  const rankReward = handler.weeklyRewardForRank(week, 1);
+  const grant = (scope) => handler.grantWeeklyReward(db, {
+    uid,
+    grade,
+    scope,
+    rank: 1,
+    week,
+    profile,
+    rankReward,
+    points: 200,
+    serverTimestamp: () => "test-time",
+    randomInt: (max) => max === 100 ? 99 : 0
+  });
+
+  const gradeReward = await grant("grade");
+  const globalReward = await grant("all");
+  const gradeClaimPath = `studyWeeklySeedClaims/${week}_${grade}_${uid}`;
+  const globalClaimPath = `studyWeeklySeedClaims/${week}_all_${uid}`;
+
+  assert.equal(gradeReward.error, undefined);
+  assert.equal(globalReward.error, undefined);
+  assert.equal(db.documents.get(gradeClaimPath).scope, grade);
+  assert.equal(db.documents.get(globalClaimPath).scope, "all");
+  assert.equal(db.documents.get(`studyFarms/${uid}`).seeds[rankReward.seed], 2);
+  assert.match((await grant("grade")).error, /đã được nhận rồi/);
+  assert.match((await grant("all")).error, /đã được nhận rồi/);
+});
+
 test("weekly reward grant rejects users outside the top three without writing rewards", async () => {
   const db = createDatabase();
   const result = await handler.grantWeeklyReward(db, {

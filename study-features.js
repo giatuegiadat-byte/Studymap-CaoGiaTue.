@@ -1916,64 +1916,77 @@
     const panel = document.getElementById("sf-weekly-reward");
     if (!panel) return;
     scheduleWeeklyRewardStatusRefresh();
-    panel.classList.remove("sf-weekly-claimed", "sf-weekly-reveal");
     panel.replaceChildren();
-    const content = node("div", undefined, "sf-weekly-reward-copy");
-    content.append(
-      node("strong", "🎁 Quà bí mật cho Top 1, 2, 3"),
-      node("span")
-    );
-    panel.append(content);
+    panel.append(node("strong", "🎁 Quà bí mật cho Top 1, 2, 3"));
     if (!user) {
       panel.append(node("span", "Đăng nhập Google để xem và nhận quà tuần trước.", "sf-weekly-reward-note"));
       return;
     }
-    const button = node("button", "Đang kiểm tra...", "sf-weekly-claim");
-    button.type = "button";
-    button.disabled = true;
-    panel.append(button);
     try {
       const status = await api("weekly-reward-status");
-      const seedName = FARM_CATALOG.seeds.find((seed) => seed.id === status.award)?.name;
-      const eggName = FARM_CATALOG.eggs.find((egg) => egg.id === status.egg)?.name;
-      const weekLabel = status.week
-        ? new Date(`${status.week}T00:00:00.000Z`).toLocaleDateString("vi-VN", { timeZone: "UTC" })
-        : "";
-      const petName = PET_NAMES[status.petAwardId] || "pet bí ẩn";
-      if (status.claimed) {
-        panel.classList.add("sf-weekly-claimed");
-        content.querySelector("span").textContent =
-          `Bạn đã nhận quà Top ${status.rank} khối ${status.grade} của tuần bắt đầu ${weekLabel}${seedName ? `: ${seedName}` : ""}${eggName ? ` và ${eggName}` : ""}${status.petAwardId ? `, pet ${petName}` : status.petRollAttempted ? " (lần rút pet này chưa trúng)" : ""}${status.rainbowUnlocked ? " và khung cầu vồng" : ""}.`;
-        button.textContent = `✅ Đã nhận quà Top ${status.rank}`;
-        button.disabled = true;
-      } else if (status.rank && status.rank <= 3) {
-        const petChanceText = status.petAvailable
-            ? ` Có ${status.petChancePercent}% cơ hội nhận pet; nếu trúng, pet được rút theo độ hiếm.`
+      const awards = Array.isArray(status.awards)
+        ? status.awards
+        : [{ ...status, scope: "grade" }];
+      for (const award of awards) {
+        const scope = award.scope === "all" ? "all" : "grade";
+        const entry = node("div", undefined, "sf-weekly-reward-entry");
+        entry.dataset.weeklyScope = scope;
+        if (award.claimed) entry.classList.add("sf-weekly-claimed");
+        const content = node("div", undefined, "sf-weekly-reward-copy");
+        const title = scope === "all"
+          ? "🌐 Top 1, 2, 3 toàn StudyMap"
+          : `🎓 Top 1, 2, 3 khối ${award.grade || status.grade || profile?.grade || ""}`;
+        content.append(node("strong", title));
+        const button = node("button", "", "sf-weekly-claim");
+        button.type = "button";
+        button.dataset.weeklyScope = scope;
+
+        if (award.claimed) {
+          const seedName = FARM_CATALOG.seeds.find((seed) => seed.id === award.award)?.name;
+          const eggName = FARM_CATALOG.eggs.find((egg) => egg.id === award.egg)?.name;
+          const petName = PET_NAMES[award.petAwardId] || "pet bí ẩn";
+          content.append(node("span",
+            `Bạn đã nhận quà Top ${award.rank} tuần trước${seedName ? `: ${seedName}` : ""}${eggName ? ` và ${eggName}` : ""}${award.petAwardId ? `, pet ${petName}` : award.petRollAttempted ? " (lần rút pet này chưa trúng)" : ""}${award.rainbowUnlocked ? " và khung cầu vồng" : ""}.`));
+          button.textContent = `✅ Đã nhận quà Top ${award.rank}`;
+          button.disabled = true;
+        } else if (award.rank && award.rank <= 3) {
+          const seedName = FARM_CATALOG.seeds.find((seed) => seed.id === award.award)?.name;
+          const eggName = FARM_CATALOG.eggs.find((egg) => egg.id === award.egg)?.name;
+          const petChanceText = award.petAvailable
+            ? ` Có ${award.petChancePercent}% cơ hội nhận pet; nếu trúng, pet được rút theo độ hiếm.`
             : " Pet lượt này hiện không còn trong danh sách trao thưởng.";
-        content.querySelector("span").textContent =
-          `Bạn đạt Top ${status.rank} khối trong tuần bắt đầu ${weekLabel}. Quà gồm ${seedName || "1 hạt giống"}${eggName ? ` và ${eggName}` : ""}${petChanceText}${status.blockedReason ? ` ${status.blockedReason}` : ""}`;
-        button.textContent = status.blockedReason ? "Kiểm tra lại kho" : `Nhận quà Top ${status.rank}`;
-        button.disabled = false;
-        button.addEventListener("click", status.blockedReason
-          ? () => { void loadWeeklyRewardStatus(); }
-          : claimWeeklyReward, { once: true });
-      } else {
-        content.querySelector("span").textContent = `Quà dành cho Top 1–3 từng khối tuần trước; hạng được tính theo điểm học hợp lệ trên máy chủ.`;
-        button.textContent = "Xem bảng xếp hạng tuần";
-        button.disabled = false;
-        button.addEventListener("click", () => {
-        const scopeSelect = document.getElementById("sf-board-scope");
-        if (scopeSelect) scopeSelect.disabled = false;
-        loadLeaderboard();
-        }, { once: true });
+          content.append(node("span",
+            `Bạn đạt Top ${award.rank}${scope === "all" ? " toàn StudyMap" : ` khối ${award.grade || status.grade || ""}`} tuần trước. Quà gồm ${seedName || "1 hạt giống"}${eggName ? ` và ${eggName}` : ""}.${petChanceText}${award.blockedReason ? ` ${award.blockedReason}` : ""}`));
+          button.textContent = award.blockedReason ? "Kiểm tra lại kho" : `Nhận quà Top ${award.rank}`;
+          button.addEventListener("click", award.blockedReason
+            ? () => { void loadWeeklyRewardStatus(); }
+            : () => { void claimWeeklyReward(scope); }, { once: true });
+        } else {
+          content.append(node("span",
+            `Tuần trước bạn chưa vào Top 3 ${scope === "all" ? "toàn StudyMap" : `khối ${award.grade || status.grade || ""}`}.`));
+          button.textContent = "Xem bảng xếp hạng";
+          button.addEventListener("click", () => {
+            const scopeSelect = document.getElementById("sf-board-scope");
+            if (scopeSelect) {
+              scopeSelect.value = scope === "all" ? "all" : (award.grade || status.grade || profile?.grade || "6");
+              scopeSelect.disabled = false;
+            }
+            loadLeaderboard();
+          }, { once: true });
+        }
+        entry.append(content, button);
+        panel.append(entry);
       }
     } catch (error) {
       console.error("Không tải được trạng thái quà tuần:", error);
-      content.querySelector("span").textContent = error.message;
-      button.textContent = "↻ Thử tải quà tuần";
-      button.disabled = false;
-      button.title = error.message;
+      const entry = node("div", undefined, "sf-weekly-reward-entry");
+      const content = node("div", undefined, "sf-weekly-reward-copy");
+      content.append(node("span", error.message));
+      const button = node("button", "↻ Thử tải quà tuần", "sf-weekly-claim");
+      button.type = "button";
       button.addEventListener("click", () => { void loadWeeklyRewardStatus(); }, { once: true });
+      entry.append(content, button);
+      panel.append(entry);
     }
   }
 
@@ -1988,19 +2001,19 @@
     }, Math.max(1000, nextWeekStart.getTime() - Date.now() + 1000));
   }
 
-  async function claimWeeklyReward() {
+  async function claimWeeklyReward(scope = "grade") {
     const panel = document.getElementById("sf-weekly-reward");
-    const button = panel?.querySelector(".sf-weekly-claim");
+    const button = panel?.querySelector(`.sf-weekly-claim[data-weekly-scope="${scope}"]`);
     if (!button) return;
     button.disabled = true;
     button.textContent = "Đang nhận quà...";
     let result;
     try {
-      result = await api("claim-weekly-reward");
+      result = await api("claim-weekly-reward", { scope });
     } catch (error) {
       console.error("Không nhận được quà tuần:", error);
       await loadWeeklyRewardStatus();
-      const refreshedButton = panel?.querySelector(".sf-weekly-claim");
+      const refreshedButton = panel?.querySelector(`.sf-weekly-claim[data-weekly-scope="${scope}"]`);
       if (refreshedButton?.textContent.includes("Đã nhận quà")) {
         showNotice("Quà tuần đã được ghi nhận trên máy chủ. Mình đã cập nhật lại trạng thái nhận quà.");
         return;
@@ -2008,7 +2021,7 @@
       if (refreshedButton) {
         refreshedButton.disabled = false;
         refreshedButton.textContent = "Thử nhận lại quà tuần trước";
-        refreshedButton.addEventListener("click", claimWeeklyReward, { once: true });
+        refreshedButton.addEventListener("click", () => { void claimWeeklyReward(scope); }, { once: true });
       }
       showNotice(error.message, true);
       return;
@@ -2022,8 +2035,9 @@
       ...(petName ? [`pet ${petName}`] : []),
       ...(result.rainbowUnlocked ? ["khung cầu vồng"] : [])
     ];
-    showWeeklyRewardCelebration(result, rewards);
-    showNotice(`🎉 Quà Top ${result.rank} đã được trao: ${rewards.join(", ")}.`);
+    const category = scope === "all" ? "toàn StudyMap" : `khối ${profile?.grade || ""}`;
+    showWeeklyRewardCelebration(result, rewards, scope, category);
+    showNotice(`🎉 Quà Top ${result.rank} ${category} đã được trao: ${rewards.join(", ")}.`);
     try {
       if (result.profile) {
         profile.owned = result.profile.owned || profile.owned || ["default"];
@@ -2042,15 +2056,14 @@
     }
   }
 
-  function showWeeklyRewardCelebration(result, rewards) {
+  function showWeeklyRewardCelebration(result, rewards, scope, category) {
     const panel = document.getElementById("sf-weekly-reward");
-    if (!panel) return;
-    panel.classList.remove("sf-weekly-claimed", "sf-weekly-reveal");
-    void panel.offsetWidth;
-    panel.classList.add("sf-weekly-claimed", "sf-weekly-reveal");
+    const entry = panel?.querySelector(`.sf-weekly-reward-entry[data-weekly-scope="${scope}"]`);
+    if (!entry) return;
+    entry.classList.add("sf-weekly-claimed", "sf-weekly-reveal");
     const content = node("div", undefined, "sf-weekly-reward-copy");
     content.append(
-      node("strong", `🎉 Quà Top ${result.rank} đã được trao!`),
+      node("strong", `🎉 Quà Top ${result.rank} ${category} đã được trao!`),
       node("span", `Đã thêm vào tài khoản: ${rewards.join(" · ")}.`)
     );
     const stamp = node("span", "🏆", "sf-weekly-reward-stamp");
@@ -2058,7 +2071,8 @@
     const button = node("button", "✅ Đã nhận", "sf-weekly-claim");
     button.type = "button";
     button.disabled = true;
-    panel.replaceChildren(stamp, content, button);
+    button.dataset.weeklyScope = scope;
+    entry.replaceChildren(stamp, content, button);
   }
 
   function renderShop() {
