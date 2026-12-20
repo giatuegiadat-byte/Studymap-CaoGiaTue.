@@ -511,7 +511,7 @@ function defaultProfile(uid, displayName, grade, legacyGems) {
 }
 
 function farmState(value) {
-  if (!value || typeof value !== "object") return structuredClone(DEFAULT_FARM);
+  if (!value || typeof value !== "object") value = DEFAULT_FARM;
   const timestamp = (item) => Number.isFinite(Number(item)) ? Number(item) : 0;
   const boundedCount = (item, maximum) => Math.max(0, Math.min(maximum, Math.floor(Number(item) || 0)));
   const legacySeeds = value.seeds && typeof value.seeds === "object" ? value.seeds : {};
@@ -644,6 +644,119 @@ function setStudyProfile(transaction, reference, profile) {
 
 function patchStudyProfile(transaction, reference, current, patch) {
   setStudyProfile(transaction, reference, { ...current, ...patch });
+}
+
+async function grantWeeklyReward(db, {
+  uid,
+  grade,
+  rank,
+  week,
+  profile,
+  rankReward,
+  points,
+  serverTimestamp
+}) {
+  const claimRef = db.collection("studyWeeklySeedClaims").doc(`${week}_${grade}_${uid}`);
+  const farmRef = db.collection("studyFarms").doc(uid);
+  const profileRef = db.collection("studyProfiles").doc(uid);
+  const petOwnedRefs = WEEKLY_MYSTERY_PETS.map((petId) => db.collection("studyOwnedItems").doc(`${uid}_${petId}`));
+  const topPetReward = LIMITED_REWARDS["top-dragon"];
+  const topPetSeasonRef = db.collection("studyLimitedRewards").doc(`${topPetReward.season}_top-dragon`);
+
+  return db.runTransaction(async (transaction) => {
+    const [farmSnapshot, currentProfile, existingClaim, topPetSeason, ...currentPetOwned] = await Promise.all([
+      transaction.get(farmRef), transaction.get(profileRef), transaction.get(claimRef),
+      transaction.get(topPetSeasonRef), ...petOwnedRefs.map((ref) => transaction.get(ref))
+    ]);
+    if (existingClaim.exists) return { error: "Phần thưởng tuần này đã được nhận rồi." };
+    const state = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
+    const seedType = rankReward.seed;
+    if (state.seeds[seedType] >= 99) return { error: "Túi hạt giống tương ứng đã đầy. Hãy gieo bớt rồi nhận quà nhé." };
+    const eggType = rankReward.egg;
+    if (eggType && (Number(state.eggs[eggType]) || 0) >= 20) {
+      return { error: "Kho trứng đã đầy. Hãy ấp một quả trước khi nhận quà nhé." };
+    }
+    state.seeds[seedType] += 1;
+    const eggAwarded = Boolean(eggType);
+    if (eggAwarded) {
+      state.eggs[eggType] = (Number(state.eggs[eggType]) || 0) + 1;
+    }
+    let updatedProfile = normalizeStudyProfile(currentProfile.exists ? currentProfile.data() : profile);
+    let rainbowUnlocked = false;
+    const currentPetOwnedIds = new Set(currentPetOwned.flatMap((snapshot, index) => snapshot.exists ? [WEEKLY_MYSTERY_PETS[index]] : []));
+    const petCount = (updatedProfile.owned || []).filter((value) => COLLECTIBLE_PETS.has(value)).length;
+    const currentTopPetAvailable = (Number(topPetSeason.data()?.claimed) || 0) < topPetReward.maximum;
+    const mysteryPetId = rank === 1
+      ? selectWeeklyMysteryPet(
+        week,
+        new Set(updatedProfile.owned || []),
+        currentPetOwnedIds,
+        petCount < PET_COLLECTION_LIMIT,
+        currentTopPetAvailable
+      )
+      : "";
+    const petGranted = Boolean(mysteryPetId);
+    if (petGranted) {
+      updatedProfile = { ...updatedProfile, owned: [...new Set([...(updatedProfile.owned || ["default"]), mysteryPetId])] };
+      transaction.create(db.collection("studyOwnedItems").doc(`${uid}_${mysteryPetId}`), {
+        uid,
+        itemId: mysteryPetId,
+        ...(mysteryPetId === "top-dragon" ? { season: topPetReward.season } : {}),
+        createdAt: serverTimestamp()
+      });
+      if (mysteryPetId === "top-dragon") {
+        transaction.set(topPetSeasonRef, {
+          claimed: (Number(topPetSeason.data()?.claimed) || 0) + 1,
+          maximum: topPetReward.maximum,
+          season: topPetReward.season
+        });
+      }
+    }
+    if (rank === 1) {
+      const previousTwoWeeks = [priorWeekKey(week), priorWeekKey(priorWeekKey(week))];
+      const previousTopEntries = await Promise.all(previousTwoWeeks.map((previousWeek) =>
+        getWeeklyRankedEntries(
+          db.collection("studyWeeklyLeaderboards").doc(`${previousWeek}_${grade}`).collection("entries"),
+          1
+        )
+      ));
+      const streak = 1 + previousTopEntries.filter((entries) => entries.docs[0]?.id === uid).length;
+      if (streak >= 3 && updatedProfile.frame !== "rainbow") {
+        rainbowUnlocked = true;
+        updatedProfile = {
+          ...updatedProfile,
+          frame: "rainbow",
+          ownedFrames: [...new Set([...(updatedProfile.ownedFrames || []), "rainbow"])]
+        };
+      }
+    }
+    if (petGranted || rainbowUnlocked) setStudyProfile(transaction, profileRef, updatedProfile);
+    transaction.set(farmRef, state);
+    transaction.create(claimRef, {
+      uid,
+      grade,
+      rank,
+      award: seedType,
+      egg: eggType,
+      petAwarded: petGranted,
+      petAwardId: mysteryPetId,
+      eggAwarded,
+      premiumEggAwarded: eggType === "transcendent-egg",
+      rainbowUnlocked,
+      week,
+      points,
+      createdAt: serverTimestamp()
+    });
+    return {
+      farm: state,
+      profile: updatedProfile,
+      rainbowUnlocked,
+      petGranted,
+      petAwardId: mysteryPetId,
+      eggAwarded,
+      premiumEggAwarded: eggType === "transcendent-egg"
+    };
+  });
 }
 
 async function saveResourceHearts(db, uid, hearts, updatedAt) {
@@ -1391,100 +1504,15 @@ async function handler(req, res) {
       }
       if (!rank || rank > 3) return json(res, 403, { error: "Tuần trước bạn chưa nằm trong Top 3 khối. Cùng cố gắng cho tuần này nhé!" });
       if (claimSnapshot.exists) return json(res, 409, { error: "Phần thưởng tuần này đã được nhận rồi." });
-      const awardResult = await db.runTransaction(async (transaction) => {
-        const [farmSnapshot, currentProfile, existingClaim, topPetSeason, ...currentPetOwned] = await Promise.all([
-          transaction.get(farmRef), transaction.get(profileRef), transaction.get(claimRef),
-          transaction.get(topPetSeasonRef), ...petOwnedRefs.map((ref) => transaction.get(ref))
-        ]);
-        if (existingClaim.exists) return { error: "Phần thưởng tuần này đã được nhận rồi." };
-        const state = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
-        const seedType = rankReward.seed;
-        const seedLimit = 99;
-        if (state.seeds[seedType] >= seedLimit) return { error: "Túi hạt giống tương ứng đã đầy. Hãy gieo bớt rồi nhận quà nhé." };
-        const eggType = rankReward.egg;
-        if (eggType && (Number(state.eggs[eggType]) || 0) >= 20) {
-          return { error: "Kho trứng đã đầy. Hãy ấp một quả trước khi nhận quà nhé." };
-        }
-        state.seeds[seedType] += 1;
-        const eggAwarded = Boolean(eggType);
-        if (eggAwarded) {
-          state.eggs[eggType] = (Number(state.eggs[eggType]) || 0) + 1;
-        }
-        let updatedProfile = normalizeStudyProfile(currentProfile.exists ? currentProfile.data() : profile);
-        let rainbowUnlocked = false;
-        const currentPetOwnedIds = new Set(currentPetOwned.flatMap((snapshot, index) => snapshot.exists ? [WEEKLY_MYSTERY_PETS[index]] : []));
-        const petCount = (updatedProfile.owned || []).filter((value) => COLLECTIBLE_PETS.has(value)).length;
-        const currentTopPetAvailable = (Number(topPetSeason.data()?.claimed) || 0) < topPetReward.maximum;
-        const mysteryPetId = rank === 1
-          ? selectWeeklyMysteryPet(
-            requestedWeek,
-            new Set(updatedProfile.owned || []),
-            currentPetOwnedIds,
-            petCount < PET_COLLECTION_LIMIT,
-            currentTopPetAvailable
-          )
-          : "";
-        const petGranted = Boolean(mysteryPetId);
-        if (petGranted) {
-          updatedProfile = { ...updatedProfile, owned: [...new Set([...(updatedProfile.owned || ["default"]), mysteryPetId])] };
-          transaction.create(db.collection("studyOwnedItems").doc(`${uid}_${mysteryPetId}`), {
-            uid,
-            itemId: mysteryPetId,
-            ...(mysteryPetId === "top-dragon" ? { season: topPetReward.season } : {}),
-            createdAt: FieldValue.serverTimestamp()
-          });
-          if (mysteryPetId === "top-dragon") {
-            transaction.set(topPetSeasonRef, {
-              claimed: (Number(topPetSeason.data()?.claimed) || 0) + 1,
-              maximum: topPetReward.maximum,
-              season: topPetReward.season
-            });
-          }
-        }
-        if (rank === 1) {
-          const previousTwoWeeks = [priorWeekKey(requestedWeek), priorWeekKey(priorWeekKey(requestedWeek))];
-          const previousTopEntries = await Promise.all(previousTwoWeeks.map((week) =>
-            getWeeklyRankedEntries(
-              db.collection("studyWeeklyLeaderboards").doc(`${week}_${grade}`).collection("entries"),
-              1
-            )
-          ));
-          const streak = 1 + previousTopEntries.filter((entries) => entries.docs[0]?.id === uid).length;
-          if (streak >= 3 && updatedProfile.frame !== "rainbow") {
-            rainbowUnlocked = true;
-            updatedProfile = {
-              ...updatedProfile,
-              frame: "rainbow",
-              ownedFrames: [...new Set([...(updatedProfile.ownedFrames || []), "rainbow"])]
-            };
-          }
-        }
-        if (petGranted || rainbowUnlocked) setStudyProfile(transaction, profileRef, updatedProfile);
-        transaction.set(farmRef, state);
-        transaction.create(claimRef, {
-          uid,
-          grade,
-          rank,
-          award: seedType,
-          egg: eggType,
-          petAwarded: petGranted,
-          petAwardId: mysteryPetId,
-          eggAwarded,
-          premiumEggAwarded: eggType === "transcendent-egg",
-          rainbowUnlocked,
-          week: requestedWeek,
-          points: ranked.docs[rank - 1].data().points,
-          createdAt: FieldValue.serverTimestamp()
-        });
-        return {
-          farm: state,
-          profile: updatedProfile,
-          rainbowUnlocked,
-          petGranted,
-          petAwardId: mysteryPetId,
-          eggAwarded,
-          premiumEggAwarded: eggType === "transcendent-egg"
-        };
+      const awardResult = await grantWeeklyReward(db, {
+        uid,
+        grade,
+        rank,
+        week: requestedWeek,
+        profile,
+        rankReward,
+        points: ranked.docs[rank - 1].data().points,
+        serverTimestamp: FieldValue.serverTimestamp
       });
       if (awardResult.error) return json(res, 409, { error: awardResult.error });
       if (awardResult.rainbowUnlocked || awardResult.petGranted) await updateLeaderboard(db, uid, awardResult.profile);
@@ -1968,6 +1996,7 @@ handler.authenticate = async (req) => {
 };
 handler.saveResourceHearts = saveResourceHearts;
 handler.farmState = farmState;
+handler.grantWeeklyReward = grantWeeklyReward;
 handler.weeklyRewardForRank = weeklyRewardForRank;
 handler.weekKey = weekKey;
 handler.priorWeekKey = priorWeekKey;
