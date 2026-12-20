@@ -133,6 +133,9 @@
   let profileNameRevision = 0;
   let farm = null;
   let farmShop = null;
+  let selectedFarmSeedId = "";
+  let farmBackpackOpen = false;
+  let autoCollectEggId = "";
   let accountReadOnlyFallback = false;
   let profileReadOnlyFallback = false;
   let farmReadOnlyFallback = false;
@@ -972,7 +975,7 @@
         <div class="sf-farm-meta" id="sf-farm-meta"></div>
         <div class="sf-garden-title"><span>🌿</span><div><strong>Vườn cây</strong><small>6 ô đất · cây cần thời gian lớn lên</small></div></div>
         <div class="sf-farm-toolbar">
-          <label>Hạt giống trong kho · mỗi lần gieo dùng 1 hạt<select id="sf-seed-kind" aria-label="Chọn hạt giống trong kho để gieo"></select></label>
+          <label>Hạt đang chọn<div class="sf-seed-picker"><span id="sf-selected-seed-icon" aria-hidden="true"></span><select id="sf-seed-kind" aria-label="Hạt giống đang chọn để gieo"></select></div></label>
           <button class="nut-phu" id="sf-refresh-farm" type="button">↻ Làm mới</button>
         </div>
         <div class="sf-harvest-all-action" id="sf-harvest-all-action"></div>
@@ -1000,7 +1003,6 @@
           </div>
           <p class="sf-pasture-empty" id="sf-pasture-empty">Khu vườn đang chờ những người bạn đầu tiên của bạn.</p>
         </div>
-        <section class="sf-backpack" id="sf-farm-backpack" aria-label="Ba lô nông trại"></section>
         <div class="sf-barn">
           <div class="sf-garden-title"><span>🐓</span><div><strong>Góc vật nuôi</strong><small>Chuồng nhỏ ấm áp · tối đa 10 bạn</small></div></div>
           <div class="sf-animals" id="sf-animals"></div>
@@ -1008,6 +1010,18 @@
         </div>
         <section class="sf-farm-market" id="sf-farm-market" aria-label="Thẩm định và bán pet, nông sản" hidden></section>
         <p class="sf-farm-note">🌱 Cây một vụ sẽ hết sau thu hoạch; cây nhiều vụ sẽ mọc lại để bạn hái tiếp. Mỗi tài khoản có xẻng dùng mãi mãi; nhổ cây không hoàn hạt. Tưới nước miễn phí.</p>
+        <div class="sf-backpack-dock" id="sf-backpack-dock">
+          <button class="sf-backpack-toggle" id="sf-backpack-toggle" type="button" aria-expanded="false" aria-controls="sf-farm-backpack">
+            <span aria-hidden="true">🎒</span><span>Ba lô</span><b id="sf-backpack-count">0</b>
+          </button>
+          <section class="sf-backpack" id="sf-farm-backpack" aria-label="Ba lô nông trại" aria-hidden="true" hidden>
+            <header class="sf-backpack-panel-heading">
+              <div class="sf-backpack-title"><span class="sf-backpack-icon" aria-hidden="true">🎒</span><div><strong>Ba lô nông trại</strong><small id="sf-backpack-summary">Pet và hạt giống</small></div></div>
+              <button class="sf-backpack-close" id="sf-backpack-close" type="button" aria-label="Đóng ba lô">×</button>
+            </header>
+            <div class="sf-backpack-content" id="sf-backpack-content"></div>
+          </section>
+        </div>
         <section class="sf-rotating-shop" id="sf-rotating-shop" aria-label="Cửa hàng nông trại"></section>
         <div class="sf-companion-banner"><span id="sf-companion-icon">🐾</span><span id="sf-farm-companion"></span></div>
       </div>`;
@@ -1043,6 +1057,15 @@
     });
     document.getElementById("sf-open-farm").addEventListener("click", openFarmPage);
     document.getElementById("sf-back-farm").addEventListener("click", closeFarmPage);
+    document.getElementById("sf-backpack-toggle").addEventListener("click", toggleFarmBackpack);
+    document.getElementById("sf-backpack-close").addEventListener("click", closeFarmBackpack);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && farmBackpackOpen) closeFarmBackpack();
+    });
+    document.addEventListener("pointerdown", (event) => {
+      const dock = document.getElementById("sf-backpack-dock");
+      if (farmBackpackOpen && dock && !dock.contains(event.target)) closeFarmBackpack();
+    });
     document.getElementById("sf-toggle-farm-market").addEventListener("click", () => {
       farmMarketOpen = !farmMarketOpen;
       renderFarmMarket();
@@ -1058,6 +1081,10 @@
       document.getElementById(id).addEventListener("change", renderProfilePreview);
     });
     document.getElementById("sf-refresh-farm").addEventListener("click", loadFarm);
+    document.getElementById("sf-seed-kind").addEventListener("change", (event) => {
+      selectedFarmSeedId = event.currentTarget.value;
+      renderFarmBackpack();
+    });
     document.getElementById("sf-buy-animal").addEventListener("click", () => farmAction("buy-animal", {
       kind: document.getElementById("sf-animal-kind").value
     }));
@@ -1103,6 +1130,7 @@
   function closeFarmPage() {
     const page = document.getElementById("sf-farm-page");
     if (!page) return;
+    closeFarmBackpack();
     document.body.classList.remove("sf-farm-screen-active");
     page.classList.add("an");
     if (farmGrowthTimer !== null) {
@@ -1114,6 +1142,34 @@
       farmRefreshTimer = null;
     }
     document.getElementById("sf-open-farm")?.focus({ preventScroll: true });
+  }
+
+  function toggleFarmBackpack() {
+    if (farmBackpackOpen) {
+      closeFarmBackpack();
+      return;
+    }
+    farmBackpackOpen = true;
+    const panel = document.getElementById("sf-farm-backpack");
+    const toggle = document.getElementById("sf-backpack-toggle");
+    if (panel) {
+      panel.hidden = false;
+      panel.setAttribute("aria-hidden", "false");
+    }
+    toggle?.setAttribute("aria-expanded", "true");
+    toggle?.classList.add("is-open");
+  }
+
+  function closeFarmBackpack() {
+    farmBackpackOpen = false;
+    const panel = document.getElementById("sf-farm-backpack");
+    const toggle = document.getElementById("sf-backpack-toggle");
+    if (panel) {
+      panel.hidden = true;
+      panel.setAttribute("aria-hidden", "true");
+    }
+    toggle?.setAttribute("aria-expanded", "false");
+    toggle?.classList.remove("is-open");
   }
 
   function localProfile() {
@@ -2228,6 +2284,9 @@
         showNotice(`Đã thu hoạch ${harvestedCount} cây đủ điều kiện. Đã dùng ${FARM_CATALOG.bulkHarvestCost} 💎.`);
         renderProfile();
       }
+      if (operation === "collect-hatched-egg") {
+        showNotice("Trứng đã nở! Pet mới đã được thêm vào ba lô.");
+      }
       animateFarmAction(operation, extra.slot);
     } catch (error) {
       if (generation !== userGeneration) return;
@@ -2403,7 +2462,6 @@
       if (state.pets.length + pets.length > 100) throw new Error(`Bộ sưu tập không còn đủ chỗ nhận ${pets.length} pet. Hãy gỡ bớt pet rồi nhận trứng nhé.`);
       state.pets.push(...pets.map((item) => ({ instanceId: `${item.instanceId}-pet`, kind: item.petId, age: 1, happiness: 100 })));
       state.incubatingEgg = null;
-      showNotice(`Mẻ trứng đã nở! Bạn nhận được ${pets.length} pet.`);
     } else if (operation === "plant") {
       const slot = Number(extra.slot);
       const seedId = extra.seedId || (extra.kind === "rare" ? "dragon-fruit" : "carrot");
@@ -2629,25 +2687,43 @@
     if (remaining === 0) renderFarmShop();
   }
 
+  function renderFarmSeedPicker(availableSeeds) {
+    if (!availableSeeds.some((seed) => seed.id === selectedFarmSeedId)) {
+      selectedFarmSeedId = availableSeeds[0]?.id || "";
+    }
+    const selectedSeed = availableSeeds.find((seed) => seed.id === selectedFarmSeedId);
+    const selector = document.getElementById("sf-seed-kind");
+    if (selector) {
+      selector.replaceChildren(...availableSeeds.map((seed) => {
+        const option = node("option", `${seed.name} · ×${farm.seeds[seed.id]}`);
+        option.value = seed.id;
+        return option;
+      }));
+      selector.disabled = availableSeeds.length === 0;
+      if (selectedSeed) selector.value = selectedSeed.id;
+    }
+    const iconRoot = document.getElementById("sf-selected-seed-icon");
+    if (iconRoot) {
+      iconRoot.replaceChildren();
+      if (selectedSeed) iconRoot.append(createSeedIllustration(selectedSeed).firstElementChild);
+    }
+    return selectedSeed;
+  }
+
   function renderFarmBackpack() {
     const root = document.getElementById("sf-farm-backpack");
     if (!root || !farm) return;
+    const content = document.getElementById("sf-backpack-content");
+    if (!content) return;
     const gardenPetIds = normalizeGardenPetIds(farm);
     const seeds = FARM_CATALOG.seeds || [];
+    renderFarmSeedPicker(seeds.filter((seed) => (Number(farm.seeds?.[seed.id]) || 0) > 0));
     const seedTotal = seeds.reduce((sum, seed) => sum + Math.max(0, Number(farm.seeds?.[seed.id]) || 0), 0);
-    root.replaceChildren();
-
-    const header = node("div", undefined, "sf-backpack-heading");
-    const title = node("div", undefined, "sf-backpack-title");
-    title.append(node("span", "🎒", "sf-backpack-icon"));
-    const titleText = node("div");
-    titleText.append(
-      node("strong", "Ba lô nông trại"),
-      node("small", `${(farm.pets || []).length - gardenPetIds.length} pet đang cất · ${seedTotal} hạt giống`)
-    );
-    title.append(titleText);
-    header.append(title, node("span", "Kho đồ của bạn", "sf-backpack-tag"));
-    root.append(header);
+    document.getElementById("sf-backpack-summary").textContent =
+      `${(farm.pets || []).length - gardenPetIds.length} pet đang cất · ${seedTotal} hạt`;
+    const toggleCount = document.getElementById("sf-backpack-count");
+    if (toggleCount) toggleCount.textContent = String((farm.pets || []).length + seedTotal);
+    content.replaceChildren();
 
     const petsSection = node("section", undefined, "sf-backpack-section");
     const petsHeading = node("div", undefined, "sf-backpack-section-heading");
@@ -2685,37 +2761,122 @@
       petGrid.append(node("p", "Ba lô chưa có pet. Bạn có thể nhận pet từ ổ ấp trứng.", "sf-backpack-empty"));
     }
     petsSection.append(petGrid);
-    root.append(petsSection);
+    content.append(petsSection);
 
     const seedsSection = node("section", undefined, "sf-backpack-section sf-backpack-seed-section");
     const seedsHeading = node("div", undefined, "sf-backpack-section-heading");
     seedsHeading.append(node("h4", "🌱 Hạt giống"), node("small", "Chọn hạt rồi gieo vào ô đất trống"));
     seedsSection.append(seedsHeading);
     const seedGrid = node("div", undefined, "sf-backpack-grid sf-backpack-seeds");
-    seeds.forEach((seed) => {
+    seeds.filter((seed) => (Number(farm.seeds?.[seed.id]) || 0) > 0).forEach((seed) => {
       const count = Math.max(0, Number(farm.seeds?.[seed.id]) || 0);
-      const selected = document.getElementById("sf-seed-kind")?.value === seed.id;
+      const selected = selectedFarmSeedId === seed.id;
       const card = node("article", undefined, `sf-backpack-card sf-backpack-seed${count ? "" : " is-empty"}${selected ? " is-selected" : ""}`);
       card.append(
-        node("span", seed.icon, "sf-backpack-item-icon"),
+        createSeedIllustration(seed),
         node("strong", seed.name),
-        node("small", `${FARM_CATALOG.rarities?.[seed.rarity]?.label || seed.rarity} · ×${count}`)
+        node("small", `×${count} · ${FARM_CATALOG.rarities?.[seed.rarity]?.label || seed.rarity}`)
       );
       const action = node("button", selected ? "✓ Đang chọn" : "Chọn gieo", "sf-backpack-action");
       action.type = "button";
       action.disabled = count < 1;
       action.addEventListener("click", () => {
+        if (!count) return;
+        selectedFarmSeedId = seed.id;
         const selector = document.getElementById("sf-seed-kind");
-        if (!selector || !count) return;
-        selector.value = seed.id;
+        if (selector) selector.value = seed.id;
         renderFarmBackpack();
+        closeFarmBackpack();
         showNotice(`Đã chọn hạt ${seed.name}. Chọn ô đất trống để gieo nhé.`);
       });
       card.append(action);
       seedGrid.append(card);
     });
+    if (!seedGrid.childElementCount) {
+      seedGrid.append(node("p", "Ba lô chưa có hạt giống. Hạt mới mua sẽ xuất hiện ở đây.", "sf-backpack-empty"));
+    }
     seedsSection.append(seedGrid);
-    root.append(seedsSection);
+    content.append(seedsSection);
+  }
+
+  function createSeedIllustration(seed) {
+    const namespace = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(namespace, "svg");
+    const safeId = `seed-${String(seed.id).replace(/[^a-z0-9-]/gi, "")}`;
+    svg.setAttribute("viewBox", "0 0 64 64");
+    svg.setAttribute("class", "sf-seed-illustration");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", seed.name);
+    const add = (tag, attributes) => {
+      const element = document.createElementNS(namespace, tag);
+      Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
+      svg.append(element);
+      return element;
+    };
+    const defs = document.createElementNS(namespace, "defs");
+    const gradient = document.createElementNS(namespace, "linearGradient");
+    gradient.setAttribute("id", safeId);
+    gradient.setAttribute("x1", "0");
+    gradient.setAttribute("y1", "0");
+    gradient.setAttribute("x2", "1");
+    gradient.setAttribute("y2", "1");
+    const berry = /berry|grape|strawberry|blueberry/i.test(seed.id);
+    const flower = /flower|lily|lotus|tulip|orchid|crocus|daffodil|saffron|bloom/i.test(`${seed.id} ${seed.name}`);
+    const green = /bamboo|cactus|fern|beanstalk|branch/i.test(seed.id);
+    const colors = berry
+      ? ["#b663d8", "#613dba"]
+      : flower
+        ? ["#ff94c2", "#eb4c83"]
+        : green
+          ? ["#8ccf6b", "#398348"]
+          : /carrot|pumpkin|corn|pepper|mango|orange|yuzu|coconut/i.test(seed.id)
+            ? ["#ffc45c", "#e36e32"]
+            : ["#ff9b74", "#d84e58"];
+    [["0%", colors[0]], ["100%", colors[1]]].forEach(([offset, color]) => {
+      const stop = document.createElementNS(namespace, "stop");
+      stop.setAttribute("offset", offset);
+      stop.setAttribute("stop-color", color);
+      gradient.append(stop);
+    });
+    defs.append(gradient);
+    svg.append(defs);
+    add("ellipse", { cx: "32", cy: "55", rx: "16", ry: "3.5", fill: "#496b3c", opacity: ".14" });
+
+    if (flower) {
+      add("path", { d: "M32 55V31", stroke: "#4c9a56", "stroke-width": "4", "stroke-linecap": "round" });
+      add("path", { d: "M31 46c-8-8-13-3-13-3 5 9 10 8 13 7m3-8c8-8 13-3 13-3-5 9-10 8-13 7", fill: "#76bd61", stroke: "#4c9a56", "stroke-width": "1.5", "stroke-linejoin": "round" });
+      [[32,17,6,11,0],[22,22,6,10,-42],[42,22,6,10,42],[25,30,6,9,-62],[39,30,6,9,62]].forEach(([cx, cy, rx, ry, rotate]) =>
+        add("ellipse", { cx, cy, rx, ry, fill: `url(#${safeId})`, stroke: "#fff3f6", "stroke-width": "1.4", transform: `rotate(${rotate} ${cx} ${cy})` })
+      );
+      add("circle", { cx: "32", cy: "24", r: "5", fill: "#ffd86c", stroke: "#edab3c", "stroke-width": "1.5" });
+    } else if (berry) {
+      add("path", { d: "M31 19c1-8 7-10 12-9-1 6-5 9-12 9m-1 1c-6-7-12-5-14-2 4 5 9 6 14 2", fill: "#73b85c", stroke: "#4d934a", "stroke-width": "1.5", "stroke-linejoin": "round" });
+      [[24,27,9],[39,26,9],[18,39,9],[32,40,10],[46,39,9],[25,51,8],[39,51,8]].forEach(([cx, cy, r], index) =>
+        add("circle", { cx, cy, r, fill: index % 2 ? `url(#${safeId})` : colors[0], stroke: "#fff", "stroke-width": "1.5" })
+      );
+      add("path", { d: "M20 24l5 4m9-7 4 5m-20 12 4 3m10-1 4 4m10-5 4 3m-20 10 3 3m11-3 3 3", stroke: "#fff", "stroke-width": "1.4", "stroke-linecap": "round", opacity: ".7" });
+    } else if (/carrot/i.test(seed.id)) {
+      add("path", { d: "M31 18c-2-9 2-12 5-14 3 5 1 10-1 14 6-8 12-7 15-6-2 7-8 10-15 10", fill: "#70b95d", stroke: "#4a914c", "stroke-width": "1.5", "stroke-linejoin": "round" });
+      add("path", { d: "M17 23c7-8 22-8 30 1L32 57c-2 4-5 4-7 0L15 31c-1-3 0-6 2-8Z", fill: `url(#${safeId})`, stroke: "#d7682e", "stroke-width": "1.8" });
+      add("path", { d: "m21 31 8 3m-5 5 6 2m-3 6 4 1", stroke: "#ffd47d", "stroke-width": "2", "stroke-linecap": "round" });
+    } else if (/pumpkin/i.test(seed.id)) {
+      add("path", { d: "M31 20c-12-8-25 2-24 18 0 13 10 19 25 15 15 4 25-2 25-15 1-16-12-26-25-18Z", fill: `url(#${safeId})`, stroke: "#d57434", "stroke-width": "1.8" });
+      add("path", { d: "M32 21c-8 1-11 10-11 18 0 7 4 12 11 14m0-32c8 1 11 10 11 18 0 7-4 12-11 14m0-34v34", fill: "none", stroke: "#ffcf72", "stroke-width": "2", opacity: ".85" });
+      add("path", { d: "M30 20c0-6 3-9 8-9 0 4-1 7-4 10", fill: "#57944b", stroke: "#417b41", "stroke-width": "1.5" });
+    } else if (/mushroom/i.test(seed.id)) {
+      add("path", { d: "M26 35h13l4 19c0 3-20 3-20 0l3-19Z", fill: "#fff1d2", stroke: "#c59b72", "stroke-width": "1.6" });
+      add("path", { d: "M8 34c1-14 12-23 24-23s23 9 24 23c-9 5-39 5-48 0Z", fill: `url(#${safeId})`, stroke: "#bd5261", "stroke-width": "1.8" });
+      [[22,24,2.4],[34,19,2.8],[43,29,2.1],[17,32,1.8]].forEach(([cx, cy, r]) => add("circle", { cx, cy, r, fill: "#fff3e8" }));
+    } else if (/cactus/i.test(seed.id)) {
+      add("path", { d: "M29 55V19c0-7 11-7 11 0v9h5v-6c0-6 9-6 9 0v13c0 5-4 8-9 8h-5v12H29Zm0-29H22v-7c0-6-9-6-9 0v17c0 5 4 8 9 8h7", fill: `url(#${safeId})`, stroke: "#3d8149", "stroke-width": "2", "stroke-linejoin": "round" });
+      add("path", { d: "M34 22v3m0 8v3m0 8v3m10-13v3m-26-8v3", stroke: "#e5f5c5", "stroke-width": "1.8", "stroke-linecap": "round" });
+    } else {
+      add("path", { d: "M32 17c-4-7 1-12 8-12-1 6-3 9-8 12m-1 1c-7-7-14-4-16 0 5 5 11 5 16 0", fill: "#74b85b", stroke: "#4c9148", "stroke-width": "1.5", "stroke-linejoin": "round" });
+      add("path", { d: "M32 18c-4 0-8 3-11 7-8 10-6 23 3 29 5 3 11 3 16 0 9-6 11-19 3-29-3-4-7-7-11-7Z", fill: `url(#${safeId})`, stroke: colors[1], "stroke-width": "1.8" });
+      add("path", { d: "M24 28c3-4 7-6 11-6", fill: "none", stroke: "#fff", "stroke-width": "3", "stroke-linecap": "round", opacity: ".62" });
+      add("path", { d: "M32 18c0-5 2-7 5-9", fill: "none", stroke: "#5b994c", "stroke-width": "2", "stroke-linecap": "round" });
+    }
+    return node("span", undefined, "sf-backpack-item-icon").appendChild(svg).parentElement;
   }
 
   function renderFarm() {
@@ -2724,16 +2885,8 @@
     const weather = WEATHER[farm.weather] || WEATHER.sunny;
     const scene = document.getElementById("sf-farm-scene");
     if (!scene) return;
-    const seedKind = document.getElementById("sf-seed-kind");
-    const selectedSeedId = seedKind.value;
     const availableSeeds = FARM_CATALOG.seeds.filter((seed) => (Number(farm.seeds?.[seed.id]) || 0) > 0);
-    seedKind.replaceChildren(...availableSeeds.map((seed) => {
-      const option = node("option", `${seed.icon} ${seed.name} · ×${farm.seeds[seed.id]}`);
-      option.value = seed.id;
-      return option;
-    }));
-    seedKind.disabled = availableSeeds.length === 0;
-    if (availableSeeds.some((seed) => seed.id === selectedSeedId)) seedKind.value = selectedSeedId;
+    const selectedSeed = renderFarmSeedPicker(availableSeeds);
     scene.dataset.weather = farm.weather || "sunny";
     document.getElementById("sf-weather").replaceChildren(
       node("span", weather[0]),
@@ -2816,7 +2969,7 @@
         }
         plant.addEventListener("click", () => farmAction("plant", {
           slot,
-          seedId: document.getElementById("sf-seed-kind").value
+          seedId: selectedFarmSeedId
         }));
         plot.append(plant);
       } else {
@@ -3028,6 +3181,7 @@
     incubator.append(heading);
     const egg = farm?.incubatingEgg;
     if (!egg) {
+      autoCollectEggId = "";
       incubator.classList.add("sf-incubator-empty");
       incubator.append(node("p", "Ổ đang trống · Chọn 1–3 trứng trong kho; được phép trộn nhiều loại."));
       renderIncubatorEggSelection(incubator);
@@ -3048,14 +3202,6 @@
       node("strong", getIncubatingEggSummary(eggIds), "sf-incubator-label"),
       node("small", "", "sf-incubator-countdown")
     );
-    if (Array.isArray(egg.pets)) {
-      const previews = node("div", undefined, "sf-incubator-pets");
-      egg.pets.forEach((item) => {
-        const pet = FARM_CATALOG.pets.find((candidate) => candidate.id === item.petId);
-        if (pet) previews.append(node("span", pet.icon, undefined));
-      });
-      details.append(previews);
-    }
     const progress = node("div", undefined, "sf-incubator-progress");
     progress.setAttribute("role", "progressbar");
     progress.setAttribute("aria-label", "Tiến độ nở của trứng");
@@ -3156,6 +3302,7 @@
     const fill = incubator.querySelector(".sf-incubator-progress i");
     const progress = incubator.querySelector(".sf-incubator-progress");
     const claim = incubator.querySelector(".sf-incubator-claim");
+    const canCollectAutomatically = (farm?.pets || []).length + eggCount <= 100;
     if (label) {
       label.textContent = remaining
         ? `Còn ${formatRemainingTime(remaining)} · ${percent}%`
@@ -3165,13 +3312,27 @@
     if (progress) progress.setAttribute("aria-valuenow", String(percent));
     if (claim) {
       claim.disabled = remaining > 0;
-      claim.textContent = remaining ? "Chờ trứng nở" : "🐣 Nhận pet vừa nở";
+      claim.textContent = remaining
+        ? "Chờ trứng nở"
+        : !canCollectAutomatically
+          ? "Bộ sưu tập đầy · Nhận pet"
+        : farmActionsInFlight.has(farmActionKey("collect-hatched-egg"))
+          ? "🐣 Pet đang vào ba lô…"
+          : autoCollectEggId === egg.instanceId
+            ? "🐣 Nhận pet vào ba lô"
+            : "🐣 Pet đang vào ba lô…";
     }
     const eggIcon = incubator.querySelector(".sf-incubator-egg");
     if (eggIcon) eggIcon.classList.toggle("sf-egg-ready", remaining === 0);
     const eggLabel = incubator.querySelector(".sf-incubator-label");
     if (eggLabel) eggLabel.textContent = getIncubatingEggSummary(egg.eggIds || Array(eggCount).fill(egg.eggId));
     updateEggActions();
+    if (remaining === 0 && canCollectAutomatically
+      && autoCollectEggId !== egg.instanceId
+      && !farmActionsInFlight.has(farmActionKey("collect-hatched-egg"))) {
+      autoCollectEggId = egg.instanceId;
+      void farmAction("collect-hatched-egg");
+    }
   }
 
   function renderFarmMarket() {

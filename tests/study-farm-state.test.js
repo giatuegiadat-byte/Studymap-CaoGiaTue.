@@ -108,3 +108,27 @@ test("farm state validates and caps explicitly placed garden pets", () => {
 
   assert.deepEqual(compacted.gardenPetIds, ["pet-12", "pet-11", ...Array.from({ length: 8 }, (_, index) => `pet-${index + 1}`)]);
 });
+
+test("a newly hatched pet stays in the backpack until the player places it in the garden", () => {
+  const gardenPetIds = ["pet-1", "pet-2"];
+  const beforeHatch = handler.farmState({
+    pets: gardenPetIds.map((instanceId) => ({
+      instanceId,
+      kind: "dog",
+      age: 1,
+      happiness: 100
+    })),
+    gardenPetIds
+  });
+
+  beforeHatch.pets.push({
+    instanceId: "newly-hatched-pet",
+    kind: "cat",
+    age: 1,
+    happiness: 100
+  });
+  const afterHatch = handler.farmState(beforeHatch);
+
+  assert.equal(afterHatch.pets.some(({ instanceId }) => instanceId === "newly-hatched-pet"), true);
+  assert.deepEqual(afterHatch.gardenPetIds, gardenPetIds);
+});
