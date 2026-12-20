@@ -3172,7 +3172,16 @@ html {
 .sf-board-more[open] > summary { border-bottom: 1px solid #eeedf6; background: #f8f7ff; }
 .sf-board-more > summary:focus-visible { outline: 3px solid rgba(91,53,232,.24); outline-offset: -3px; }
 .sf-board-more > summary span:last-child { padding: 4px 8px; border-radius: 999px; background: #efedfb; color: #6552b2; font-size: .68rem; }
-.sf-board { gap: 6px; margin: 0; padding: 10px 11px 4px; }
+.sf-board.sf-board-paged {
+  min-height: 520px;
+}
+.sf-board {
+  align-content: start;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 11px 4px;
+  overflow-anchor: none;
+}
 .sf-board:empty { display: none; }
 .sf-board li { min-height: 48px; border-radius: 13px; transition: background .18s ease, transform .18s ease; }
 .sf-board li:hover { transform: translateX(2px); background: #f8f7ff; }
@@ -3369,9 +3378,57 @@ html {
 .sf-animal-portrait { grid-row: span 2; display: grid; width: 58px; height: 58px; place-items: center; border-radius: 17px; background: #fff4d9; font-size: 2rem; }
 .sf-animal > strong { color: #486244; font-size: .85rem; }
 .sf-animal > small { color: #779071; font-size: .7rem; }
-.sf-animals > .sf-animal-hint { grid-column: 1/-1; margin: -4px 0 0; padding: 0 2px; border: 0; background: transparent; color: #74856a; font-size: .7rem; }
-.sf-feed-herd { flex: 1 1 180px; min-height: 42px; }
-.sf-animal-care-status { flex: 1 1 220px; color: #74856a; font-size: .72rem; }
+.sf-herd-care-card {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  width: 100%;
+  padding: 13px 15px;
+  border: 1px solid rgba(111,157,86,.23);
+  border-radius: 17px;
+  background:
+    radial-gradient(ellipse at 0 0,rgba(226,245,206,.72),transparent 58%),
+    linear-gradient(135deg,#fff,#f5f9ee);
+  box-shadow: 0 7px 17px rgba(67,104,53,.08),inset 0 1px 0 #fff;
+}
+.sf-herd-care-identity { display: flex; min-width: 0; align-items: center; gap: 11px; }
+.sf-herd-care-icon {
+  display: grid;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid rgba(111,157,86,.2);
+  border-radius: 14px;
+  background: linear-gradient(145deg,#fff,#eaf5dd);
+  box-shadow: inset 0 1px 0 #fff;
+  font-size: 1.35rem;
+}
+.sf-herd-care-copy { display: grid; min-width: 0; gap: 3px; }
+.sf-herd-care-copy strong { color: #36573b; font-size: .86rem; }
+.sf-herd-care-copy small { color: #74856a; font-size: .69rem; line-height: 1.4; }
+.sf-animal-care-status { grid-column: 1; margin: 0; color: #74856a; font-size: .7rem; line-height: 1.4; }
+.sf-herd-care-empty { width: 100%; }
+.sf-feed-herd {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  min-width: 150px;
+  min-height: 43px;
+  padding: 9px 14px;
+  border: 1px solid #b6d59f;
+  border-radius: 13px;
+  background: linear-gradient(145deg,#f3fbe9,#dff0cd);
+  color: #416c3a;
+  box-shadow: 0 5px 12px rgba(73,119,57,.1),inset 0 1px 0 #fff;
+  font: inherit;
+  font-size: .77rem;
+  font-weight: 850;
+  cursor: pointer;
+  transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease;
+}
+.sf-feed-herd:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 16px rgba(73,119,57,.15),inset 0 1px 0 #fff; }
+.sf-feed-herd:disabled { border-color: #e0e7dc; background: #f0f3ed; color: #83907d; box-shadow: none; cursor: not-allowed; }
 .sf-animal-actions { grid-column: 1/-1; display: grid; grid-template-columns: minmax(0,1fr); gap: 7px; }
 .sf-animal-actions button { min-width: 0; min-height: 44px; padding-inline: 10px; white-space: normal; font-size: .82rem; }
 .sf-companion-banner { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; margin: 0 17px; padding: 11px 13px; border: 1px solid #e2d9f4; border-radius: 13px; background: rgba(255,255,255,.76); color: #65549b; font-size: .77rem; }
@@ -3434,6 +3491,10 @@ html {
   .sf-farm-toolbar button, .sf-animal-toolbar button { flex: 1 1 auto; }
   .sf-barn { margin-inline: 10px; }
   .sf-companion-banner { margin-inline: 10px; }
+  .sf-herd-care-card { grid-template-columns: minmax(0,1fr); gap: 9px; padding: 12px; }
+  .sf-feed-herd { grid-column: 1; grid-row: auto; width: 100%; }
+  .sf-companion-banner > #sf-farm-companion { flex-wrap: wrap; }
+  .sf-feed-companion { flex: 1 1 100%; white-space: normal; }
 }
 @media (max-width: 400px) {
   .sf-shop-grid { grid-template-columns: minmax(0, 1fr); }
@@ -4290,8 +4351,10 @@ html {
 .sf-companion-details > small { color: #7d8877; font-size: .68rem; line-height: 1.35; }
 .sf-feed-companion { flex: 0 0 auto; min-height: 38px; padding: 8px 11px; }
 .sf-feed-companion:disabled { cursor: not-allowed; opacity: .58; }
-.sf-roaming-companion.sf-companion-tired { animation-play-state: paused; filter: saturate(.55); }
-.sf-roaming-companion.sf-companion-tired .sf-companion-body { animation-play-state: paused; }
+.sf-roaming-companion.sf-companion-tired { animation-duration: 22s; filter: saturate(.65); }
+.sf-roaming-companion.sf-companion-tired .sf-companion-body { animation-duration: 2.2s; }
+.sf-roaming-companion.sf-companion-exhausted { animation-duration: 30s; filter: saturate(.48); }
+.sf-roaming-companion.sf-companion-exhausted .sf-companion-body { animation-duration: 2.8s; }
 @keyframes sf-farm-flower-float {
   0%,100% { transform: rotate(7deg) translateY(0); }
   50% { transform: rotate(2deg) translateY(-5px); }
@@ -4578,6 +4641,7 @@ html {
 .sf-backpack-action { width: 100%; min-height: 32px; margin-top: 2px; padding: 6px 7px; border: 1px solid color-mix(in srgb,var(--backpack-accent) 35%,white); border-radius: 10px; background: linear-gradient(135deg,#fff,color-mix(in srgb,var(--backpack-accent) 11%,white)); color: #57714b; font: inherit; font-size: .67rem; font-weight: 850; cursor: pointer; transition: background .16s ease,transform .16s ease; }
 .sf-backpack-action:hover:not(:disabled) { transform: translateY(-1px); background: color-mix(in srgb,var(--backpack-accent) 17%,white); }
 .sf-backpack-action:disabled { opacity: .48; cursor: not-allowed; }
+.sf-backpack-swap-select { width: 100%; min-width: 0; min-height: 32px; margin-top: 2px; padding: 5px 7px; border: 1px solid #d5e1cb; border-radius: 10px; background: #fff; color: #536b49; font: inherit; font-size: .65rem; }
 .sf-backpack-empty { grid-column: 1/-1; margin: 0; padding: 15px; border: 1px dashed #cbd9bd; border-radius: 13px; color: #77876c; font-size: .72rem; text-align: center; }
 @media (max-width: 720px) {
   .sf-backpack { right: 65px; width: min(360px,calc(100vw - 82px)); max-height: 72dvh; padding: 11px; }

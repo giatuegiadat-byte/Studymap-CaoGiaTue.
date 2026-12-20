@@ -99,6 +99,18 @@
     return !crop || !seed || Math.max(0, Math.floor(Number(crop.harvestCount) || 0)) >= seed.harvestLimit;
   }
 
+  function swapGardenPet(gardenPetIds, incomingInstanceId, outgoingInstanceId) {
+    if (!Array.isArray(gardenPetIds)) throw new Error("Danh sách pet trong vườn không hợp lệ.");
+    if (!incomingInstanceId || gardenPetIds.includes(incomingInstanceId)) {
+      throw new Error("Pet muốn thả vào vườn đã ở trong vườn hoặc không hợp lệ.");
+    }
+    const outgoingIndex = gardenPetIds.indexOf(outgoingInstanceId);
+    if (outgoingIndex < 0) throw new Error("Pet được chọn để cất không còn ở trong vườn.");
+    const nextGardenPetIds = gardenPetIds.slice();
+    nextGardenPetIds[outgoingIndex] = incomingInstanceId;
+    return nextGardenPetIds;
+  }
+
   function canHarvestCrop(crop, seed, now, produce) {
     return !isCropExhausted(crop, seed)
       && Number(now) - Number(crop.plantedAt) >= (Number(crop.growMs) || seed.growMs)
@@ -485,6 +497,7 @@
     seeds,
     bulkHarvestCost: BULK_HARVEST_COST,
     isCropExhausted,
+    swapGardenPet,
     canHarvestCrop,
     nextCropAfterHarvest,
     harvestReadyCrops,

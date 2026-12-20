@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const handler = require("../api/study");
+const FARM_CATALOG = require("../farm-catalog");
 
 test("farm compaction preserves game state and migrates crop regrowth without losing plots", () => {
   const source = {
@@ -47,6 +48,7 @@ test("farm compaction preserves game state and migrates crop regrowth without lo
       legacyPayload: "x".repeat(1_100_000)
     }],
     seeds: { carrot: 4 },
+    produce: { carrot: 3, strawberry: 5, egg: 2 },
     eggs: {},
     equippedPets: ["pet-1"],
     weather: "sunny",
@@ -58,6 +60,9 @@ test("farm compaction preserves game state and migrates crop regrowth without lo
   const compacted = handler.farmState(source);
 
   assert.equal(compacted.seeds.carrot, 4);
+  assert.equal(compacted.produce.carrot, 3);
+  assert.equal(compacted.produce.strawberry, 5);
+  assert.equal(compacted.produce.egg, 2);
   assert.equal(compacted.plots[0].wateredAt, 200);
   assert.equal(compacted.plots[0].harvestCount, 0);
   assert.equal(compacted.plots[1].harvestCount, 0);
@@ -131,4 +136,16 @@ test("a newly hatched pet stays in the backpack until the player places it in th
 
   assert.equal(afterHatch.pets.some(({ instanceId }) => instanceId === "newly-hatched-pet"), true);
   assert.deepEqual(afterHatch.gardenPetIds, gardenPetIds);
+});
+
+test("swapping a garden pet keeps the garden limit and pet collection intact", () => {
+  const gardenPetIds = Array.from({ length: 10 }, (_, index) => `pet-${index + 1}`);
+  const swapped = FARM_CATALOG.swapGardenPet(gardenPetIds, "pet-11", "pet-4");
+
+  assert.equal(swapped.length, 10);
+  assert.equal(new Set(swapped).size, 10);
+  assert.deepEqual(swapped, ["pet-1", "pet-2", "pet-3", "pet-11", "pet-5", "pet-6", "pet-7", "pet-8", "pet-9", "pet-10"]);
+  assert.deepEqual(gardenPetIds, Array.from({ length: 10 }, (_, index) => `pet-${index + 1}`));
+  assert.throws(() => FARM_CATALOG.swapGardenPet(swapped, "pet-1", "pet-4"), /đã ở trong vườn/);
+  assert.throws(() => FARM_CATALOG.swapGardenPet(swapped, "pet-12", "missing-pet"), /không còn ở trong vườn/);
 });

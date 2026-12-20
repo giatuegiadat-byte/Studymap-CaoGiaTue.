@@ -1946,6 +1946,15 @@ async function handler(req, res) {
           const instanceId = String(req.body.instanceId || "");
           if (!state.gardenPetIds.includes(instanceId)) return { error: "Pet này không ở trong vườn." };
           state.gardenPetIds = state.gardenPetIds.filter((id) => id !== instanceId);
+        } else if (operation === "swap-garden-pet") {
+          const incomingInstanceId = String(req.body.incomingInstanceId || "");
+          const outgoingInstanceId = String(req.body.outgoingInstanceId || "");
+          if (!state.pets.some((item) => item.instanceId === incomingInstanceId)) {
+            return { error: "Không tìm thấy pet muốn thả vào vườn trong ba lô." };
+          }
+          if (state.gardenPetIds.includes(incomingInstanceId)) return { error: "Pet muốn thả vào vườn đã ở trong vườn hoặc không hợp lệ." };
+          if (!state.gardenPetIds.includes(outgoingInstanceId)) return { error: "Pet được chọn để cất không còn ở trong vườn." };
+          state.gardenPetIds = FARM_CATALOG.swapGardenPet(state.gardenPetIds, incomingInstanceId, outgoingInstanceId);
         } else if (operation === "sell-farm-pet") {
           const instanceId = String(req.body.instanceId || "");
           const pet = state.pets.find((item) => item.instanceId === instanceId);
