@@ -1917,7 +1917,8 @@
     panel.replaceChildren();
     const content = node("div", undefined, "sf-weekly-reward-copy");
     content.append(
-      node("strong", "🎁 Quà bí mật cho Top 1, 2, 3")
+      node("strong", "🎁 Quà bí mật cho Top 1, 2, 3"),
+      node("span")
     );
     panel.append(content);
     if (!user) {
@@ -1965,9 +1966,10 @@
       }
     } catch (error) {
       console.error("Không tải được trạng thái quà tuần:", error);
-      button.textContent = "Chưa tải được quà tuần";
-      button.disabled = true;
+      button.textContent = "↻ Thử tải quà tuần";
+      button.disabled = false;
       button.title = error.message;
+      button.addEventListener("click", () => { void loadWeeklyRewardStatus(); }, { once: true });
     }
   }
 

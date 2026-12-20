@@ -157,6 +157,24 @@ test("claim transaction grants each top-three rank its random weekly pet chance 
   }
 });
 
+test("weekly reward grant rejects users outside the top three without writing rewards", async () => {
+  const db = createDatabase();
+  const result = await handler.grantWeeklyReward(db, {
+    uid: "rank-4",
+    grade: "6",
+    rank: 4,
+    week: "2026-12-07",
+    profile: { uid: "rank-4", grade: "6", owned: ["default"] },
+    rankReward: null,
+    points: 10,
+    serverTimestamp: () => "test-time",
+    randomInt: () => 0
+  });
+
+  assert.match(result.error, /Top 1–3/);
+  assert.equal(db.documents.size, 0);
+});
+
 test("second- and third-place pet rolls can fail at their probability boundary", async () => {
   for (const rank of [2, 3]) {
     const uid = `missed-rank-${rank}`;

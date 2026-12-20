@@ -767,6 +767,13 @@ async function grantWeeklyReward(db, {
   serverTimestamp,
   randomInt = crypto.randomInt
 }) {
+  if (![1, 2, 3].includes(rank)) {
+    return { error: "Chỉ người thuộc Top 1–3 mới được nhận quà tuần." };
+  }
+  const expectedReward = weeklyRewardForRank(week, rank);
+  if (!rankReward || rankReward.seed !== expectedReward?.seed || rankReward.egg !== expectedReward?.egg) {
+    return { error: "Phần thưởng tuần không khớp với thứ hạng." };
+  }
   const claimRef = db.collection("studyWeeklySeedClaims").doc(`${week}_${grade}_${uid}`);
   const farmRef = db.collection("studyFarms").doc(uid);
   const profileRef = db.collection("studyProfiles").doc(uid);
