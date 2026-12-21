@@ -560,7 +560,7 @@ function moPopupPetNeuCan(user) {
   return true;
 }
 
-async function muaVatPham(type, price) {
+async function muaVatPham(type, price, button) {
   let state = readChuoiHoc();
   if (!["heart", "shield", "food"].includes(type)) {
     popupChuoi("Vật phẩm không khả dụng", "Vật phẩm này không còn được bán trong cửa hàng kim cương.", "CỬA HÀNG");
@@ -586,6 +586,13 @@ async function muaVatPham(type, price) {
       food: "Pet của bạn có thêm 5 phần thức ăn."
     };
     popupChuoi("Đã mua thành công!", messages[type] || "Vật phẩm đã được cập nhật.", "CỬA HÀNG");
+    taoPhaoHoa();
+    if (button) {
+      button.classList.remove("shop-purchase-success");
+      void button.offsetWidth;
+      button.classList.add("shop-purchase-success");
+      window.setTimeout(() => button.classList.remove("shop-purchase-success"), 1200);
+    }
   } catch (error) {
     console.error("Không mua được vật phẩm cửa hàng:", error);
     popupChuoi("Chưa mua được vật phẩm", error.message, "CỬA HÀNG");
@@ -617,7 +624,7 @@ document.getElementById("popup-cua-hang").addEventListener("click", (event) => {
   if (event.target.id === "popup-cua-hang") event.currentTarget.classList.add("an");
 });
 document.querySelectorAll(".shop-buy").forEach((button) => {
-  button.addEventListener("click", () => muaVatPham(button.dataset.buy, Number(button.dataset.price)));
+  button.addEventListener("click", () => muaVatPham(button.dataset.buy, Number(button.dataset.price), button));
 });
 document.getElementById("pet-an").addEventListener("click", choPetAn);
 document.getElementById("pet-dau").addEventListener("click", choPetAn);

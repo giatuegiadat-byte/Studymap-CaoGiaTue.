@@ -114,6 +114,17 @@ test("farm state validates and caps explicitly placed garden pets", () => {
   assert.deepEqual(compacted.gardenPetIds, ["pet-12", "pet-11", ...Array.from({ length: 8 }, (_, index) => `pet-${index + 1}`)]);
 });
 
+test("successful purchases show visible celebration feedback", () => {
+  const studySource = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
+  const legacySource = require("node:fs").readFileSync(require("node:path").join(__dirname, "../script.js"), "utf8");
+
+  assert.match(studySource, /function showPurchaseCelebration/);
+  assert.match(studySource, /Đã mua thành công!/);
+  assert.match(studySource, /showPurchaseCelebration/);
+  assert.match(legacySource, /shop-purchase-success/);
+  assert.match(legacySource, /taoPhaoHoa\(\)/);
+});
+
 test("garden pets can be picked back into the backpack from the pasture", () => {
   const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
 

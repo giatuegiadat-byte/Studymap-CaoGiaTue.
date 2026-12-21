@@ -228,6 +228,35 @@
     target.classList.toggle("sf-error", isError);
   }
 
+  function showPurchaseCelebration(itemName, icon = "✨", sourceElement = null) {
+    document.querySelector(".sf-purchase-celebration")?.remove();
+    const celebration = node("div", undefined, "sf-purchase-celebration");
+    celebration.setAttribute("role", "status");
+    celebration.setAttribute("aria-live", "polite");
+    const burst = node("span", icon, "sf-purchase-burst");
+    const copy = node("div", undefined, "sf-purchase-copy");
+    copy.append(node("strong", "Đã mua thành công!"), node("span", itemName));
+    celebration.append(burst, copy);
+
+    if (sourceElement) {
+      sourceElement.classList.remove("sf-purchase-success");
+      void sourceElement.offsetWidth;
+      sourceElement.classList.add("sf-purchase-success");
+      window.setTimeout(() => sourceElement.classList.remove("sf-purchase-success"), 1200);
+    }
+
+    document.body.append(celebration);
+    for (let index = 0; index < 12; index += 1) {
+      const particle = node("span", index % 3 === 0 ? "✦" : "•", "sf-purchase-particle");
+      const angle = (360 / 12) * index;
+      particle.style.setProperty("--particle-angle", `${angle}deg`);
+      particle.style.setProperty("--particle-delay", `${(index % 4) * 35}ms`);
+      celebration.append(particle);
+    }
+    window.setTimeout(() => celebration.classList.add("is-leaving"), 1800);
+    window.setTimeout(() => celebration.remove(), 2200);
+  }
+
   function localDataKey(key) {
     return user ? `${key}:${user.uid}` : key;
   }
@@ -1692,6 +1721,8 @@
       app.saveState(state);
     }
     renderProfile();
+    const legacyNames = { heart: "1 tim", shield: "Khiên chuỗi", food: "5 phần thức ăn" };
+    showPurchaseCelebration(legacyNames[type] || "Vật phẩm cửa hàng", type === "heart" ? "❤️" : type === "shield" ? "🛡️" : "🍎", document.activeElement);
     return true;
   }
 
@@ -2193,6 +2224,7 @@
       }
       renderShop();
       renderStats();
+      showPurchaseCelebration(kind === "pet" ? "Pet đồng hành mới đã mở khóa" : "Avatar mới đã mở khóa", kind === "pet" ? "🐾" : "✨", document.activeElement);
       document.getElementById("sf-avatar").classList.add("sf-unlock");
       window.setTimeout(() => document.getElementById("sf-avatar")?.classList.remove("sf-unlock"), 900);
       const state = app?.getState?.();
@@ -2318,7 +2350,24 @@
       }
       if (generation !== userGeneration) return;
       renderFarm();
-      if (["buy-seed", "buy-egg", "buy-animal"].includes(operation)) renderShop();
+      if (["buy-seed", "buy-egg", "buy-animal"].includes(operation)) {
+        let purchaseName = "Vật phẩm nông trại";
+        let purchaseIcon = "🌿";
+        if (operation === "buy-seed") {
+          const seed = FARM_CATALOG.seeds.find((item) => item.id === extra.seedId);
+          purchaseName = seed?.name || "Hạt giống mới";
+          purchaseIcon = seed?.icon || "🌱";
+        } else if (operation === "buy-egg") {
+          const egg = FARM_CATALOG.eggs.find((item) => item.id === extra.eggId);
+          purchaseName = egg?.name || "Trứng pet mới";
+          purchaseIcon = egg?.icon || "🥚";
+        } else if (operation === "buy-animal") {
+          purchaseName = ANIMALS[extra.animalId]?.name ? `${ANIMALS[extra.animalId].name} mới` : "Vật nuôi mới";
+          purchaseIcon = ANIMALS[extra.animalId]?.icon || "🐾";
+        }
+        showPurchaseCelebration(purchaseName, purchaseIcon, document.activeElement);
+        renderShop();
+      }
       if (["sell-farm-pet", "sell-produce", "sell-crop"].includes(operation)) {
         const gained = earnedGems ?? Math.max(0, (Number(profile?.gems) || 0) - previousGems);
         showNotice(gained ? `Đã bán thành công, bạn nhận được ${gained} 💎.` : "Đã bán thành công. Ví kim cương đã đạt giới hạn tối đa.");
