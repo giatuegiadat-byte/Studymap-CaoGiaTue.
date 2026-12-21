@@ -37,6 +37,7 @@ function loadCurriculumQuestions() {
           if (!loadedQuestions.has(item.id)) loadedQuestions.set(item.id, []);
           loadedQuestions.get(item.id).push({
             id: item.id,
+            grade,
             question: item.question,
             options: item.options,
             answer: item.answer,
@@ -62,6 +63,7 @@ function collectQuestions() {
       if (hasChoiceAnswer || hasPartAnswers) {
         loadedQuestions.push({
           ...item,
+          grade,
           identity: `bank:${grade}:${subject}:${index}`
         });
       }
@@ -119,6 +121,15 @@ function isCorrectAnswer(answer, expected, mode) {
   return answer.trim() === expected.trim();
 }
 
+function verifiedGrade(matches, requestedGrade) {
+  const grades = [...new Set(matches.map((item) => String(item.grade)))];
+  if (["6", "7", "8", "9"].includes(String(requestedGrade))
+    && grades.includes(String(requestedGrade))) {
+    return String(requestedGrade);
+  }
+  return grades.length === 1 ? grades[0] : "";
+}
+
 function verifyAnswerProof(proof) {
   if (!proof || typeof proof !== "object" || Array.isArray(proof)) return null;
 
@@ -131,7 +142,7 @@ function verifyAnswerProof(proof) {
     if (!valid.length) return null;
     const identities = new Set(valid.map((item) => item.identity));
     if (identities.size !== 1) return null;
-    return { questionId: valid[0].identity };
+    return { questionId: valid[0].identity, grade: valid[0].grade };
   }
 
   if (proof.source === "parts") {
@@ -152,9 +163,13 @@ function verifyAnswerProof(proof) {
       isShortString(part.answer, 1_000) && grading.compare(proof.answers[index], part.answer)
     ));
     if (!valid.length) return null;
-    const identities = new Set(valid.map((item) => item.identity));
+    const grade = verifiedGrade(valid, proof.grade);
+    if (!grade) return null;
+    const identities = new Set(valid
+      .filter((item) => String(item.grade) === grade)
+      .map((item) => item.identity));
     if (identities.size !== 1) return null;
-    return { questionId: valid[0].identity };
+    return { questionId: [...identities][0], grade };
   }
 
   if (proof.source !== "bank"
@@ -170,13 +185,15 @@ function verifyAnswerProof(proof) {
   const matches = collectQuestions().filter((item) =>
     item.question === proof.question && sameOptions(proof.options, item.options)
   );
-  const validAnswers = new Set(matches
-    .filter((item) => Number.isInteger(item.answer) && item.options[item.answer] !== undefined)
-    .map((item) => item.options[item.answer].trim()));
+  const validMatches = matches
+    .filter((item) => Number.isInteger(item.answer) && item.options[item.answer] !== undefined);
+  const validAnswers = new Set(validMatches.map((item) => item.options[item.answer].trim()));
   if (validAnswers.size !== 1) return null;
 
   const expected = [...validAnswers][0];
   if (!isCorrectAnswer(proof.answer, expected, proof.mode)) return null;
+  const grade = verifiedGrade(validMatches, proof.grade);
+  if (!grade) return null;
   const questionId = crypto.createHash("sha256")
     .update(JSON.stringify([
       proof.question,
@@ -185,7 +202,8 @@ function verifyAnswerProof(proof) {
     ]))
     .digest("hex");
   return {
-    questionId: `bank:${questionId}`
+    questionId: `bank:${questionId}`,
+    grade
   };
 }
 

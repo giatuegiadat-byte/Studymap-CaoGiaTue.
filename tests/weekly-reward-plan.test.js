@@ -75,6 +75,14 @@ test("weekly board rolls over at Monday 00:00 UTC and starts a fresh week key", 
   assert.equal(handler.priorWeekKey(handler.weekKey(atCutoff)), "2026-12-14");
 });
 
+test("weekly awards use the grade recorded in the ranked entry for the all-study board", () => {
+  const entry = { data: () => ({ grade: "8" }) };
+
+  assert.equal(handler.weeklyRewardGrade("all", "all", entry, "6"), "8");
+  assert.equal(handler.weeklyRewardGrade("grade", "7", entry, "6"), "7");
+  assert.equal(handler.weeklyRewardGrade("all", "all", { data: () => ({ grade: "invalid" }) }, "6"), "6");
+});
+
 test("weekly reward plans rotate seeds for all top three and scale pet odds by rank", () => {
   const { seeds } = require("../farm-catalog");
   const rarityRank = { common: 1, uncommon: 2, rare: 3, legendary: 4, mythical: 5, divine: 6, prismatic: 7, transcendent: 8 };

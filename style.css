@@ -4649,6 +4649,7 @@ html {
 .sf-backpack-section-heading { justify-content: space-between; gap: 8px; }
 .sf-backpack-section-heading h4 { margin: 0; color: #526c48; font-size: .82rem; }
 .sf-backpack-section-heading small { color: #819076; font-size: .67rem; text-align: right; }
+.sf-backpack-passive-summary { margin: 8px 0 11px; padding: 8px 10px; border: 1px solid #dce8d2; border-radius: 12px; background: linear-gradient(120deg,#f7fbf2,#fff); color: #526c48; font-size: .68rem; line-height: 1.55; }
 .sf-backpack-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(132px,1fr)); gap: 9px; }
 .sf-backpack-card {
   --backpack-accent: #8eaa78;

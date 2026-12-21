@@ -1868,7 +1868,8 @@ function traLoi(luaChon, ghiChu = "", diemMotCau = null) {
     answerProof = {
       source: "parts",
       question: cauHoi.question,
-      answers: luaChon
+      answers: luaChon,
+      grade: String(khoiDangChon)
     };
   } else if (typeof cauHoi.question === "string"
     && Array.isArray(cauHoi.options)
@@ -1878,7 +1879,8 @@ function traLoi(luaChon, ghiChu = "", diemMotCau = null) {
       question: cauHoi.question,
       options: cauHoi.options,
       answer: selectedAnswer,
-      mode: cauHoi.loaiCauHoi === "dien-dap-an" ? "text" : "choice"
+      mode: cauHoi.loaiCauHoi === "dien-dap-an" ? "text" : "choice",
+      grade: String(khoiDangChon)
     };
   }
   if (window.xuLyTraLoiDungSai) {

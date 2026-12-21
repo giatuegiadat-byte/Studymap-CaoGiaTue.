@@ -12,31 +12,36 @@ test("validates a reordered question against the server-owned answer bank", () =
     question: question.question,
     options,
     answer: question.options[question.answer],
-    mode: "choice"
+    mode: "choice",
+    grade: "6"
   };
 
   assert.match(verifyAnswerProof(proof).questionId, /^bank:[a-f0-9]{64}$/);
+  assert.equal(verifyAnswerProof(proof).grade, "6");
 });
 
 test("validates questions produced by the shared quiz generators", () => {
   const generatedQuestions = [
-    questionData.moRongToan("8")[0],
-    questionData.moRongThuThachToan("9")[0],
-    questionData.moRongKHTN("6")[0],
-    questionData.moRongKHTNBoMon("7", "hoa")[0],
-    questionData.moRongThuThachKHTN("8", "ly")[0],
-    questionData.moRongTiengAnh("doc")[0],
-    questionData.moRongThuThachTiengAnh("9", "nghe")[0],
-    questionData.moRongBoTroToan("6", "Chu vi hình chữ nhật")[0]
+    [questionData.moRongToan("8")[0], "8"],
+    [questionData.moRongThuThachToan("9")[0], "9"],
+    [questionData.moRongKHTN("6")[0], "6"],
+    [questionData.moRongKHTNBoMon("7", "hoa")[0], "7"],
+    [questionData.moRongThuThachKHTN("8", "ly")[0], "8"],
+    [questionData.moRongTiengAnh("doc")[0], "6"],
+    [questionData.moRongThuThachTiengAnh("9", "nghe")[0], "9"],
+    [questionData.moRongBoTroToan("6", "Chu vi hình chữ nhật")[0], "6"]
   ];
-  for (const question of generatedQuestions) {
-    assert.ok(verifyAnswerProof({
+  for (const [question, grade] of generatedQuestions) {
+    const verified = verifyAnswerProof({
       source: "bank",
       question: question.question,
       options: question.options,
       answer: question.options[question.answer],
-      mode: "choice"
-    }), question.question);
+      mode: "choice",
+      grade
+    });
+    assert.ok(verified, question.question);
+    assert.equal(verified.grade, grade);
   }
 });
 
@@ -45,12 +50,14 @@ test("validates multi-part HSG answers on the server", () => {
   assert.ok(verifyAnswerProof({
     source: "parts",
     question: question.question,
-    answers: question.parts.map((part) => part.answer)
+    answers: question.parts.map((part) => part.answer),
+    grade: "7"
   }));
   assert.equal(verifyAnswerProof({
     source: "parts",
     question: question.question,
-    answers: question.parts.map((part, index) => index ? part.answer : "đáp án sai")
+    answers: question.parts.map((part, index) => index ? part.answer : "đáp án sai"),
+    grade: "7"
   }), null);
 });
 
@@ -72,7 +79,21 @@ test("validates curriculum answers by canonical exercise id", () => {
     source: "curriculum",
     questionId: "t6-1-1",
     answer: "2 ∈ A"
-  }), { questionId: "curriculum:6:toan:toan6-bai-1:t6-1-1" });
+  }), { questionId: "curriculum:6:toan:toan6-bai-1:t6-1-1", grade: "6" });
+});
+
+test("uses the grade attached to the canonical question, not an unrelated profile grade", () => {
+  const question = questionBank["6"].toan[0];
+  const verified = verifyAnswerProof({
+    source: "bank",
+    question: question.question,
+    options: question.options,
+    answer: question.options[question.answer],
+    mode: "choice",
+    grade: "8"
+  });
+
+  assert.equal(verified.grade, "6");
 });
 
 test("rejects unknown questions, malformed options, and forged curriculum ids", () => {

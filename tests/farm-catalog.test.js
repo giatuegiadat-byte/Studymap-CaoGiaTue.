@@ -119,6 +119,174 @@ test("weekly reward pets have rarity values but cannot hatch from regular eggs",
   }
 });
 
+test("every pet has a rarity-scaled garden passive", () => {
+  const rarityOrder = [
+    ["common", 0.02],
+    ["uncommon", 0.03],
+    ["rare", 0.045],
+    ["legendary", 0.065],
+    ["mythical", 0.09],
+    ["divine", 0.12],
+    ["prismatic", 0.15],
+    ["transcendent", 0.2]
+  ];
+  for (const pet of FARM_CATALOG.pets) {
+    assert.ok(FARM_CATALOG.getPetPassiveValue(pet) > 0, `${pet.name} needs a working passive`);
+    assert.doesNotMatch(FARM_CATALOG.getPetPassiveDescription(pet), /chưa được xác định/i);
+    const weatherByPet = {
+      firefly: "fog",
+      bat: "fog",
+      kiwi: "dusk",
+      "night-owl": "dusk",
+      "moon-moth": "dusk"
+    };
+    const effects = FARM_CATALOG.getGardenPetEffects({
+      pets: [{ instanceId: "test-pet", kind: pet.id }],
+      gardenPetIds: ["test-pet"],
+      weather: weatherByPet[pet.id] || "sunny"
+    });
+    assert.ok(Object.values(effects).some((value) => value > 0), `${pet.name} must affect the garden`);
+  }
+  for (let index = 1; index < rarityOrder.length; index += 1) {
+    assert.ok(rarityOrder[index][1] > rarityOrder[index - 1][1], "rarity power must increase at every tier");
+  }
+
+  const growthPassive = { effect: "growth" };
+  const values = rarityOrder.map(([rarity]) =>
+    FARM_CATALOG.getPetPassiveValue({ ...growthPassive, rarity })
+  );
+  assert.deepEqual(values, [0.012, 0.018, 0.027, 0.039, 0.054, 0.072, 0.09, 0.12]);
+});
+
+test("fractional pet XP bonuses accumulate instead of disappearing at harvest rounding", () => {
+  const state = {
+    produce: {},
+    seeds: {},
+    pets: [{ instanceId: "garden-pet", experience: 0 }],
+    gardenPetIds: ["garden-pet"]
+  };
+  const effects = {
+    extraHarvestChance: 0,
+    seedReturnChance: 0,
+    experienceBonus: 0.04,
+    bonusGemChance: 0
+  };
+
+  for (let harvest = 0; harvest < 10; harvest += 1) {
+    FARM_CATALOG.applyHarvestPassives(state, "carrot", effects, () => 1);
+  }
+
+  assert.equal(state.pets[0].experience, 104);
+  assert.equal(state.pets[0].experienceRemainder, 0);
+});
+
+test("garden passives only activate for placed pets and stack by rarity", () => {
+  const state = {
+    pets: [
+      { instanceId: "common-seed-pet", kind: "dog" },
+      { instanceId: "mythical-seed-pet", kind: "red-fox" }
+    ],
+    gardenPetIds: ["common-seed-pet"]
+  };
+  assert.equal(FARM_CATALOG.getGardenPetEffects(state).seedReturnChance, 0.012);
+
+  state.gardenPetIds.push("mythical-seed-pet");
+  assert.equal(FARM_CATALOG.getGardenPetEffects(state).seedReturnChance, 0.066);
+
+  state.gardenPetIds = [];
+  assert.equal(FARM_CATALOG.getGardenPetEffects(state).seedReturnChance, 0);
+});
+
+test("weather applies bounded garden effects and rain waters available crops", () => {
+  const rain = FARM_CATALOG.getFarmWeatherEffects("rain");
+  assert.equal(rain.growthReduction, 0.12);
+  assert.equal(FARM_CATALOG.getCropGrowMs(100_000, rain), 88_000);
+  assert.deepEqual(FARM_CATALOG.getFarmWeatherConfig("rain"), {
+    icon: "🌧️",
+    label: "Mưa tưới",
+    summary: "tự tưới cây, cây lớn nhanh hơn",
+    autoWater: true,
+    effects: { growthReduction: 0.12 }
+  });
+  assert.equal(
+    FARM_CATALOG.combineFarmEffects(
+      { growthReduction: 0.45, extraHarvestChance: 0.4 },
+      { growthReduction: 0.2, extraHarvestChance: 0.2 }
+    ).growthReduction,
+    0.5
+  );
+  assert.equal(
+    FARM_CATALOG.combineFarmEffects(
+      { growthReduction: 0.45, extraHarvestChance: 0.4 },
+      { growthReduction: 0.2, extraHarvestChance: 0.2 }
+    ).extraHarvestChance,
+    0.5
+  );
+
+  const state = {
+    weather: "rain",
+    weatherAt: 12_345,
+    plots: [
+      { seedId: "carrot", wateredAt: 0 },
+      { seedId: "strawberry", wateredAt: 99 }
+    ]
+  };
+  assert.equal(FARM_CATALOG.applyFarmWeather(state, 20_000), true);
+  assert.equal(state.plots[0].wateredAt, 12_345);
+  assert.equal(state.plots[1].wateredAt, 99);
+  assert.equal(FARM_CATALOG.applyFarmWeather(state, 20_000), false);
+});
+
+test("weather-conditioned pet skills wait for matching weather before activating cooldown", () => {
+  const pet = { instanceId: "kiwi-1", kind: "kiwi" };
+  const state = { pets: [pet], gardenPetIds: [pet.instanceId], weather: "sunny" };
+  assert.equal(FARM_CATALOG.getGardenPetEffects(state, "harvest").growthReduction, 0);
+  FARM_CATALOG.activateGardenPetEffects(state, "harvest", 10_000);
+  assert.deepEqual(state.petCooldowns, {});
+  assert.match(FARM_CATALOG.getPetPassiveTriggerLabel(FARM_CATALOG.pets.find(({ id }) => id === "kiwi")), /Chiều tà/);
+
+  state.weather = "dusk";
+  assert.ok(FARM_CATALOG.activateGardenPetEffects(state, "harvest", 10_001).growthReduction > 0);
+  assert.equal(state.petCooldowns["kiwi-1"], 10_001 + 50_000);
+});
+
+test("new dinosaur pets are available from their matching regular eggs", () => {
+  const additions = ["raptor", "triceratops", "stegosaurus", "pterodactyl", "brontosaurus"];
+  for (const id of additions) {
+    const pet = FARM_CATALOG.pets.find((candidate) => candidate.id === id);
+    assert.ok(pet, `${id} must be listed`);
+    const egg = FARM_CATALOG.eggs.find((candidate) => candidate.rarity === pet.rarity);
+    assert.ok(egg, `${id} must have an egg at its rarity`);
+    assert.ok(egg.petIds.includes(id), `${id} must be hatchable from its rarity egg`);
+    assert.ok(FARM_CATALOG.getPetPassiveValue(pet) > 0);
+  }
+});
+
+test("pet skills trigger on their garden action and use independent rarity-scaled cooldowns", () => {
+  const start = 10_000;
+  const state = {
+    pets: [
+      { instanceId: "dog-a", kind: "dog" },
+      { instanceId: "dog-b", kind: "dog" },
+      { instanceId: "cat", kind: "cat" }
+    ],
+    gardenPetIds: ["dog-a", "dog-b", "cat"]
+  };
+
+  assert.equal(FARM_CATALOG.getGardenPetEffects(state, "plant", start).seedReturnChance, 0);
+  const harvestEffects = FARM_CATALOG.activateGardenPetEffects(state, "harvest", start);
+  assert.ok(harvestEffects.seedReturnChance > 0);
+  assert.equal(state.petCooldowns["dog-a"], start + 60_000);
+  assert.equal(state.petCooldowns["dog-b"], start + 60_000);
+  assert.equal(state.petCooldowns.cat, undefined);
+  assert.equal(FARM_CATALOG.getGardenPetEffects(state, "harvest", start + 1).seedReturnChance, 0);
+  assert.ok(FARM_CATALOG.getGardenPetEffects(state, "harvest", start + 60_000).seedReturnChance > 0);
+
+  const saleEffects = FARM_CATALOG.activateGardenPetEffects(state, "sell", start);
+  assert.ok(saleEffects.saleBonus > 0);
+  assert.equal(state.petCooldowns.cat, start + 55_000);
+});
+
 test("single-harvest crops disappear while multi-harvest crops regrow on a longer cycle", () => {
   const seed = FARM_CATALOG.seeds.find(({ id }) => id === "strawberry");
   const firstCrop = { seedId: seed.id, plantedAt: 100, wateredAt: 50, harvestCount: 0 };

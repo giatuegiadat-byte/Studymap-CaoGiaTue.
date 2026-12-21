@@ -24,6 +24,93 @@
     transcendent: { buy: 180, sell: 30 }
   };
   const BULK_HARVEST_COST = 10;
+  const PET_PASSIVE_RARITY_POWER = Object.freeze({
+    common: 0.02,
+    uncommon: 0.03,
+    rare: 0.045,
+    legendary: 0.065,
+    mythical: 0.09,
+    divine: 0.12,
+    prismatic: 0.15,
+    transcendent: 0.2
+  });
+  const PET_PASSIVE_CAPS = Object.freeze({
+    growthReduction: 0.5,
+    saleBonus: 0.5,
+    extraHarvestChance: 0.5,
+    seedReturnChance: 0.5,
+    hatchReduction: 0.5,
+    experienceBonus: 2,
+    bonusGemChance: 0.25
+  });
+  const PET_PASSIVE_EFFECTS = Object.freeze({
+    growth: { key: "growthReduction", multiplier: 0.6 },
+    value: { key: "saleBonus", multiplier: 1 },
+    yield: { key: "extraHarvestChance", multiplier: 0.75 },
+    seed: { key: "seedReturnChance", multiplier: 0.6 },
+    hatch: { key: "hatchReduction", multiplier: 0.75 },
+    xp: { key: "experienceBonus", multiplier: 2 },
+    gems: { key: "bonusGemChance", multiplier: 0.5 }
+  });
+  const PET_PASSIVE_TRIGGERS = Object.freeze({
+    growth: ["plant", "harvest"],
+    value: ["sell"],
+    yield: ["harvest"],
+    seed: ["harvest"],
+    hatch: ["hatch"],
+    xp: ["harvest"],
+    gems: ["harvest"]
+  });
+  const PET_PASSIVE_WEATHER = Object.freeze({
+    firefly: ["fog"],
+    bat: ["fog", "dusk"],
+    kiwi: ["dusk"],
+    "night-owl": ["dusk"],
+    "moon-moth": ["dusk"]
+  });
+  const PET_PASSIVE_COOLDOWN_MS = Object.freeze({
+    common: 60 * 1000,
+    uncommon: 55 * 1000,
+    rare: 50 * 1000,
+    legendary: 45 * 1000,
+    mythical: 40 * 1000,
+    divine: 35 * 1000,
+    prismatic: 30 * 1000,
+    transcendent: 25 * 1000
+  });
+  const FARM_WEATHER = Object.freeze({
+    sunny: {
+      icon: "☀️",
+      label: "Nắng ấm",
+      summary: "cây lớn nhanh hơn",
+      effects: { growthReduction: 0.1 }
+    },
+    rain: {
+      icon: "🌧️",
+      label: "Mưa tưới",
+      summary: "tự tưới cây, cây lớn nhanh hơn",
+      autoWater: true,
+      effects: { growthReduction: 0.12 }
+    },
+    breeze: {
+      icon: "🍃",
+      label: "Gió mát",
+      summary: "tăng cơ hội thêm nông sản",
+      effects: { growthReduction: 0.08, extraHarvestChance: 0.04 }
+    },
+    fog: {
+      icon: "🌫️",
+      label: "Sương sớm",
+      summary: "tăng cơ hội nhận lại hạt",
+      effects: { seedReturnChance: 0.03 }
+    },
+    dusk: {
+      icon: "🌆",
+      label: "Chiều tà",
+      summary: "tăng kinh nghiệm pet",
+      effects: { experienceBonus: 0.15 }
+    }
+  });
 
   const seedRows = [
     ["carrot", "Cà rốt", "🥕", "common", 10, "single", "10", "Cây cơ bản, lớn nhanh; Bunny yêu thích."],
@@ -111,6 +198,219 @@
     return nextGardenPetIds;
   }
 
+  function getGardenPetEffects(state = {}, trigger = "", now = Date.now()) {
+    const effects = Object.fromEntries(Object.keys(PET_PASSIVE_CAPS).map((key) => [key, 0]));
+    const petsByInstanceId = new Map((Array.isArray(state.pets) ? state.pets : [])
+      .filter((pet) => pet && typeof pet.instanceId === "string")
+      .map((pet) => [pet.instanceId, pet]));
+    const petsById = new Map(pets.map((pet) => [pet.id, pet]));
+    const cooldowns = state.petCooldowns && typeof state.petCooldowns === "object"
+      ? state.petCooldowns : {};
+
+    for (const instanceId of Array.isArray(state.gardenPetIds) ? state.gardenPetIds : []) {
+      const instance = petsByInstanceId.get(instanceId);
+      const pet = instance && petsById.get(instance.kind);
+      const passive = pet && PET_PASSIVE_EFFECTS[pet.effect];
+      const rarityPower = pet && PET_PASSIVE_RARITY_POWER[pet.rarity];
+      const triggers = pet && PET_PASSIVE_TRIGGERS[pet.effect];
+      if (trigger && (!triggers?.includes(trigger) || Number(cooldowns[instanceId]) > now)) continue;
+      if (!isPetPassiveWeatherActive(pet, state.weather)) continue;
+      if (!passive || !rarityPower) continue;
+      effects[passive.key] = Math.min(
+        PET_PASSIVE_CAPS[passive.key],
+        effects[passive.key] + rarityPower * passive.multiplier
+      );
+    }
+
+    return effects;
+  }
+
+  function getFarmWeatherEffects(weather) {
+    const effects = FARM_WEATHER[weather]?.effects || {};
+    return { ...effects };
+  }
+
+  function getFarmWeatherConfig(weather) {
+    return FARM_WEATHER[weather] || FARM_WEATHER.sunny;
+  }
+
+  function combineFarmEffects(...effectSets) {
+    const effects = Object.fromEntries(Object.keys(PET_PASSIVE_CAPS).map((key) => [key, 0]));
+    for (const effectSet of effectSets) {
+      for (const key of Object.keys(effects)) {
+        effects[key] = Math.min(
+          PET_PASSIVE_CAPS[key],
+          effects[key] + Math.max(0, Number(effectSet?.[key]) || 0)
+        );
+      }
+    }
+    return effects;
+  }
+
+  function applyFarmWeather(state, now = Date.now()) {
+    const weather = getFarmWeatherConfig(state.weather);
+    if (!weather.autoWater || !Array.isArray(state.plots)) return false;
+    const wateredAt = Math.max(1, Number(state.weatherAt) || Number(now) || 1);
+    let changed = false;
+    state.plots = state.plots.map((crop) => {
+      if (!crop || Number(crop.wateredAt) > 0) return crop;
+      const seed = seeds.find((item) => item.id === crop.seedId);
+      if (isCropExhausted(crop, seed)) return crop;
+      changed = true;
+      return { ...crop, wateredAt };
+    });
+    return changed;
+  }
+
+  function activateGardenPetEffects(state = {}, trigger, now = Date.now()) {
+    const effects = getGardenPetEffects(state, trigger, now);
+    if (!trigger) return effects;
+    const petsByInstanceId = new Map((Array.isArray(state.pets) ? state.pets : [])
+      .filter((pet) => pet && typeof pet.instanceId === "string")
+      .map((pet) => [pet.instanceId, pet]));
+    const petsById = new Map(pets.map((pet) => [pet.id, pet]));
+    const cooldowns = state.petCooldowns && typeof state.petCooldowns === "object"
+      ? { ...state.petCooldowns } : {};
+
+    for (const instanceId of Array.isArray(state.gardenPetIds) ? state.gardenPetIds : []) {
+      const instance = petsByInstanceId.get(instanceId);
+      const pet = instance && petsById.get(instance.kind);
+      const triggers = pet && PET_PASSIVE_TRIGGERS[pet.effect];
+      const cooldownMs = pet && PET_PASSIVE_COOLDOWN_MS[pet.rarity];
+      if (!triggers?.includes(trigger) || !cooldownMs || Number(cooldowns[instanceId]) > now) continue;
+      if (!isPetPassiveWeatherActive(pet, state.weather)) continue;
+      cooldowns[instanceId] = now + cooldownMs;
+    }
+
+    state.petCooldowns = cooldowns;
+    return effects;
+  }
+
+  function getPetPassiveCooldownMs(pet) {
+    return PET_PASSIVE_COOLDOWN_MS[pet?.rarity] || 0;
+  }
+
+  function getPetPassiveTriggerLabel(pet) {
+    const trigger = PET_PASSIVE_TRIGGERS[pet?.effect]?.[0];
+    const triggerLabel = ({
+      plant: "khi trồng cây",
+      sell: "khi bán nông sản",
+      harvest: "khi thu hoạch",
+      hatch: "khi ấp trứng"
+    })[trigger] || "khi hoạt động trong vườn";
+    const weatherLabel = getPetPassiveWeatherLabel(pet);
+    return weatherLabel ? `${triggerLabel}, chỉ khi ${weatherLabel}` : triggerLabel;
+  }
+
+  function getPetPassiveWeatherLabel(pet) {
+    return (PET_PASSIVE_WEATHER[pet?.id] || [])
+      .map((weather) => getFarmWeatherConfig(weather).label)
+      .join(" hoặc ");
+  }
+
+  function isPetPassiveWeatherActive(pet, weather) {
+    const requiredWeather = PET_PASSIVE_WEATHER[pet?.id];
+    return !requiredWeather || requiredWeather.includes(weather);
+  }
+
+  function getPetPassiveValue(pet) {
+    const passive = pet && PET_PASSIVE_EFFECTS[pet.effect];
+    const rarityPower = pet && PET_PASSIVE_RARITY_POWER[pet.rarity];
+    return passive && rarityPower ? rarityPower * passive.multiplier : 0;
+  }
+
+  function getPetPassiveDescription(pet) {
+    const passive = pet && PET_PASSIVE_EFFECTS[pet.effect];
+    const value = getPetPassiveValue(pet);
+    if (!passive || !value) return "Nội tại chưa được xác định.";
+    const percent = `${Number((value * 100).toFixed(1))}%`;
+    const cooldown = Math.round(getPetPassiveCooldownMs(pet) / 1000);
+    const trigger = getPetPassiveTriggerLabel(pet);
+    const descriptions = {
+      growth: `${trigger}, giảm thời gian cây lớn ${percent}. Hồi chiêu ${cooldown} giây.`,
+      value: `${trigger}, tăng kim cương bán được ${percent}. Hồi chiêu ${cooldown} giây.`,
+      yield: `${trigger}, có ${percent} cơ hội nhận thêm nông sản. Hồi chiêu ${cooldown} giây.`,
+      seed: `${trigger}, có ${percent} cơ hội nhận lại hạt giống. Hồi chiêu ${cooldown} giây.`,
+      hatch: `${trigger}, rút ngắn thời gian ấp trứng ${percent}. Hồi chiêu ${cooldown} giây.`,
+      xp: `${trigger}, tăng ${percent} XP cho pet trong vườn. Hồi chiêu ${cooldown} giây.`,
+      gems: `${trigger}, có ${percent} cơ hội nhận thêm 1 kim cương. Hồi chiêu ${cooldown} giây.`
+    };
+    return descriptions[pet.effect] || "Nội tại chưa được xác định.";
+  }
+
+  function getCropGrowMs(baseDuration, effects = {}) {
+    const duration = Math.max(1, Number(baseDuration) || 1);
+    const reduction = Math.max(0, Math.min(0.5, Number(effects.growthReduction) || 0));
+    return Math.max(30_000, Math.floor(duration * (1 - reduction)));
+  }
+
+  function getHatchDurationMs(baseDuration, effects = {}) {
+    const duration = Math.max(1, Number(baseDuration) || 1);
+    const reduction = Math.max(0, Math.min(0.5, Number(effects.hatchReduction) || 0));
+    return Math.max(30_000, Math.floor(duration * (1 - reduction)));
+  }
+
+  function getSaleGems(baseValue, effects = {}) {
+    const value = Math.max(0, Math.floor(Number(baseValue) || 0));
+    if (!value) return 0;
+    const bonus = Math.max(0, Math.min(PET_PASSIVE_CAPS.saleBonus, Number(effects.saleBonus) || 0));
+    return Math.max(value, Math.floor(value * (1 + bonus)));
+  }
+
+  function applyHarvestPassives(state, seedId, effects = {}, random = Math.random) {
+    const result = {
+      extraProduce: 0,
+      seedReturned: false,
+      experienceGranted: 0,
+      bonusGem: false
+    };
+    const extraHarvestChance = Math.max(0, Math.min(
+      PET_PASSIVE_CAPS.extraHarvestChance,
+      Number(effects.extraHarvestChance) || 0
+    ));
+    if (random() < extraHarvestChance && (Number(state.produce?.[seedId]) || 0) < 999) {
+      state.produce[seedId] = (Number(state.produce[seedId]) || 0) + 1;
+      result.extraProduce = 1;
+    }
+
+    const seedReturnChance = Math.max(0, Math.min(
+      PET_PASSIVE_CAPS.seedReturnChance,
+      Number(effects.seedReturnChance) || 0
+    ));
+    if (random() < seedReturnChance && (Number(state.seeds?.[seedId]) || 0) < 99) {
+      state.seeds[seedId] = (Number(state.seeds[seedId]) || 0) + 1;
+      result.seedReturned = true;
+    }
+
+    const gardenIds = new Set(Array.isArray(state.gardenPetIds) ? state.gardenPetIds : []);
+    const experienceBonus = Math.max(0, Math.min(
+      PET_PASSIVE_CAPS.experienceBonus,
+      Number(effects.experienceBonus) || 0
+    ));
+    state.pets = (Array.isArray(state.pets) ? state.pets : []).map((pet) => {
+      if (!gardenIds.has(pet.instanceId)) return pet;
+      const totalExperience = 10 * (1 + experienceBonus) + Math.max(
+        0,
+        Math.min(0.999999, Number(pet.experienceRemainder) || 0)
+      );
+      const experience = Math.floor(totalExperience);
+      const experienceRemainder = totalExperience - experience;
+      result.experienceGranted += experience;
+      return {
+        ...pet,
+        experience: Math.min(1_000_000_000, (Number(pet.experience) || 0) + experience),
+        experienceRemainder: experienceRemainder < 1e-9 ? 0 : experienceRemainder
+      };
+    });
+
+    const bonusGemChance = Math.max(0, Math.min(
+      PET_PASSIVE_CAPS.bonusGemChance,
+      Number(effects.bonusGemChance) || 0
+    ));
+    result.bonusGem = random() < bonusGemChance;
+    return result;
+  }
+
   function canHarvestCrop(crop, seed, now, produce) {
     return !isCropExhausted(crop, seed)
       && Number(now) - Number(crop.plantedAt) >= (Number(crop.growMs) || seed.growMs)
@@ -118,28 +418,59 @@
       && (!produce || (Number(produce[seed.id]) || 0) < 999);
   }
 
-  function nextCropAfterHarvest(crop, seed, now) {
+  function nextCropAfterHarvest(crop, seed, now, regrowMs = seed?.regrowMs) {
     if (!crop || !seed || isCropExhausted(crop, seed)) return crop;
     if (seed.harvest !== "multiple") return null;
     const harvestCount = Math.max(0, Math.floor(Number(crop.harvestCount) || 0)) + 1;
     if (harvestCount >= seed.harvestLimit) {
-      return { ...crop, plantedAt: now, wateredAt: 0, lastHarvestAt: now, harvestCount: 0, growMs: seed.regrowMs };
+      return { ...crop, plantedAt: now, wateredAt: 0, lastHarvestAt: now, harvestCount: 0, growMs: regrowMs };
     }
     return { ...crop, plantedAt: now, wateredAt: 0, lastHarvestAt: now, harvestCount };
   }
 
-  function harvestReadyCrops(plots, produce, now) {
+  function harvestReadyCrops(plots, produce, now, options = {}) {
     const nextPlots = plots.slice();
     const nextProduce = { ...produce };
+    const farmState = {
+      produce: nextProduce,
+      seeds: { ...(options.seeds || {}) },
+      pets: Array.isArray(options.pets) ? options.pets.map((pet) => ({ ...pet })) : [],
+      gardenPetIds: Array.isArray(options.gardenPetIds) ? options.gardenPetIds : []
+    };
     let harvestedCount = 0;
+    let bonusGems = 0;
+    let extraProduce = 0;
+    let seedsReturned = 0;
+    let experienceGranted = 0;
+    const random = typeof options.random === "function" ? options.random : Math.random;
     nextPlots.forEach((crop, slot) => {
       const seed = seeds.find((item) => item.id === crop?.seedId);
       if (!canHarvestCrop(crop, seed, now, nextProduce)) return;
       nextProduce[seed.id] = Math.min(999, (Number(nextProduce[seed.id]) || 0) + 1);
-      nextPlots[slot] = nextCropAfterHarvest(crop, seed, now);
+      if (options.effects) {
+        const rewards = applyHarvestPassives(farmState, seed.id, options.effects, random);
+        extraProduce += rewards.extraProduce;
+        seedsReturned += Number(rewards.seedReturned);
+        experienceGranted += rewards.experienceGranted;
+        bonusGems += Number(rewards.bonusGem);
+      }
+      const regrowMs = options.effects
+        ? getCropGrowMs(seed.regrowMs, options.effects)
+        : seed.regrowMs;
+      nextPlots[slot] = nextCropAfterHarvest(crop, seed, now, regrowMs);
       harvestedCount += 1;
     });
-    return { plots: nextPlots, produce: nextProduce, harvestedCount };
+    return {
+      plots: nextPlots,
+      produce: nextProduce,
+      seeds: farmState.seeds,
+      pets: farmState.pets,
+      harvestedCount,
+      extraProduce,
+      seedsReturned,
+      experienceGranted,
+      bonusGems
+    };
   }
 
   const petRows = {
@@ -154,7 +485,8 @@
       ["chipmunk", "Chipmunk", "🐿️", "Hỗ trợ tìm quả nhỏ trong vườn.", "seed"],
       ["robin", "Robin", "🐦", "Giảm nhẹ thời gian sinh trưởng.", "growth"],
       ["farmer-chipmunk", "Farmer Chipmunk", "👨‍🌾", "Hỗ trợ chăm cây và năng suất.", "yield"],
-      ["pumpkin-rat", "Pumpkin Rat", "🐀", "Tương tác với cây họ bí.", "value"]
+      ["pumpkin-rat", "Pumpkin Rat", "🐀", "Tương tác với cây họ bí.", "value"],
+      ["raptor", "Raptor", "🦖", "Có cơ hội nhận thêm nông sản khi thu hoạch.", "yield"]
     ],
     uncommon: [
       ["firefly", "Đom đóm ngọc", "✨", "Tỏa ánh sáng dịu trong khu vườn.", "growth", true],
@@ -167,7 +499,8 @@
       ["hyrax", "Hyrax", "🐾", "Có cơ hội tìm hạt Fissure Berry.", "seed"],
       ["blue-jay", "Blue Jay", "🐦", "Tăng nhẹ tốc độ phát triển cây.", "growth"],
       ["bat", "Bat", "🦇", "Hỗ trợ đột biến ban đêm và sương mù.", "value"],
-      ["goat", "Goat", "🐐", "Ăn cỏ và tạo phần thưởng nhỏ.", "gems"]
+      ["goat", "Goat", "🐐", "Ăn cỏ và tạo phần thưởng nhỏ.", "gems"],
+      ["triceratops", "Triceratops", "🦕", "Có cơ hội giữ lại hạt giống sau thu hoạch.", "seed"]
     ],
     rare: [
       ["koi", "Cá Koi ánh trăng", "🐟", "Vảy cá lấp lánh như ánh trăng trên mặt nước.", "value", true],
@@ -184,6 +517,7 @@
       ["wasp", "Wasp", "🐝", "Thụ phấn và giảm hồi chiêu kỹ năng Pet.", "growth"],
       ["tarantula-hawk", "Tarantula Hawk", "🕷️", "Thụ phấn và có cơ hội giữ lại hoa.", "yield"],
       ["flamingo", "Flamingo", "🦩", "Tăng trưởng cây nhiệt đới quanh đó.", "growth"],
+      ["stegosaurus", "Stegosaurus", "🦕", "Giúp cây lớn nhanh hơn.", "growth"],
       ["toucan", "Toucan", "🦜", "Tăng kích thước cây nhiệt đới.", "value"],
       ["seal", "Seal", "🦭", "Có cơ hội hoàn lại Pet đã bán.", "gems"],
       ["ostrich", "Ostrich", "🪶", "Trứng nở ra Pet có tuổi khởi đầu cao hơn.", "hatch"]
@@ -195,6 +529,7 @@
       ["silver-monkey", "Silver Monkey", "🐒", "Tăng cơ hội nhân đôi nông sản.", "yield"],
       ["sea-otter", "Sea Otter", "🦦", "Tưới cây xung quanh và giúp cây lớn nhanh.", "growth"],
       ["turtle", "Turtle", "🐢", "Kéo dài hiệu quả tưới nước.", "growth"],
+      ["pterodactyl", "Pterodactyl", "🦅", "Tăng tốc độ phát triển cây trong vườn.", "growth"],
       ["polar-bear", "Polar Bear", "🐻‍❄️", "Tạo hiệu ứng Chilled/Frozen cho cây gần đó.", "value"],
       ["mole", "Mole", "🐹", "Có cơ hội đào được kim cương hoặc vật phẩm.", "gems"],
       ["frog", "Frog", "🐸", "Giúp một cây ngẫu nhiên tăng trưởng nhanh.", "growth"],
@@ -223,7 +558,8 @@
       ["echo-frog", "Echo Frog", "🐸", "Giúp một cây trưởng thành sớm.", "growth"],
       ["owl", "Owl", "🦉", "Tăng kinh nghiệm cho Pet đang hoạt động.", "xp"],
       ["cooked-owl", "Cooked Owl", "🦉", "Có cơ hội tạo biến thể Cooked và tăng XP Pet.", "xp"],
-      ["mimic-octopus", "Mimic Octopus", "🐙", "Sao chép kỹ năng của Pet khác.", "growth"]
+      ["mimic-octopus", "Mimic Octopus", "🐙", "Sao chép kỹ năng của Pet khác.", "growth"],
+      ["brontosaurus", "Brontosaurus", "🦕", "Tăng cơ hội thu hoạch thêm nông sản.", "yield"]
     ],
     divine: [
       ["moon-cat", "Mèo ánh trăng", "🐈‍⬛", "Người bạn bí ẩn dưới ánh trăng.", "value", true],
@@ -284,17 +620,23 @@
     }
     const eggConfigs = eggIds.map((eggId) => eggs.find((egg) => egg.id === eggId));
     const petsWithEggs = pets.map((pet, index) => ({ ...pet, eggId: pet.eggId || eggIds[index] }));
-    const hatchDuration = Math.max(0, ...eggConfigs.map((egg) => egg?.hatchMs || 0));
+    const baseHatchDuration = Math.max(0, ...eggConfigs.map((egg) => egg?.hatchMs || 0));
+    const savedHatchDuration = Number(value.hatchDurationMs);
+    const hatchDuration = Number.isFinite(savedHatchDuration) && savedHatchDuration > 0
+      ? savedHatchDuration
+      : baseHatchDuration;
     if (eggConfigs.some((egg) => !egg)
       || petsWithEggs.length !== eggIds.length
       || !petsWithEggs.every((pet) => typeof pet.instanceId === "string"
         && eggConfigs[eggIds.indexOf(pet.eggId)]?.petIds.includes(pet.petId))
       || !Number.isFinite(Number(value.startedAt))
       || !Number.isFinite(Number(value.hatchAt))
+      || hatchDuration < Math.max(30_000, Math.floor(baseHatchDuration / 2))
+      || hatchDuration > baseHatchDuration
       || Number(value.hatchAt) !== Number(value.startedAt) + hatchDuration) {
       return null;
     }
-    return { ...value, eggIds, pets: petsWithEggs };
+    return { ...value, eggIds, pets: petsWithEggs, hatchDurationMs: hatchDuration };
   }
 
   const SHOP_ROTATION_MS = 5 * 60 * 1000;
@@ -494,10 +836,27 @@
 
   return Object.freeze({
     rarities: RARITIES,
+    weather: FARM_WEATHER,
     seeds,
     bulkHarvestCost: BULK_HARVEST_COST,
     isCropExhausted,
     swapGardenPet,
+    getGardenPetEffects,
+    getFarmWeatherEffects,
+    getFarmWeatherConfig,
+    combineFarmEffects,
+    applyFarmWeather,
+    activateGardenPetEffects,
+    getPetPassiveCooldownMs,
+    getPetPassiveTriggerLabel,
+    getPetPassiveWeatherLabel,
+    isPetPassiveWeatherActive,
+    getPetPassiveValue,
+    getPetPassiveDescription,
+    getCropGrowMs,
+    getHatchDurationMs,
+    getSaleGems,
+    applyHarvestPassives,
     canHarvestCrop,
     nextCropAfterHarvest,
     harvestReadyCrops,

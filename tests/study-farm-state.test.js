@@ -45,13 +45,16 @@ test("farm compaction preserves game state and migrates crop regrowth without lo
       kind: "dog",
       age: 2,
       happiness: 80,
+      experience: 15,
+      experienceRemainder: 0.4,
       legacyPayload: "x".repeat(1_100_000)
     }],
+    petCooldowns: { "pet-1": 600, "missing-pet": 700 },
     seeds: { carrot: 4 },
     produce: { carrot: 3, strawberry: 5, egg: 2 },
     eggs: {},
     equippedPets: ["pet-1"],
-    weather: "sunny",
+    weather: "rain",
     weatherAt: 300,
     starterAnimalGranted: true,
     legacyPayload: "x".repeat(1_100_000)
@@ -74,7 +77,12 @@ test("farm compaction preserves game state and migrates crop regrowth without lo
   assert.equal(compacted.plots[2], null);
   assert.equal(compacted.animals[0].id, "animal-1");
   assert.equal(compacted.pets[0].kind, "dog");
+  assert.equal(compacted.pets[0].experience, 15);
+  assert.equal(compacted.pets[0].experienceRemainder, 0.4);
+  assert.deepEqual(compacted.petCooldowns, { "pet-1": 600 });
   assert.deepEqual(compacted.equippedPets, ["pet-1"]);
+  assert.equal(compacted.weather, "rain");
+  assert.equal(compacted.weatherAt, 300);
   assert.equal(Object.hasOwn(compacted, "legacyPayload"), false);
   assert.equal(Object.hasOwn(compacted.plots[0], "legacyPayload"), false);
   assert.equal(Object.hasOwn(compacted.animals[0], "legacyPayload"), false);
