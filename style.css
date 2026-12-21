@@ -4168,6 +4168,9 @@ html {
   filter: drop-shadow(0 4px 3px rgba(48,55,34,.24));
 }
 .sf-roaming-animal:nth-child(even) { bottom: 35px; }
+.sf-roaming-farm-pet { cursor: pointer; }
+.sf-roaming-farm-pet:hover .sf-roaming-animal-body,
+.sf-roaming-farm-pet:focus-visible .sf-roaming-animal-body { filter: drop-shadow(0 0 8px rgba(255,246,174,.95)); transform: translateY(-3px); }
 .sf-roaming-companion {
   position: absolute;
   z-index: 4;

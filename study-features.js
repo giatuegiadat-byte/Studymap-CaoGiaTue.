@@ -135,7 +135,6 @@
   let farmShop = null;
   let selectedFarmSeedId = "";
   let farmBackpackOpen = false;
-  let autoCollectEggId = "";
   let accountReadOnlyFallback = false;
   let profileReadOnlyFallback = false;
   let farmReadOnlyFallback = false;
@@ -2358,6 +2357,7 @@
   function farmActionKey(operation, extra = {}) {
     if (operation === "harvest-all") return operation;
     if (operation === "swap-garden-pet") return `${operation}:${extra.incomingInstanceId || "farm"}`;
+    if (operation === "place-pet" || operation === "store-pet") return `${operation}:${extra.instanceId || "farm"}`;
     return `${operation}:${Number.isInteger(Number(extra.slot)) ? extra.slot : extra.seedId || extra.eggId || extra.animalId || "farm"}`;
   }
 
@@ -3225,6 +3225,22 @@
         );
         roamingPet.classList.add("sf-roaming-farm-pet");
         roamingPet.dataset.kind = `farm-pet-${config.rarity}`;
+        roamingPet.dataset.instanceId = instance.instanceId;
+        roamingPet.setAttribute("role", "button");
+        roamingPet.tabIndex = 0;
+        roamingPet.title = `Nhấp để cất ${config.name} vào ba lô`;
+        roamingPet.setAttribute("aria-label", `Cất ${config.name} vào ba lô`);
+        const storeRoamingPet = () => {
+          if (farmActionsInFlight.has(farmActionKey("store-pet", { instanceId: instance.instanceId }))) return;
+          void farmAction("store-pet", { instanceId: instance.instanceId });
+        };
+        roamingPet.addEventListener("click", storeRoamingPet);
+        roamingPet.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            storeRoamingPet();
+          }
+        });
         pasture.append(roamingPet);
       });
     }
@@ -3348,7 +3364,6 @@
     incubator.append(heading);
     const egg = farm?.incubatingEgg;
     if (!egg) {
-      autoCollectEggId = "";
       incubator.classList.add("sf-incubator-empty");
       incubator.append(node("p", "Ổ đang trống · Chọn 1–3 trứng trong kho; được phép trộn nhiều loại."));
       renderIncubatorEggSelection(incubator);
@@ -3469,7 +3484,7 @@
     const fill = incubator.querySelector(".sf-incubator-progress i");
     const progress = incubator.querySelector(".sf-incubator-progress");
     const claim = incubator.querySelector(".sf-incubator-claim");
-    const canCollectAutomatically = (farm?.pets || []).length + eggCount <= 100;
+    const hasCollectionSpace = (farm?.pets || []).length + eggCount <= 100;
     if (label) {
       label.textContent = remaining
         ? `Còn ${formatRemainingTime(remaining)} · ${percent}%`
@@ -3481,25 +3496,17 @@
       claim.disabled = remaining > 0;
       claim.textContent = remaining
         ? "Chờ trứng nở"
-        : !canCollectAutomatically
+        : !hasCollectionSpace
           ? "Bộ sưu tập đầy · Nhận pet"
-        : farmActionsInFlight.has(farmActionKey("collect-hatched-egg"))
-          ? "🐣 Pet đang vào ba lô…"
-          : autoCollectEggId === egg.instanceId
-            ? "🐣 Nhận pet vào ba lô"
-            : "🐣 Pet đang vào ba lô…";
+          : farmActionsInFlight.has(farmActionKey("collect-hatched-egg"))
+            ? "🐣 Đang nhận pet…"
+            : "🐣 Nhận pet vào ba lô";
     }
     const eggIcon = incubator.querySelector(".sf-incubator-egg");
     if (eggIcon) eggIcon.classList.toggle("sf-egg-ready", remaining === 0);
     const eggLabel = incubator.querySelector(".sf-incubator-label");
     if (eggLabel) eggLabel.textContent = getIncubatingEggSummary(egg.eggIds || Array(eggCount).fill(egg.eggId));
     updateEggActions();
-    if (remaining === 0 && canCollectAutomatically
-      && autoCollectEggId !== egg.instanceId
-      && !farmActionsInFlight.has(farmActionKey("collect-hatched-egg"))) {
-      autoCollectEggId = egg.instanceId;
-      void farmAction("collect-hatched-egg");
-    }
   }
 
   function renderFarmMarket() {

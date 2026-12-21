@@ -114,6 +114,21 @@ test("farm state validates and caps explicitly placed garden pets", () => {
   assert.deepEqual(compacted.gardenPetIds, ["pet-12", "pet-11", ...Array.from({ length: 8 }, (_, index) => `pet-${index + 1}`)]);
 });
 
+test("garden pets can be picked back into the backpack from the pasture", () => {
+  const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
+
+  assert.match(source, /roamingPet\.dataset\.instanceId\s*=\s*instance\.instanceId/);
+  assert.match(source, /farmAction\("store-pet",\s*\{ instanceId: instance\.instanceId \}\)/);
+  assert.match(source, /operation === "place-pet" \|\| operation === "store-pet"/);
+});
+
+test("the incubator waits for an explicit hatch claim instead of collecting automatically", () => {
+  const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
+
+  assert.equal(source.includes("autoCollectEggId"), false);
+  assert.doesNotMatch(source, /remaining\s*===\s*0[^]*?void\s+farmAction\("collect-hatched-egg"\)/);
+});
+
 test("a newly hatched pet stays in the backpack until the player places it in the garden", () => {
   const gardenPetIds = ["pet-1", "pet-2"];
   const beforeHatch = handler.farmState({
