@@ -133,6 +133,17 @@ test("successful purchases show visible celebration feedback", () => {
   assert.match(legacySource, /taoPhaoHoa\(\)/);
 });
 
+test("backpack inventory is display-only and sales happen in the farm market", () => {
+  const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
+
+  assert.match(source, /Cất ở ba lô · xem tại quầy thẩm định/);
+  assert.match(source, /Nông sản trong ba lô/);
+  const backpackProduceStart = source.indexOf("const produceSection = node(\"section\", undefined, \"sf-backpack-section\");");
+  const backpackProduceEnd = source.indexOf("  function getFarmProduceCatalog", backpackProduceStart);
+  assert.ok(backpackProduceStart >= 0 && backpackProduceEnd > backpackProduceStart);
+  assert.doesNotMatch(source.slice(backpackProduceStart, backpackProduceEnd), /Bán tất cả|sell-produce/);
+});
+
 test("pasture has a stable pet pickup control instead of a fast moving target", () => {
   const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
 

@@ -2995,27 +2995,18 @@
 
     const produceSection = node("section", undefined, "sf-backpack-section");
     const produceHeading = node("div", undefined, "sf-backpack-section-heading");
-    produceHeading.append(node("h4", "🌾 Nông sản"), node("small", "Cất ở ba lô · chọn loại để bán"));
+    produceHeading.append(node("h4", "🌾 Nông sản"), node("small", "Cất ở ba lô · xem tại quầy thẩm định"));
     produceSection.append(produceHeading);
     const produceGrid = node("div", undefined, "sf-backpack-grid sf-backpack-produce");
     produceCatalog.forEach((produce) => {
       const quantity = Math.max(0, Number(farm.produce?.[produce.id]) || 0);
       if (!quantity) return;
-      const total = quantity * produce.sellGems;
       const card = node("article", undefined, "sf-backpack-card sf-backpack-produce-card");
       card.append(
         node("span", produce.icon, "sf-backpack-item-icon"),
         node("strong", `${produce.name} × ${quantity}`),
-        node("small", `${produce.sellGems} 💎/quả · Bán hết nhận ${total} 💎`)
+        node("small", `${produce.sellGems} 💎/đơn vị · Cung cấp cho quầy bán`)
       );
-      const sell = node("button", `💰 Bán tất cả · ${total} 💎`, "sf-backpack-action");
-      sell.type = "button";
-      sell.title = `Bán ${quantity} ${produce.name} trong ba lô.`;
-      sell.addEventListener("click", () => {
-        if (!window.confirm(`Bán ${quantity} ${produce.name} với giá ${total} 💎?`)) return;
-        void farmAction("sell-produce", { seedId: produce.id });
-      });
-      card.append(sell);
       produceGrid.append(card);
     });
     if (!produceGrid.childElementCount) {
@@ -3625,7 +3616,7 @@
     const toggle = document.getElementById("sf-toggle-farm-market");
     if (toggle) {
       toggle.setAttribute("aria-expanded", String(farmMarketOpen));
-      toggle.textContent = farmMarketOpen ? "Đóng quầy bán" : "💰 Bán pet & cây";
+      toggle.textContent = farmMarketOpen ? "Đóng quầy bán" : "💰 Quầy thẩm định & bán";
     }
     if (!farmMarketOpen) {
       market.replaceChildren();
@@ -3636,7 +3627,7 @@
     heading.append(node("span", "💰"), node("div", undefined, "sf-incubator-title"));
     heading.querySelector(".sf-incubator-title").append(
       node("strong", "Quầy thẩm định & bán"),
-      node("small", "Xem giá trước khi xác nhận. Bán pet trong ba lô hoặc vườn và cây đang trồng; nông sản thu hoạch được cất trong ba lô.")
+      node("small", "Xem giá trước khi xác nhận. Bán pet, nông sản hoặc cây đang trồng tại đây.")
     );
     market.append(heading);
 
@@ -3666,6 +3657,32 @@
     if (!petGrid.childElementCount) petGrid.append(node("p", "Chưa có pet trong nông trại để bán."));
     petsSection.append(petGrid);
     market.append(petsSection);
+
+    const produceSection = node("div", undefined, "sf-market-section");
+    produceSection.append(node("h4", "🌾 Nông sản trong ba lô"));
+    const produceGrid = node("div", undefined, "sf-market-grid");
+    getFarmProduceCatalog().forEach((produce) => {
+      const quantity = Math.max(0, Number(farm?.produce?.[produce.id]) || 0);
+      if (!quantity) return;
+      const total = quantity * produce.sellGems;
+      const card = node("article", undefined, "sf-market-card");
+      card.append(
+        node("span", produce.icon, "sf-market-icon"),
+        node("strong", produce.name),
+        node("small", `Còn ×${quantity} · ${produce.sellGems} 💎/đơn vị · Bán hết +${total} 💎`)
+      );
+      const sell = node("button", `Bán tất cả · +${total} 💎`, "sf-game-action sf-market-sell");
+      sell.type = "button";
+      sell.addEventListener("click", () => {
+        if (!window.confirm(`Bán tất cả ${quantity} ${produce.name} với giá ${total} 💎?`)) return;
+        void farmAction("sell-produce", { seedId: produce.id });
+      });
+      card.append(sell);
+      produceGrid.append(card);
+    });
+    if (!produceGrid.childElementCount) produceGrid.append(node("p", "Ba lô chưa có nông sản để bán."));
+    produceSection.append(produceGrid);
+    market.append(produceSection);
 
     const cropSection = node("div", undefined, "sf-market-section");
     cropSection.append(node("h4", "🌱 Cây đang trồng"));
