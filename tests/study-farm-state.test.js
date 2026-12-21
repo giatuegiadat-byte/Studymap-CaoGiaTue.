@@ -124,10 +124,10 @@ test("successful purchases show visible celebration feedback", () => {
   assert.match(studySource, /Đã bán thành công/);
   assert.match(studySource, /title = "Đã mua thành công!"/);
   assert.match(studySource, /"Đã bán thành công!"/);
-  assert.match(studySource, /sf-weekly-top-summary/);
-  assert.match(studySource, /leaderboardTop/);
-  assert.match(studySource, /Quà tuần trước · Top 1–3 mỗi bảng/);
-  assert.match(studySource, /sf-weekly-top-you/);
+  assert.doesNotMatch(studySource, /sf-weekly-top-summary/);
+  assert.doesNotMatch(studySource, /Tuần trước bạn chưa vào Top 3/);
+  assert.match(studySource, /renderedAwardCount/);
+  assert.match(studySource, /Tuần trước bạn không thuộc Top 3 nên không có quà thưởng/);
   assert.match(studySource, /Đã bán 1 bản pet/);
   assert.match(legacySource, /shop-purchase-success/);
   assert.match(legacySource, /taoPhaoHoa\(\)/);

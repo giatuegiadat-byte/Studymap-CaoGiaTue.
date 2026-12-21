@@ -1600,27 +1600,6 @@ async function handler(req, res) {
         ]);
         const topPetAvailable = (Number(topPetSeason.data()?.claimed) || 0) < topPetReward.maximum;
         const farmStateForClaim = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
-        const summaryScopes = ["6", "7", "8", "9", "all"];
-        const summaryRanked = await Promise.all(summaryScopes.map((scope) =>
-          getWeeklyRankedEntries(
-            db.collection("studyWeeklyLeaderboards").doc(`${requestedWeek}_${scope}`).collection("entries"),
-            3
-          )
-        ));
-        const summaryProfileRefs = summaryRanked.flatMap((ranked) =>
-          ranked.docs.map((entry) => db.collection("studyProfiles").doc(entry.id))
-        );
-        const summaryProfileSnapshots = summaryProfileRefs.length
-          ? await db.getAll(...summaryProfileRefs)
-          : [];
-        const summaryProfileByUid = new Map(summaryProfileSnapshots.map((snapshot) => [snapshot.id, snapshot]));
-        const leaderboardTop = summaryScopes.map((scope, scopeIndex) => ({
-          scope,
-          entries: summaryRanked[scopeIndex].docs.map((entry, index) => {
-            const row = publicLeaderboardRow(entry, summaryProfileByUid.get(entry.id));
-            return { rank: index + 1, ...row, points: Math.max(0, Number(entry.data().points) || 0) };
-          })
-        }));
         const awards = scopes.map(({ scope }, index) => {
           const ranked = rankedScopes[index];
           const claimSnapshot = claimSnapshots[index];
@@ -1663,7 +1642,7 @@ async function handler(req, res) {
             blockedReason
           };
         });
-        return json(res, 200, { week: requestedWeek, grade, awards, leaderboardTop });
+        return json(res, 200, { week: requestedWeek, grade, awards });
       }
 
       const { leaderboardScope, claimScope } = scopes.find(({ scope }) => scope === requestedScope);

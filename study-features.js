@@ -1959,35 +1959,10 @@
         ? status.awards
         : [{ ...status, scope: "grade" }];
 
-      if (Array.isArray(status.leaderboardTop) && status.leaderboardTop.length) {
-        const summary = node("div", undefined, "sf-weekly-top-summary");
-        summary.append(node("strong", "🏅 Quà tuần trước · Top 1–3 mỗi bảng"));
-        status.leaderboardTop.forEach((board) => {
-          const row = node("div", undefined, "sf-weekly-top-summary-row");
-          const title = board.scope === "all" ? "Toàn StudyMap" : `Khối ${board.scope}`;
-          row.append(node("strong", title));
-          const names = Array.isArray(board.entries) ? board.entries : [];
-          if (!names.length) {
-            row.append(node("span", "Chưa có dữ liệu", "sf-weekly-top-empty"));
-          } else {
-            const list = node("div", undefined, "sf-weekly-top-names");
-            names.forEach((entry) => {
-              const isCurrentUser = String(entry.uid) === String(user?.uid);
-              const name = node("span", `${entry.rank}. ${entry.displayName || "Học sinh StudyMap"}${entry.points ? ` · ${entry.points}` : ""}${isCurrentUser ? " · Bạn" : ""}`);
-              if (isCurrentUser) {
-                name.classList.add("sf-weekly-top-you");
-                name.title = "Bạn nằm trong Top 3 của bảng này";
-              }
-              list.append(name);
-            });
-            row.append(list);
-          }
-          summary.append(row);
-        });
-        panel.append(summary);
-      }
-
+      let renderedAwardCount = 0;
       for (const award of awards) {
+        if (!award.claimed && (!award.rank || award.rank > 3)) continue;
+        renderedAwardCount += 1;
         const scope = award.scope === "all" ? "all" : "grade";
         const entry = node("div", undefined, "sf-weekly-reward-entry");
         entry.dataset.weeklyScope = scope;
@@ -2022,24 +1997,15 @@
             ? () => { void loadWeeklyRewardStatus(); }
             : () => { void claimWeeklyReward(scope); }, { once: true });
         } else {
-          content.append(node("span",
-            `Tuần trước bạn chưa vào Top 3 ${scope === "all" ? "toàn StudyMap" : `khối ${award.grade || status.grade || ""}`}.`));
-          button.textContent = "Xem bảng xếp hạng";
-          button.addEventListener("click", () => {
-            const scopeSelect = document.getElementById("sf-board-scope");
-            if (scopeSelect) {
-              scopeSelect.value = scope === "all" ? "all" : (award.grade || status.grade || profile?.grade || "6");
-              scopeSelect.disabled = false;
-            }
-            loadLeaderboard();
-          }, { once: true });
+          continue;
         }
         entry.append(content, button);
         panel.append(entry);
       }
-
-    } catch (error) {
-      console.error("Không tải được trạng thái quà tuần:", error);
+      if (renderedAwardCount === 0) {
+        panel.append(node("span", "Tuần trước bạn không thuộc Top 3 nên không có quà thưởng.", "sf-weekly-reward-note"));
+      }
+    } catch (error) {      console.error("Không tải được trạng thái quà tuần:", error);
       const entry = node("div", undefined, "sf-weekly-reward-entry");
       const content = node("div", undefined, "sf-weekly-reward-copy");
       content.append(node("span", error.message));
