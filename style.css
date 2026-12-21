@@ -3668,6 +3668,7 @@ html {
 .sf-weekly-top-summary-row > strong { color: #6f5a29; font-size: .72rem; }
 .sf-weekly-top-names { display: flex; flex-wrap: wrap; gap: 5px; }
 .sf-weekly-top-names span, .sf-weekly-top-empty { padding: 4px 7px; border: 1px solid #eee5c7; border-radius: 999px; color: #75684a; background: #fffdf5; font-size: .68rem; line-height: 1.2; }
+.sf-weekly-top-names .sf-weekly-top-you { border-color: #e5bf56; background: #fff7cf; color: #70551a; font-weight: 900; }
 @media (max-width: 640px) { .sf-weekly-top-summary-row { grid-template-columns: 82px minmax(0,1fr); } }
 @keyframes sf-weekly-reveal { 0% { opacity: .35; transform: translateY(8px) scale(.97); } 65% { transform: translateY(-2px) scale(1.015); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes sf-weekly-shine { from { transform: translateX(-45%) rotate(0deg); } to { transform: translateX(45%) rotate(0deg); } }
