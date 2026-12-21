@@ -2183,6 +2183,8 @@
         app.saveState(state);
       }
       renderProfile();
+      renderShop();
+      showPurchaseCelebration(`1 bản pet · +${refundReceived} 💎`, "💰", document.activeElement);
       showNotice(`Đã bán 1 bản pet và nhận ${refundReceived} 💎.`);
     } catch (error) {
       console.error("Không bán được pet:", error);
@@ -2371,6 +2373,22 @@
       }
       if (["sell-farm-pet", "sell-produce", "sell-crop"].includes(operation)) {
         const gained = earnedGems ?? Math.max(0, (Number(profile?.gems) || 0) - previousGems);
+        let saleName = "Vật phẩm nông trại";
+        let saleIcon = "💰";
+        if (operation === "sell-farm-pet") {
+          const pet = (farm?.pets || []).find((item) => item.instanceId === extra.instanceId);
+          saleName = pet ? FARM_CATALOG.pets.find((item) => item.id === pet.kind)?.name || "Pet" : "Pet";
+          saleIcon = "🐾";
+        } else if (operation === "sell-produce") {
+          const produce = getFarmProduceCatalog().get(extra.seedId);
+          saleName = produce?.name || "Nông sản";
+          saleIcon = produce?.icon || "🌾";
+        } else if (operation === "sell-crop") {
+          const seedId = farm?.plots?.[extra.slot]?.seedId;
+          saleName = FARM_CATALOG.seeds.find((item) => item.id === seedId)?.name || "Cây trồng";
+          saleIcon = "🌿";
+        }
+        showPurchaseCelebration(`${saleName} · +${gained} 💎`, saleIcon, pendingButton);
         showNotice(gained ? `Đã bán thành công, bạn nhận được ${gained} 💎.` : "Đã bán thành công. Ví kim cương đã đạt giới hạn tối đa.");
         renderProfile();
         renderShop();
