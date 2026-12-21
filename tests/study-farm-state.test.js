@@ -125,6 +125,15 @@ test("successful purchases show visible celebration feedback", () => {
   assert.match(legacySource, /taoPhaoHoa\(\)/);
 });
 
+test("pasture has a stable pet pickup control instead of a fast moving target", () => {
+  const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
+
+  assert.match(source, /sf-pasture-pet-controls/);
+  assert.match(source, /sf-pasture-pet-store/);
+  assert.match(source, /44 \+ index \* 2\.5/);
+  assert.match(source, /Cất .* vào ba lô/);
+});
+
 test("garden pets can be picked back into the backpack from the pasture", () => {
   const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
 

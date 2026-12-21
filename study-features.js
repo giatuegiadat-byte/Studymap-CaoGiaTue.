@@ -1038,6 +1038,7 @@
             <span class="sf-pasture-flower sf-flower-two" aria-hidden="true">🌷</span>
             <span class="sf-weather-layer" aria-hidden="true"></span>
             <div class="sf-roaming-animals" id="sf-roaming-animals"></div>
+            <div class="sf-pasture-pet-controls" id="sf-pasture-pet-controls" aria-label="Điều khiển pet trong vườn"></div>
             <span class="sf-roaming-companion" id="sf-roaming-companion" aria-label="Pet đồng hành dạo chơi" hidden>
               <span class="sf-companion-shadow" aria-hidden="true"></span>
               <span class="sf-companion-body" aria-hidden="true"><span id="sf-roaming-companion-icon"></span></span>
@@ -3269,31 +3270,42 @@
           config.icon,
           `${config.name} · Pet trong vườn`,
           index + (farm.animals || []).length,
-          17 + index * 1.8,
+          44 + index * 2.5,
           `farm-pet-${config.rarity}`
         );
         roamingPet.classList.add("sf-roaming-farm-pet");
         roamingPet.dataset.kind = `farm-pet-${config.rarity}`;
         roamingPet.dataset.instanceId = instance.instanceId;
-        roamingPet.setAttribute("role", "button");
-        roamingPet.tabIndex = 0;
-        roamingPet.title = `Nhấp để cất ${config.name} vào ba lô`;
-        roamingPet.setAttribute("aria-label", `Cất ${config.name} vào ba lô`);
-        const storeRoamingPet = () => {
-          if (farmActionsInFlight.has(farmActionKey("store-pet", { instanceId: instance.instanceId }))) return;
-          void farmAction("store-pet", { instanceId: instance.instanceId });
-        };
-        roamingPet.addEventListener("click", storeRoamingPet);
-        roamingPet.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            storeRoamingPet();
-          }
-        });
+        roamingPet.title = `${config.name} đang ở trong vườn`;
+        roamingPet.setAttribute("aria-label", `${config.name} đang ở trong vườn`);
         pasture.append(roamingPet);
       });
     }
     if (pastureCount) pastureCount.textContent = `${farm.gardenPetIds.length}/10 pet trong vườn`;
+    const pastureControls = document.getElementById("sf-pasture-pet-controls");
+    if (pastureControls) {
+      pastureControls.replaceChildren();
+      (farm.pets || []).filter((instance) => farm.gardenPetIds.includes(instance.instanceId)).forEach((instance) => {
+        const config = FARM_CATALOG.pets.find((pet) => pet.id === instance.kind);
+        if (!config) return;
+        const chip = node("div", undefined, "sf-pasture-pet-chip");
+        chip.dataset.instanceId = instance.instanceId;
+        chip.append(node("span", config.icon, "sf-pasture-pet-chip-icon"), node("strong", config.name));
+        const store = node("button", "↩ Ba lô", "sf-pasture-pet-store");
+        store.type = "button";
+        store.title = `Cất ${config.name} vào ba lô`;
+        store.disabled = farmActionsInFlight.has(farmActionKey("store-pet", { instanceId: instance.instanceId }));
+        store.addEventListener("mouseenter", () => pasture?.querySelector(`.sf-roaming-farm-pet[data-instance-id="${instance.instanceId}"]`)?.classList.add("is-highlighted"));
+        store.addEventListener("mouseleave", () => pasture?.querySelector(`.sf-roaming-farm-pet[data-instance-id="${instance.instanceId}"]`)?.classList.remove("is-highlighted"));
+        store.addEventListener("click", () => {
+          if (farmActionsInFlight.has(farmActionKey("store-pet", { instanceId: instance.instanceId }))) return;
+          void farmAction("store-pet", { instanceId: instance.instanceId });
+        });
+        chip.append(store);
+        pastureControls.append(chip);
+      });
+      pastureControls.hidden = pastureControls.childElementCount === 0;
+    }
     if (pastureEmpty) pastureEmpty.hidden = Boolean(farm.animals?.length || farm.gardenPetIds.length);
     if (farm.animals?.length) {
       const careCard = node("section", undefined, "sf-herd-care-card");

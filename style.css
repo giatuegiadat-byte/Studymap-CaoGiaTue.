@@ -4184,7 +4184,17 @@ html {
   filter: drop-shadow(0 4px 3px rgba(48,55,34,.24));
 }
 .sf-roaming-animal:nth-child(even) { bottom: 35px; }
-.sf-roaming-farm-pet { cursor: pointer; }
+.sf-roaming-farm-pet { cursor: default; }
+.sf-roaming-farm-pet.is-highlighted,
+.sf-roaming-farm-pet:hover,
+.sf-roaming-farm-pet:focus-visible { animation-play-state: paused; filter: drop-shadow(0 5px 10px rgba(255,246,174,.95)); }
+.sf-pasture-pet-controls { position: absolute; z-index: 6; right: 10px; bottom: 8px; left: 10px; display: flex; gap: 7px; max-width: 100%; overflow-x: auto; padding: 5px 2px 2px; scrollbar-width: thin; }
+.sf-pasture-pet-chip { display: inline-flex; min-width: max-content; align-items: center; gap: 7px; padding: 5px 6px 5px 8px; border: 1px solid rgba(129,151,98,.36); border-radius: 999px; background: rgba(255,255,255,.94); box-shadow: 0 7px 18px rgba(54,83,43,.14); backdrop-filter: blur(7px); }
+.sf-pasture-pet-chip-icon { font-size: 1.12rem; line-height: 1; }
+.sf-pasture-pet-chip strong { max-width: 92px; overflow: hidden; color: #4a6942; font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
+.sf-pasture-pet-store { min-height: 30px; border: 1px solid #c9dcb8; border-radius: 999px; background: #eff7e7; color: #4f7047; font: inherit; font-size: .65rem; font-weight: 850; cursor: pointer; }
+.sf-pasture-pet-store:hover { background: #dff2d0; border-color: #aeca96; }
+.sf-pasture-pet-store:disabled { opacity: .6; cursor: progress; }
 .sf-roaming-farm-pet:hover .sf-roaming-animal-body,
 .sf-roaming-farm-pet:focus-visible .sf-roaming-animal-body { filter: drop-shadow(0 0 8px rgba(255,246,174,.95)); transform: translateY(-3px); }
 .sf-roaming-companion {
