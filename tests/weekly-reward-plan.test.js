@@ -313,11 +313,10 @@ test("pet chance is separate from the rarity-weighted pet selection", async () =
   assert.equal(result.petAwardId, "moon-cat");
 });
 
-test("owned pets remain eligible for another weekly roll and copies can be sold individually", async () => {
+test("owned pets remain eligible for another weekly roll and duplicate copies stay owned", async () => {
   const uid = "duplicate-pet";
   const profile = { uid, grade: "6", owned: ["default"] };
   const db = createDatabase({ [`studyProfiles/${uid}`]: profile });
-  const profileRef = db.collection("studyProfiles").doc(uid);
   const rank = 1;
   const roll = async (week) => handler.grantWeeklyReward(db, {
     uid,
@@ -338,21 +337,7 @@ test("owned pets remain eligible for another weekly roll and copies can be sold 
   assert.equal(db.documents.get(`studyOwnedItems/${uid}_moon-cat`).copies, 2);
   assert.equal(db.documents.get(`studyProfiles/${uid}`).petCopies["moon-cat"], 2);
   assert.equal(db.documents.get(`studyProfiles/${uid}`).owned.filter((pet) => pet === "moon-cat").length, 1);
-  db.documents.set(`studyProfiles/${uid}`, { ...db.documents.get(`studyProfiles/${uid}`), pet: "moon-cat" });
-
-  const sale = await handler.sellPetCopy(db, uid, profileRef, {}, "moon-cat", () => "sold");
-  assert.equal(sale.refund, 750);
-  assert.equal(sale.remainingCopies, 1);
-  assert.equal(sale.profile.petCopies["moon-cat"], 1);
-  assert.ok(sale.profile.owned.includes("moon-cat"));
-  assert.equal(sale.profile.pet, "moon-cat", "selling an extra copy keeps the equipped copy");
-  assert.equal(db.documents.get(`studyOwnedItems/${uid}_moon-cat`).copies, 1);
-
-  db.documents.set(`studyProfiles/${uid}`, { ...sale.profile, pet: "" });
-  const finalSale = await handler.sellPetCopy(db, uid, profileRef, {}, "moon-cat", () => "sold-again");
-  assert.equal(finalSale.remainingCopies, 0);
-  assert.equal(finalSale.profile.owned.includes("moon-cat"), false);
-  assert.equal(db.documents.has(`studyOwnedItems/${uid}_moon-cat`), false);
+  assert.equal(handler.sellPetCopy, undefined, "collectible pet copies are not sold from the shop");
 });
 
 test("weekly pet inventory has no ten-pet collection cap", async () => {

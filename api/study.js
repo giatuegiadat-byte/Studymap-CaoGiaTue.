@@ -55,10 +55,6 @@ const PETS = new Set([
   "firefly", "koi", "red-panda", "cloud-rabbit", "crystal-fox", "star-deer", "moon-moth", "coral-otter"
 ]);
 const BASIC_PETS = new Set(["cat", "dog", "rabbit", "dragon", "robot"]);
-const COLLECTIBLE_PETS = new Set([
-  "owl", "fox", "moon-cat", "season-pet", "top-dragon",
-  "firefly", "koi", "red-panda", "cloud-rabbit", "crystal-fox", "star-deer", "moon-moth", "coral-otter"
-]);
 const FARM_ANIMAL_LIMIT = 10;
 const FARM_GARDEN_PET_LIMIT = 10;
 const ANIMAL_CARE_COOLDOWN_MS = 12 * 60 * 60 * 1000;
@@ -707,48 +703,6 @@ function petCopyCount(profile, pet, ownedRecord) {
   const savedCopies = Number(profile.petCopies?.[pet] ?? ownedRecord?.copies);
   if (Number.isInteger(savedCopies) && savedCopies > 0) return savedCopies;
   return (profile.owned || []).includes(pet) ? 1 : 0;
-}
-
-function petSellValue(pet) {
-  const shopItem = Object.values(SHOP_ITEMS).find((item) => item.kind === "pet" && item.value === pet);
-  if (shopItem) return Math.floor(shopItem.cost / 2);
-  return Math.max(0, Math.floor(Number(PETS_BY_ID.get(pet)?.sellGems) || 0));
-}
-
-async function sellPetCopy(db, uid, profileRef, fallbackProfile, pet, serverTimestamp) {
-  const ownedRef = db.collection("studyOwnedItems").doc(`${uid}_${pet}`);
-  return db.runTransaction(async (transaction) => {
-    const [current, owned] = await Promise.all([
-      transaction.get(profileRef),
-      transaction.get(ownedRef)
-    ]);
-    const data = normalizeStudyProfile(current.exists ? current.data() : fallbackProfile);
-    if (!(data.owned || []).includes(pet)) return { error: "Bạn chưa sở hữu pet này.", profile: data };
-    const copies = petCopyCount(data, pet, owned.exists ? owned.data() : null);
-    if (copies <= 0) return { error: "Bạn chưa sở hữu pet này.", profile: data };
-    if (data.pet === pet && copies <= 1) {
-      return { error: "Hãy đổi sang pet khác trước khi bán pet đang đồng hành.", profile: data };
-    }
-
-    const remainingCopies = copies - 1;
-    const petCopies = { ...(data.petCopies || {}) };
-    if (remainingCopies > 0) petCopies[pet] = remainingCopies;
-    else delete petCopies[pet];
-    const updated = {
-      ...data,
-      gems: Math.max(0, Number(data.gems) || 0) + petSellValue(pet),
-      owned: remainingCopies > 0 ? data.owned : data.owned.filter((value) => value !== pet),
-      ...(Object.keys(petCopies).length ? { petCopies } : { petCopies: undefined }),
-      updatedAt: serverTimestamp()
-    };
-    setStudyProfile(transaction, profileRef, updated);
-    if (owned.exists && remainingCopies > 0) {
-      transaction.set(ownedRef, { copies: remainingCopies }, { merge: true });
-    } else if (owned.exists) {
-      transaction.delete(ownedRef);
-    }
-    return { profile: updated, refund: petSellValue(pet), remainingCopies };
-  });
 }
 
 function patchStudyProfile(transaction, reference, current, patch) {
@@ -1516,21 +1470,6 @@ async function handler(req, res) {
       return json(res, 200, { profile: { gems: result.profile.gems, owned: result.profile.owned, petCopies: result.profile.petCopies } });
     }
 
-    if (action === "pet-sell") {
-      const pet = String(req.body.pet || "");
-      if (!COLLECTIBLE_PETS.has(pet) || petSellValue(pet) <= 0) {
-        return json(res, 400, { error: "Pet này không thể bán." });
-      }
-      const result = await sellPetCopy(db, uid, profileRef, profile, pet, FieldValue.serverTimestamp);
-      if (result.error) return json(res, 409, { error: result.error });
-
-      return json(res, 200, {
-        profile: { gems: result.profile.gems, owned: result.profile.owned, petCopies: result.profile.petCopies },
-        refund: result.refund,
-        remainingCopies: result.remainingCopies
-      });
-    }
-
     if (action === "game-purchase") {
       const type = String(req.body.type || "");
       const cost = GAME_PURCHASES[type];
@@ -2263,7 +2202,6 @@ handler.authenticate = async (req) => {
 handler.saveResourceHearts = saveResourceHearts;
 handler.farmState = farmState;
 handler.grantWeeklyReward = grantWeeklyReward;
-handler.sellPetCopy = sellPetCopy;
 handler.weeklyRewardForRank = weeklyRewardForRank;
 handler.weeklyRewardGrade = weeklyRewardGrade;
 handler.weeklyPetDropChanceForRank = weeklyPetDropChanceForRank;

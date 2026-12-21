@@ -136,9 +136,22 @@ test("successful purchases show visible celebration feedback", () => {
   assert.doesNotMatch(studySource, /Tuần trước bạn chưa vào Top 3/);
   assert.match(studySource, /renderedAwardCount/);
   assert.match(studySource, /Tuần trước bạn không thuộc Top 3 nên không có quà thưởng/);
-  assert.match(studySource, /Đã bán 1 bản pet/);
   assert.match(legacySource, /shop-purchase-success/);
   assert.match(legacySource, /taoPhaoHoa\(\)/);
+});
+
+test("pet shop only buys collectibles while farm market remains the pet sale location", () => {
+  const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
+  const shopStart = source.indexOf("  function renderShop()");
+  const shopEnd = source.indexOf("  async function redeemItem", shopStart);
+  const farmMarketStart = source.indexOf('node("strong", "Quầy thẩm định & bán")');
+  const farmMarketEnd = source.indexOf("  function animateFarmAction", farmMarketStart);
+  assert.ok(shopStart >= 0 && shopEnd > shopStart);
+  assert.ok(farmMarketStart >= 0 && farmMarketEnd > farmMarketStart);
+  assert.doesNotMatch(source.slice(shopStart, shopEnd), /Bán 1 bản|pet-sell|sellPet/);
+  assert.match(source.slice(shopStart, shopEnd), /owned \? "Đã mở khóa" : "Đổi kim cương"/);
+  assert.match(source.slice(farmMarketStart, farmMarketEnd), /Bán · \+\$\{pet\.sellGems\}/);
+  assert.match(source.slice(farmMarketStart, farmMarketEnd), /sell-farm-pet/);
 });
 
 test("backpack inventory is display-only and sales happen in the farm market", () => {

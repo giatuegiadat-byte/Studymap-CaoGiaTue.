@@ -3382,9 +3382,6 @@ html {
 .sf-animals { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 0; padding: 0; }
 .sf-animals h4 { display: none; }
 .sf-animals > p { grid-column: 1/-1; padding: 15px; border: 1px dashed #c9dcbf; border-radius: 13px; background: rgba(255,255,255,.58); }
-.sf-pet-sell { grid-column: span 2; min-height: 36px; border: 1px solid #f0c7d0; border-radius: 10px; background: linear-gradient(135deg,#fff5f6,#fff); color: #a13c58; font: inherit; font-size: .73rem; font-weight: 850; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease; }
-.sf-pet-sell:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 13px rgba(161,60,88,.13); }
-.sf-pet-sell:disabled { opacity: .48; cursor: not-allowed; }
 .sf-avatar-pet-kind-owl { background: linear-gradient(145deg,#fff5ce,#f3bd82); }
 .sf-avatar-pet-kind-fox { background: linear-gradient(145deg,#ffe4c7,#f29a64); }
 .sf-avatar-pet-kind-moon-cat { background: linear-gradient(145deg,#e9e3ff,#9a8bce); }

@@ -523,7 +523,6 @@
       "leaderboard",
       "answer-submit",
       "shop-redeem",
-      "pet-sell",
       "game-purchase",
       "claim-limited",
       "farm-read",
@@ -541,7 +540,6 @@
       "claim-pet-welcome-reward",
       "answer-submit",
       "shop-redeem",
-      "pet-sell",
       "game-purchase",
       "claim-limited",
       "farm-action",
@@ -589,7 +587,7 @@
         result = JSON.parse(responseText);
       } catch {
         const status = response.status >= 400 ? response.status : 503;
-        const purchaseActions = new Set(["shop-redeem", "pet-sell", "game-purchase", "farm-action"]);
+        const purchaseActions = new Set(["shop-redeem", "game-purchase", "farm-action"]);
         const isPurchase = purchaseActions.has(action);
         const message = response.status === 504
           ? isPurchase
@@ -710,32 +708,6 @@
       });
       if (result.error) throw new Error(result.error);
       return { profile: { gems: result.profile.gems, owned: result.profile.owned } };
-    }
-
-    if (action === "pet-sell") {
-      const pet = String(data.pet || "");
-      const SHOP_ITEMS = {
-        "pet-owl": { cost: 600, kind: "pet", value: "owl" },
-        "pet-fox": { cost: 950, kind: "pet", value: "fox" },
-        "pet-moon-cat": { cost: 1500, kind: "pet", value: "moon-cat" }
-      };
-      const item = Object.values(SHOP_ITEMS).find((candidate) => candidate.kind === "pet" && candidate.value === pet);
-      if (!item) throw new Error("Chỉ có thể bán pet thường đã đổi từ cửa hàng.");
-      const profileRef = db.collection("studyProfiles").doc(uid);
-      const ownedRef = db.collection("studyOwnedItems").doc(`${uid}_${pet}`);
-      const result = await db.runTransaction(async (transaction) => {
-        const current = await transaction.get(profileRef);
-        const owned = await transaction.get(ownedRef);
-        if (!owned.exists) return { error: "Bạn chưa sở hữu pet này." };
-        if (current.exists && current.data().pet === pet) return { error: "Hãy đổi sang pet khác trước khi bán pet đang đồng hành." };
-        const data2 = current.exists ? current.data() : defaultProfile(uid, currentUser.displayName, "6", 0);
-        const refund = Math.floor(item.cost / 2);
-        const updated = { ...data2, gems: (Number(data2.gems) || 0) + refund, owned: (data2.owned || []).filter((value) => value !== pet) };
-        transaction.set(profileRef, updated, { merge: true });
-        return { profile: updated, refund };
-      });
-      if (result.error) throw new Error(result.error);
-      return { profile: result.profile, refund: result.refund };
     }
 
     if (action === "farm-read") {
@@ -2184,78 +2156,18 @@
       const owned = (current.owned || ["default"]).includes(id.replace(/^avatar-/, "").replace(/^pet-/, ""));
       const copies = kind === "pet" ? petCopies(current, pet) : 0;
       const config = kind === "pet" ? FARM_CATALOG.pets.find((item) => item.id === pet) : null;
-      const refund = kind === "pet"
-        ? cost > 0 ? Math.floor(cost / 2) : Math.max(0, Math.floor(Number(config?.sellGems) || 0))
-        : 0;
-      const canSell = owned && kind === "pet";
       const card = node("article", undefined, "sf-shop-item");
       const detail = kind === "pet"
         ? owned ? `${copies} bản · ${config?.rarity || "pet đồng hành"}` : `${cost} 💎 · Pet đồng hành`
         : `${cost} 💎 · Avatar`;
       card.append(node("span", icon, "sf-shop-icon"), node("strong", name), node("small", detail));
-      const button = node("button", canSell ? `Bán 1 bản · +${refund} 💎` : owned ? "Đã mở khóa" : "Đổi kim cương", canSell ? "sf-pet-sell" : "nut-phu");
+      const button = node("button", owned ? "Đã mở khóa" : "Đổi kim cương", "nut-phu");
       button.type = "button";
-      button.disabled = canSell ? current.pet === pet && copies <= 1 : owned || (Number(current.gems) || 0) < cost;
-      button.title = canSell && current.pet === pet && copies <= 1
-        ? "Hãy đổi sang pet khác trước khi bán."
-        : canSell ? "Bán một bản pet. Pet đang đồng hành chỉ bán được nếu bạn còn bản khác." : "";
-      button.addEventListener("click", () => canSell
-        ? sellPet(pet, refund)
-        : redeemItem(id, kind));
+      button.disabled = owned || (Number(current.gems) || 0) < cost;
+      button.addEventListener("click", () => redeemItem(id, kind));
       card.append(button);
       shop.append(card);
     });
-  }
-
-  async function sellPet(pet, refund) {
-    if (!window.confirm(`Bán 1 bản pet này để nhận ${refund} 💎?`)) return;
-    let refundReceived = refund;
-    try {
-      if (user) {
-        try {
-          const result = await api("pet-sell", { pet });
-          profile.gems = Number(result.profile.gems) || 0;
-          profile.owned = result.profile.owned || [];
-          profile.petCopies = result.profile.petCopies || {};
-          refundReceived = Number(result.refund) || refund;
-        } catch (error) {
-          if (!error.message.includes("chưa được cấu hình") && !error.message.includes("Không kết nối được")) throw error;
-          sellLocally();
-        }
-      } else {
-        sellLocally();
-      }
-      const state = app?.getState?.();
-      if (state && profile) {
-        state.gems = Number(profile.gems) || 0;
-        app.saveState(state);
-      }
-      renderProfile();
-      renderShop();
-      showPurchaseCelebration(`1 bản pet · +${refundReceived} 💎`, "💰", document.activeElement, "Đã bán thành công!");
-      showNotice(`Đã bán 1 bản pet và nhận ${refundReceived} 💎.`);
-    } catch (error) {
-      console.error("Không bán được pet:", error);
-      showNotice(error.message, true);
-    }
-
-    function sellLocally() {
-      const local = profile || localProfile();
-      if ((local.owned || []).indexOf(pet) < 0) throw new Error("Bạn chưa sở hữu pet này.");
-      const copies = petCopies(local, pet);
-      if (local.pet === pet && copies <= 1) throw new Error("Hãy đổi sang pet khác trước khi bán pet đang đồng hành.");
-      const petCopiesState = { ...(local.petCopies || {}) };
-      if (copies > 1) petCopiesState[pet] = copies - 1;
-      else {
-        delete petCopiesState[pet];
-        local.owned = local.owned.filter((value) => value !== pet);
-      }
-      local.petCopies = petCopiesState;
-      local.gems = (Number(local.gems) || 0) + refund;
-      refundReceived = refund;
-      profile = local;
-      writeLocal(LOCAL_PROFILE_KEY, local);
-    }
   }
 
   async function redeemItem(itemId, kind) {
