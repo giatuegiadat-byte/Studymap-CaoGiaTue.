@@ -74,13 +74,13 @@ const LIMITED_REWARDS = {
 };
 const WEEKLY_REWARD_ROTATION = [
   { topSeed: "trinity-fruit", secondSeed: "giant-pinecone", thirdSeed: "grape", egg: "transcendent-egg", secondEgg: "mythical-egg" },
-  { topSeed: "crimson-thorn", secondSeed: "sugar-apple", thirdSeed: "mango", egg: "transcendent-egg", secondEgg: "divine-egg" },
-  { topSeed: "great-pumpkin", secondSeed: "ember-lily", thirdSeed: "cacao", egg: "transcendent-egg", secondEgg: "mythical-egg" },
-  { topSeed: "zebrazinkle", secondSeed: "beanstalk", thirdSeed: "pepper", egg: "transcendent-egg", secondEgg: "divine-egg" },
-  { topSeed: "cosmic-peach", secondSeed: "crystal-lotus", thirdSeed: "lotus", egg: "transcendent-egg", secondEgg: "mythical-egg" },
-  { topSeed: "aurora-orchid", secondSeed: "moonberry", thirdSeed: "lavender", egg: "transcendent-egg", secondEgg: "divine-egg" },
-  { topSeed: "thunder-melon", secondSeed: "sky-fern", thirdSeed: "yuzu", egg: "transcendent-egg", secondEgg: "mythical-egg" },
-  { topSeed: "nebula-berry", secondSeed: "aurora-berry", thirdSeed: "saffron-crocus", egg: "transcendent-egg", secondEgg: "divine-egg" }
+  { topSeed: "crimson-thorn", secondSeed: "sugar-apple", thirdSeed: "mango", egg: "divine-egg", secondEgg: "legendary-egg" },
+  { topSeed: "great-pumpkin", secondSeed: "ember-lily", thirdSeed: "cacao", egg: "mythical-egg", secondEgg: "rare-egg" },
+  { topSeed: "zebrazinkle", secondSeed: "beanstalk", thirdSeed: "pepper", egg: "legendary-egg", secondEgg: "uncommon-egg" },
+  { topSeed: "cosmic-peach", secondSeed: "crystal-lotus", thirdSeed: "lotus", egg: "rare-egg", secondEgg: "common-egg" },
+  { topSeed: "aurora-orchid", secondSeed: "moonberry", thirdSeed: "lavender", egg: "uncommon-egg", secondEgg: "transcendent-egg" },
+  { topSeed: "thunder-melon", secondSeed: "sky-fern", thirdSeed: "yuzu", egg: "common-egg", secondEgg: "" },
+  { topSeed: "nebula-berry", secondSeed: "aurora-berry", thirdSeed: "saffron-crocus", egg: "", secondEgg: "divine-egg" }
 ];
 const WEEKLY_PET_DROP_CHANCES = new Map([[1, 100], [2, 70], [3, 40]]);
 const WEEKLY_MYSTERY_PET_ROTATION = [

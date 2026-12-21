@@ -89,6 +89,8 @@ test("weekly reward plans rotate seeds for all top three and scale pet odds by r
   const topSeeds = new Set();
   const secondSeeds = new Set();
   const thirdSeeds = new Set();
+  const topEggs = new Set();
+  const secondEggs = new Set();
   for (let weekIndex = 0; weekIndex < 8; weekIndex += 1) {
     const weekDate = new Date(Date.UTC(2026, 11, 14 + weekIndex * 7));
     const week = weekDate.toISOString().slice(0, 10);
@@ -97,22 +99,38 @@ test("weekly reward plans rotate seeds for all top three and scale pet odds by r
     const third = handler.weeklyRewardForRank(week, 3);
 
     assert.ok(seeds.some(({ id }) => id === first.seed));
-    assert.equal(first.egg, "transcendent-egg");
     assert.ok(seeds.some(({ id }) => id === second.seed));
-    assert.ok(second.egg);
     assert.ok(seeds.some(({ id }) => id === third.seed));
-    assert.equal(third.egg, "");
     topSeeds.add(first.seed);
     secondSeeds.add(second.seed);
     thirdSeeds.add(third.seed);
+    topEggs.add(first.egg);
+    secondEggs.add(second.egg);
     assert.ok(rarityRank[seeds.find(({ id }) => id === first.seed).rarity] > rarityRank[seeds.find(({ id }) => id === second.seed).rarity]);
     assert.ok(rarityRank[seeds.find(({ id }) => id === second.seed).rarity] > rarityRank[seeds.find(({ id }) => id === third.seed).rarity]);
-    assert.notEqual(first.egg, second.egg);
+    assert.notEqual(first.egg, second.egg, "weekly egg rewards must differ between first and second place");
     assert.equal(handler.weeklyRewardForRank(week, 4), null);
   }
   assert.equal(topSeeds.size, 8);
   assert.equal(secondSeeds.size, 8);
   assert.equal(thirdSeeds.size, 8);
+  assert.equal(topEggs.size, 8, "first-place egg rewards do not repeat until the eight-week cycle restarts");
+  assert.equal(secondEggs.size, 8, "second-place egg rewards do not repeat until the eight-week cycle restarts");
+  assert.deepEqual(
+    handler.weeklyRewardForRank("2027-02-08", 1),
+    handler.weeklyRewardForRank("2027-04-05", 1),
+    "first-place rewards repeat only when the eight-week cycle restarts"
+  );
+  assert.deepEqual(
+    handler.weeklyRewardForRank("2027-02-08", 2),
+    handler.weeklyRewardForRank("2027-04-05", 2),
+    "second-place rewards repeat only when the eight-week cycle restarts"
+  );
+  assert.deepEqual(
+    handler.weeklyRewardForRank("2027-02-08", 3),
+    handler.weeklyRewardForRank("2027-04-05", 3),
+    "third-place rewards repeat only when the eight-week cycle restarts"
+  );
   assert.equal(handler.weeklyPetDropChanceForRank(1), 100);
   assert.equal(handler.weeklyPetDropChanceForRank(2), 70);
   assert.equal(handler.weeklyPetDropChanceForRank(3), 40);
