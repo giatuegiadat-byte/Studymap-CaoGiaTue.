@@ -2008,6 +2008,28 @@
         entry.append(content, button);
         panel.append(entry);
       }
+
+      if (Array.isArray(status.leaderboardTop) && status.leaderboardTop.length) {
+        const summary = node("div", undefined, "sf-weekly-top-summary");
+        summary.append(node("strong", "🏅 Top 1–3 tuần trước của từng khối"));
+        status.leaderboardTop.forEach((board) => {
+          const row = node("div", undefined, "sf-weekly-top-summary-row");
+          const title = board.scope === "all" ? "Toàn StudyMap" : `Khối ${board.scope}`;
+          row.append(node("strong", title));
+          const names = Array.isArray(board.entries) ? board.entries : [];
+          if (!names.length) {
+            row.append(node("span", "Chưa có dữ liệu", "sf-weekly-top-empty"));
+          } else {
+            const list = node("div", undefined, "sf-weekly-top-names");
+            names.forEach((entry) => {
+              list.append(node("span", `${entry.rank}. ${entry.displayName || "Học sinh StudyMap"}${entry.points ? ` · ${entry.points}` : ""}`));
+            });
+            row.append(list);
+          }
+          summary.append(row);
+        });
+        panel.append(summary);
+      }
     } catch (error) {
       console.error("Không tải được trạng thái quà tuần:", error);
       const entry = node("div", undefined, "sf-weekly-reward-entry");

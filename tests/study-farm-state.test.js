@@ -124,6 +124,8 @@ test("successful purchases show visible celebration feedback", () => {
   assert.match(studySource, /Đã bán thành công/);
   assert.match(studySource, /title = "Đã mua thành công!"/);
   assert.match(studySource, /"Đã bán thành công!"/);
+  assert.match(studySource, /sf-weekly-top-summary/);
+  assert.match(studySource, /leaderboardTop/);
   assert.match(studySource, /Đã bán 1 bản pet/);
   assert.match(legacySource, /shop-purchase-success/);
   assert.match(legacySource, /taoPhaoHoa\(\)/);
