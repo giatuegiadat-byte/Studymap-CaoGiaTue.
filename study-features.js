@@ -228,14 +228,14 @@
     target.classList.toggle("sf-error", isError);
   }
 
-  function showPurchaseCelebration(itemName, icon = "✨", sourceElement = null) {
+  function showPurchaseCelebration(itemName, icon = "✨", sourceElement = null, title = "Đã mua thành công!") {
     document.querySelector(".sf-purchase-celebration")?.remove();
     const celebration = node("div", undefined, "sf-purchase-celebration");
     celebration.setAttribute("role", "status");
     celebration.setAttribute("aria-live", "polite");
     const burst = node("span", icon, "sf-purchase-burst");
     const copy = node("div", undefined, "sf-purchase-copy");
-    copy.append(node("strong", "Đã mua thành công!"), node("span", itemName));
+    copy.append(node("strong", title), node("span", itemName));
     celebration.append(burst, copy);
 
     if (sourceElement) {
@@ -1723,7 +1723,7 @@
     }
     renderProfile();
     const legacyNames = { heart: "1 tim", shield: "Khiên chuỗi", food: "5 phần thức ăn" };
-    showPurchaseCelebration(legacyNames[type] || "Vật phẩm cửa hàng", type === "heart" ? "❤️" : type === "shield" ? "🛡️" : "🍎", document.activeElement);
+    showPurchaseCelebration(legacyNames[type] || "Vật phẩm cửa hàng", type === "heart" ? "❤️" : type === "shield" ? "🛡️" : "🍎", document.activeElement, "Đã mua thành công!");
     return true;
   }
 
@@ -2184,7 +2184,7 @@
       }
       renderProfile();
       renderShop();
-      showPurchaseCelebration(`1 bản pet · +${refundReceived} 💎`, "💰", document.activeElement);
+      showPurchaseCelebration(`1 bản pet · +${refundReceived} 💎`, "💰", document.activeElement, "Đã bán thành công!");
       showNotice(`Đã bán 1 bản pet và nhận ${refundReceived} 💎.`);
     } catch (error) {
       console.error("Không bán được pet:", error);
@@ -2227,7 +2227,7 @@
       }
       renderShop();
       renderStats();
-      showPurchaseCelebration(kind === "pet" ? "Pet đồng hành mới đã mở khóa" : "Avatar mới đã mở khóa", kind === "pet" ? "🐾" : "✨", document.activeElement);
+      showPurchaseCelebration(kind === "pet" ? "Pet đồng hành mới đã mở khóa" : "Avatar mới đã mở khóa", kind === "pet" ? "🐾" : "✨", document.activeElement, "Đã mua thành công!");
       document.getElementById("sf-avatar").classList.add("sf-unlock");
       window.setTimeout(() => document.getElementById("sf-avatar")?.classList.remove("sf-unlock"), 900);
       const state = app?.getState?.();
@@ -2388,7 +2388,7 @@
           saleName = FARM_CATALOG.seeds.find((item) => item.id === seedId)?.name || "Cây trồng";
           saleIcon = "🌿";
         }
-        showPurchaseCelebration(`${saleName} · +${gained} 💎`, saleIcon, pendingButton);
+        showPurchaseCelebration(`${saleName} · +${gained} 💎`, saleIcon, pendingButton, "Đã bán thành công!");
         showNotice(gained ? `Đã bán thành công, bạn nhận được ${gained} 💎.` : "Đã bán thành công. Ví kim cương đã đạt giới hạn tối đa.");
         renderProfile();
         renderShop();
