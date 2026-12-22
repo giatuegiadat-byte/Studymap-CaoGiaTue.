@@ -346,25 +346,76 @@ function weeklyRewardFor(key) {
   return WEEKLY_REWARD_ROTATION[index];
 }
 
+async function getWeeklyRewardPlan(db, week, randomInt = crypto.randomInt) {
+  const planRef = db.collection("studyWeeklyRewardPlans").doc(week);
+  const previousPlanRef = db.collection("studyWeeklyRewardPlans").doc(priorWeekKey(week));
+  return db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(planRef);
+    if (snapshot.exists) {
+      const saved = snapshot.data();
+      if (!Number.isInteger(saved.rewardIndex) || !WEEKLY_REWARD_ROTATION[saved.rewardIndex]
+        || !Number.isInteger(saved.petPoolIndex) || !WEEKLY_MYSTERY_PET_ROTATION[saved.petPoolIndex]) {
+        throw new Error(`Kế hoạch quà tuần ${week} trên máy chủ không hợp lệ.`);
+      }
+      return {
+        reward: WEEKLY_REWARD_ROTATION[saved.rewardIndex],
+        petPool: WEEKLY_MYSTERY_PET_ROTATION[saved.petPoolIndex]
+      };
+    }
+
+    const previousSnapshot = await transaction.get(previousPlanRef);
+    const previousPlan = previousSnapshot.exists ? previousSnapshot.data() : {};
+    if (previousSnapshot.exists
+      && (!Number.isInteger(previousPlan.rewardIndex) || !WEEKLY_REWARD_ROTATION[previousPlan.rewardIndex]
+        || !Number.isInteger(previousPlan.petPoolIndex) || !WEEKLY_MYSTERY_PET_ROTATION[previousPlan.petPoolIndex])) {
+      throw new Error(`Kế hoạch quà tuần ${priorWeekKey(week)} trên máy chủ không hợp lệ.`);
+    }
+    const rewardOptions = WEEKLY_REWARD_ROTATION
+      .map((_, index) => index)
+      .filter((index) => !previousSnapshot.exists || index !== previousPlan.rewardIndex);
+    const petPoolOptions = WEEKLY_MYSTERY_PET_ROTATION
+      .map((_, index) => index)
+      .filter((index) => !previousSnapshot.exists || index !== previousPlan.petPoolIndex);
+    const rewardChoice = randomInt(rewardOptions.length);
+    const petPoolChoice = randomInt(petPoolOptions.length);
+    if (!Number.isInteger(rewardChoice) || rewardChoice < 0 || rewardChoice >= rewardOptions.length
+      || !Number.isInteger(petPoolChoice) || petPoolChoice < 0 || petPoolChoice >= petPoolOptions.length) {
+      throw new Error("Không tạo được kế hoạch quà tuần hợp lệ.");
+    }
+    const rewardIndex = rewardOptions[rewardChoice];
+    const petPoolIndex = petPoolOptions[petPoolChoice];
+    transaction.create(planRef, {
+      week,
+      rewardIndex,
+      petPoolIndex,
+      createdAt: FieldValue?.serverTimestamp?.() || new Date()
+    });
+    return {
+      reward: WEEKLY_REWARD_ROTATION[rewardIndex],
+      petPool: WEEKLY_MYSTERY_PET_ROTATION[petPoolIndex]
+    };
+  });
+}
+
 function weeklyPetDropChanceForRank(rank) {
   return WEEKLY_PET_DROP_CHANCES.get(rank) || 0;
 }
 
-function weeklyRewardForRank(key, rank) {
+function weeklyRewardForRank(key, rank, rewardPlan) {
   if (![1, 2, 3].includes(rank)) return null;
-  const reward = weeklyRewardFor(key);
+  const reward = rewardPlan?.reward || weeklyRewardFor(key);
   return {
     seed: rank === 1 ? reward.topSeed : rank === 2 ? reward.secondSeed : reward.thirdSeed,
     egg: rank === 1 ? reward.egg : rank === 2 ? reward.secondEgg : ""
   };
 }
 
-function weeklyMysteryPetCandidates(key, rank, topPetAvailable) {
+function weeklyMysteryPetCandidates(key, rank, topPetAvailable, rewardPlan) {
   if (!WEEKLY_PET_DROP_CHANCES.has(rank)) return [];
   const weekNumber = Math.floor(Date.parse(`${key}T00:00:00.000Z`) / (7 * 24 * 60 * 60 * 1000));
   const index = ((weekNumber % WEEKLY_MYSTERY_PET_ROTATION.length) + WEEKLY_MYSTERY_PET_ROTATION.length)
     % WEEKLY_MYSTERY_PET_ROTATION.length;
-  return WEEKLY_MYSTERY_PET_ROTATION[index]
+  return (rewardPlan?.petPool || WEEKLY_MYSTERY_PET_ROTATION[index])
     .filter((petId) => petId !== "top-dragon" || (rank === 1 && topPetAvailable))
     .map((petId) => [petId, WEEKLY_PET_RARITY_WEIGHTS.get(WEEKLY_PET_RARITIES.get(petId)) || 0])
     .filter(([, weight]) => weight > 0);
@@ -589,6 +640,8 @@ function farmState(value) {
       age: boundedCount(pet.age, 1_000_000),
       happiness: boundedCount(pet.happiness, 100),
       experience: boundedCount(pet.experience, 1_000_000_000),
+      hunger: boundedCount(pet.hunger ?? 100, 100),
+      lastFedAt: timestamp(pet.lastFedAt),
       experienceRemainder: Math.max(0, Math.min(0.999999, Number(pet.experienceRemainder) || 0))
     })) : [];
   const petIds = new Set(pets.map((pet) => pet.instanceId));
@@ -677,6 +730,7 @@ function farmState(value) {
     incubatingEgg,
     pets,
     gardenPetIds,
+    petFood: boundedCount(value.petFood, 999),
     petCooldowns: Object.fromEntries(pets
       .map((pet) => [pet.instanceId, timestamp(value.petCooldowns?.[pet.instanceId])])
       .filter(([, readyAt]) => readyAt > 0)),
@@ -700,8 +754,13 @@ function setStudyProfile(transaction, reference, profile) {
 }
 
 function petCopyCount(profile, pet, ownedRecord) {
-  const savedCopies = Number(profile.petCopies?.[pet] ?? ownedRecord?.copies);
-  if (Number.isInteger(savedCopies) && savedCopies > 0) return savedCopies;
+  const profileCopies = Number(profile.petCopies?.[pet]);
+  const recordCopies = Number(ownedRecord?.copies);
+  const savedCopies = Math.max(
+    Number.isSafeInteger(profileCopies) && profileCopies > 0 ? profileCopies : 0,
+    Number.isSafeInteger(recordCopies) && recordCopies > 0 ? recordCopies : 0
+  );
+  if (savedCopies > 0) return savedCopies;
   return (profile.owned || []).includes(pet) ? 1 : 0;
 }
 
@@ -715,6 +774,7 @@ async function grantWeeklyReward(db, {
   scope = "grade",
   rank,
   week,
+  rewardPlan,
   profile,
   rankReward,
   points,
@@ -724,12 +784,22 @@ async function grantWeeklyReward(db, {
   if (![1, 2, 3].includes(rank)) {
     return { error: "Chỉ người thuộc Top 1–3 mới được nhận quà tuần." };
   }
-  const expectedReward = weeklyRewardForRank(week, rank);
+  const normalizedGrade = String(grade);
+  if (typeof uid !== "string" || uid.length === 0 || uid.length > 128 || !GRADES.has(normalizedGrade)
+    || (scope !== "all" && scope !== "grade" && scope !== normalizedGrade)
+    || !Number.isFinite(Number(points)) || Number(points) < 0) {
+    return { error: "Thông tin nhận quà tuần không hợp lệ." };
+  }
+  const expectedReward = weeklyRewardForRank(week, rank, rewardPlan);
   if (!rankReward || rankReward.seed !== expectedReward?.seed || rankReward.egg !== expectedReward?.egg) {
     return { error: "Phần thưởng tuần không khớp với thứ hạng." };
   }
-  const leaderboardScope = scope === "all" ? "all" : grade;
-  const claimScope = scope === "all" ? "all" : grade;
+  if (!FARM_CATALOG.seeds.some((seed) => seed.id === expectedReward.seed)
+    || (expectedReward.egg && !FARM_CATALOG.eggs.some((egg) => egg.id === expectedReward.egg))) {
+    return { error: "Danh mục vật phẩm thưởng tuần không hợp lệ." };
+  }
+  const leaderboardScope = scope === "all" ? "all" : normalizedGrade;
+  const claimScope = leaderboardScope;
   const claimRef = db.collection("studyWeeklySeedClaims").doc(`${week}_${claimScope}_${uid}`);
   const farmRef = db.collection("studyFarms").doc(uid);
   const profileRef = db.collection("studyProfiles").doc(uid);
@@ -762,7 +832,8 @@ async function grantWeeklyReward(db, {
     const petCandidates = weeklyMysteryPetCandidates(
       week,
       rank,
-      currentTopPetAvailable
+      currentTopPetAvailable,
+      rewardPlan
     );
     const petRollAttempted = petCandidates.length > 0;
     const petGranted = petRollAttempted && randomInt(100) < petChancePercent;
@@ -817,7 +888,7 @@ async function grantWeeklyReward(db, {
     transaction.set(farmRef, state);
     transaction.create(claimRef, {
       uid,
-      grade,
+      grade: normalizedGrade,
       scope: leaderboardScope,
       rank,
       award: seedType,
@@ -830,7 +901,7 @@ async function grantWeeklyReward(db, {
       premiumEggAwarded: eggType === "transcendent-egg",
       rainbowUnlocked,
       week,
-      points,
+      points: Number(points),
       createdAt: serverTimestamp()
     });
     return {
@@ -1317,13 +1388,17 @@ async function handler(req, res) {
       const claimId = answerClaimId(uid, day, verifiedAnswer.questionId, attemptId);
       const claimRef = db.collection("studyRewardClaims").doc(`${uid}_${day}_${claimId}`);
       const lessonClaimRef = db.collection("studyRewardClaims").doc(`${uid}_lesson_${day}`);
+      const petFoodClaimRef = db.collection("studyPetFoodClaims").doc(
+        `${uid}_${day}_${crypto.createHash("sha256").update(verifiedAnswer.questionId).digest("hex")}`
+      );
       const usageRef = db.collection("studyRewardUsage").doc(`${uid}_${day}`);
       const previousUsageRef = db.collection("studyRewardUsage").doc(`${uid}_${previousDateKey(day)}`);
       const farmRef = db.collection("studyFarms").doc(uid);
       const result = await db.runTransaction(async (transaction) => {
-        const [claim, lessonClaim, usage, current, farmSnapshot, previousUsage] = await Promise.all([
+        const [claim, lessonClaim, petFoodClaim, usage, current, farmSnapshot, previousUsage] = await Promise.all([
           transaction.get(claimRef),
           transaction.get(lessonClaimRef),
+          transaction.get(petFoodClaimRef),
           transaction.get(usageRef),
           transaction.get(profileRef),
           transaction.get(farmRef),
@@ -1365,15 +1440,17 @@ async function handler(req, res) {
           points: Math.max(0, Number(source.points) || 0) + totalPoints,
           updatedAt: FieldValue.serverTimestamp()
         };
-        let updatedFarm = null;
+        const updatedFarm = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
+        FARM_CATALOG.advancePetHunger(updatedFarm, Date.now());
+        const foodGranted = !petFoodClaim.exists && updatedFarm.petFood < 999;
+        if (foodGranted) updatedFarm.petFood += 1;
         let seedGranted = false;
         if (earnsDailyStudyReward) {
-          updatedFarm = farmState(farmSnapshot.exists ? farmSnapshot.data() : null);
           seedGranted = updatedFarm.seeds.carrot < 99;
           if (seedGranted) updatedFarm.seeds.carrot += 1;
         }
         setStudyProfile(transaction, profileRef, updated);
-        if (updatedFarm) transaction.set(farmRef, updatedFarm);
+        transaction.set(farmRef, updatedFarm);
         transaction.set(usageRef, {
           ...usageData,
           answer: answerCount,
@@ -1388,6 +1465,14 @@ async function handler(req, res) {
           grade: studyGrade,
           createdAt: FieldValue.serverTimestamp()
         });
+        if (!petFoodClaim.exists) {
+          transaction.create(petFoodClaimRef, {
+            uid,
+            day,
+            questionId: verifiedAnswer.questionId,
+            createdAt: FieldValue.serverTimestamp()
+          });
+        }
         if (earnsDailyStudyReward) {
           transaction.create(lessonClaimRef, {
             uid,
@@ -1417,6 +1502,8 @@ async function handler(req, res) {
           allWeeklyPoints: allRow.points,
           farm: updatedFarm,
           seedGranted,
+          foodGranted,
+          petFood: updatedFarm.petFood,
           answerCount,
           lessonStreak: earnsDailyStudyReward ? lessonStreak : null,
           lessonRewardClaimed: earnsDailyStudyReward
@@ -1434,6 +1521,8 @@ async function handler(req, res) {
         lessonStreak: result.lessonStreak,
         lessonRewardClaimed: Boolean(result.lessonRewardClaimed),
         farmSeeds: result.farm ? result.farm.seeds : null,
+        petFood: Number.isInteger(result.petFood) ? result.petFood : null,
+        foodGranted: Boolean(result.foodGranted),
         seedGranted: Boolean(result.seedGranted)
       });
     }
@@ -1518,6 +1607,9 @@ async function handler(req, res) {
     if (action === "weekly-reward-status" || action === "claim-weekly-reward") {
       const requestedWeek = req.body.week || priorWeekKey(weekKey());
       if (!validWeekKey(requestedWeek)) return json(res, 400, { error: "Tuần nhận quà không hợp lệ hoặc chưa kết thúc." });
+      if (requestedWeek !== priorWeekKey(weekKey())) {
+        return json(res, 400, { error: "Chỉ có thể xem và nhận quà của tuần vừa kết thúc." });
+      }
       const grade = profile.grade;
       const requestedScope = req.body.scope === "all" ? "all" : "grade";
       const requestedGrade = req.body.grade === undefined ? grade : String(req.body.grade);
@@ -1533,6 +1625,7 @@ async function handler(req, res) {
         { scope: "all", leaderboardScope: "all", claimScope: "all" }
       ];
       const topPetReward = LIMITED_REWARDS["top-dragon"];
+      const rewardPlan = await getWeeklyRewardPlan(db, requestedWeek);
       const topPetSeasonRef = db.collection("studyLimitedRewards").doc(`${topPetReward.season}_top-dragon`);
       const farmRef = db.collection("studyFarms").doc(uid);
       if (action === "weekly-reward-status") {
@@ -1556,13 +1649,13 @@ async function handler(req, res) {
           const claimSnapshot = claimSnapshots[index];
           const rank = ranked.docs.findIndex((entry) => entry.id === uid) + 1;
           const rankEntry = rank ? ranked.docs[rank - 1] : null;
-          const rankReward = weeklyRewardForRank(requestedWeek, rank);
+          const rankReward = weeklyRewardForRank(requestedWeek, rank, rewardPlan);
           const claimedReward = claimSnapshot.exists ? claimSnapshot.data() : {};
           const statusRank = claimSnapshot.exists ? Number(claimedReward.rank) || rank : rank;
           const statusPoints = claimSnapshot.exists
             ? Number(claimedReward.points) || 0
             : ranked.docs[rank - 1]?.data()?.points || 0;
-          const petCandidates = weeklyMysteryPetCandidates(requestedWeek, rank, topPetAvailable);
+          const petCandidates = weeklyMysteryPetCandidates(requestedWeek, rank, topPetAvailable, rewardPlan);
           const blockedReason = !claimSnapshot.exists && rankReward
             ? farmStateForClaim.seeds[rankReward.seed] >= 99
               ? "Túi hạt giống tương ứng đã đầy. Hãy gieo bớt rồi nhận quà nhé."
@@ -1592,7 +1685,7 @@ async function handler(req, res) {
             grade: claimSnapshot.exists
               ? claimedReward.grade || weeklyRewardGrade(scope, leaderboardScope, rankEntry, grade)
               : weeklyRewardGrade(scope, leaderboardScope, rankEntry, grade),
-            canClaim: !blockedReason,
+            canClaim: Boolean(rankReward) && !claimSnapshot.exists && !blockedReason,
             blockedReason
           };
         });
@@ -1606,7 +1699,7 @@ async function handler(req, res) {
       const rank = ranked.docs.findIndex((entry) => entry.id === uid) + 1;
       const claimRef = db.collection("studyWeeklySeedClaims").doc(`${requestedWeek}_${claimScope}_${uid}`);
       const claimSnapshot = await claimRef.get();
-      const rankReward = weeklyRewardForRank(requestedWeek, rank);
+      const rankReward = weeklyRewardForRank(requestedWeek, rank, rewardPlan);
       const award = rankReward?.seed || "";
       if (!rank || rank > 3) {
         const category = requestedScope === "all" ? "toàn StudyMap" : `khối ${requestedGrade}`;
@@ -1621,6 +1714,7 @@ async function handler(req, res) {
         scope: leaderboardScope,
         rank,
         week: requestedWeek,
+        rewardPlan,
         profile,
         rankReward,
         points: ranked.docs[rank - 1].data().points,
@@ -1789,6 +1883,7 @@ async function handler(req, res) {
           || !farmSnapshot.exists
           || JSON.stringify(saved) !== JSON.stringify(current);
         changed = FARM_CATALOG.applyFarmWeather(current, now) || changed;
+        changed = FARM_CATALOG.advancePetHunger(current, now) || changed;
         if (!current.starterAnimalGranted) {
           if (!current.animals.length) {
             current.animals.push({
@@ -1841,9 +1936,11 @@ async function handler(req, res) {
         const now = Date.now();
         refreshFarmWeather(state, now);
         FARM_CATALOG.applyFarmWeather(state, now);
+        FARM_CATALOG.advancePetHunger(state, now);
         let updatedGems = null;
         let earnedGems = null;
         let harvestedCount = null;
+        let fedCount = null;
         if (operation === "buy-seed") {
           const seed = SEEDS_BY_ID.get(String(req.body.seedId || ""));
           if (!seed) return { error: "Hạt giống không hợp lệ." };
@@ -1928,7 +2025,9 @@ async function handler(req, res) {
             instanceId: `${pet.instanceId}-pet`,
             kind: pet.petId,
             age: 1,
-            happiness: 100
+            happiness: 100,
+            hunger: 100,
+            lastFedAt: now
           })));
           state.incubatingEgg = null;
         } else if (operation === "place-pet") {
@@ -1941,10 +2040,37 @@ async function handler(req, res) {
             return { error: `Vườn đã đủ ${FARM_GARDEN_PET_LIMIT} pet. Hãy cất một bạn vào ba lô trước nhé.` };
           }
           state.gardenPetIds.push(instanceId);
+          state.pets = state.pets.map((pet) => pet.instanceId === instanceId ? { ...pet, lastFedAt: now } : pet);
         } else if (operation === "store-pet") {
           const instanceId = String(req.body.instanceId || "");
           if (!state.gardenPetIds.includes(instanceId)) return { error: "Pet này không ở trong vườn." };
           state.gardenPetIds = state.gardenPetIds.filter((id) => id !== instanceId);
+        } else if (operation === "feed-pet") {
+          const instanceId = String(req.body.instanceId || "");
+          const feeding = FARM_CATALOG.feedGardenPets(state, [instanceId], now);
+          if (feeding.error === "not-garden") return { error: "Chỉ có thể cho pet đang ở trong vườn ăn." };
+          if (feeding.error === "already-full") return { error: "Pet này đã no rồi." };
+          if (feeding.error === "not-enough-food") return { error: "Bạn chưa có thức ăn. Học bài để nhận hoặc mua 5 phần với 10 💎 nhé." };
+          fedCount = feeding.fedCount;
+        } else if (operation === "feed-all-pets") {
+          const feeding = FARM_CATALOG.feedGardenPets(state, state.gardenPetIds, now);
+          if (feeding.error === "already-full" || feeding.error === "empty") {
+            return { error: "Các pet trong vườn đều đã no hoặc chưa có pet nào trong vườn." };
+          }
+          if (feeding.error === "not-enough-food") {
+            return { error: `Cần ${feeding.required} phần thức ăn cho pet đang đói; hiện có ${state.petFood}.` };
+          }
+          fedCount = feeding.fedCount;
+        } else if (operation === "buy-pet-food") {
+          const profileRef = db.collection("studyProfiles").doc(uid);
+          const profileSnapshot = await transaction.get(profileRef);
+          const gems = currentGemBalance(profileSnapshot.data()?.gems);
+          const cost = FARM_CATALOG.petFeedGemCost;
+          if (state.petFood + FARM_CATALOG.petFeedPurchaseAmount > 999) return { error: "Kho thức ăn đã gần đầy. Hãy cho pet ăn trước nhé." };
+          if (gems < cost) return { error: `Cần ${cost} 💎 để mua ${FARM_CATALOG.petFeedPurchaseAmount} phần thức ăn.` };
+          updatedGems = gems - cost;
+          patchStudyProfile(transaction, profileRef, profileSnapshot.exists ? profileSnapshot.data() : profile, { gems: updatedGems });
+          state.petFood += FARM_CATALOG.petFeedPurchaseAmount;
         } else if (operation === "swap-garden-pet") {
           const incomingInstanceId = String(req.body.incomingInstanceId || "");
           const outgoingInstanceId = String(req.body.outgoingInstanceId || "");
@@ -1954,6 +2080,7 @@ async function handler(req, res) {
           if (state.gardenPetIds.includes(incomingInstanceId)) return { error: "Pet muốn thả vào vườn đã ở trong vườn hoặc không hợp lệ." };
           if (!state.gardenPetIds.includes(outgoingInstanceId)) return { error: "Pet được chọn để cất không còn ở trong vườn." };
           state.gardenPetIds = FARM_CATALOG.swapGardenPet(state.gardenPetIds, incomingInstanceId, outgoingInstanceId);
+          state.pets = state.pets.map((pet) => pet.instanceId === incomingInstanceId ? { ...pet, lastFedAt: now } : pet);
         } else if (operation === "sell-farm-pet") {
           const instanceId = String(req.body.instanceId || "");
           const pet = state.pets.find((item) => item.instanceId === instanceId);
@@ -2158,7 +2285,8 @@ async function handler(req, res) {
           shop: FARM_CATALOG.getFarmShopRotation(uid, now, state.shopPurchases),
           gems: updatedGems,
           earnedGems,
-          harvestedCount
+          harvestedCount,
+          fedCount
         };
       });
       if (result.error) return json(res, 409, { error: result.error });
@@ -2167,7 +2295,8 @@ async function handler(req, res) {
         shop: result.shop,
         ...(result.gems === null ? {} : { gems: result.gems }),
         ...(result.earnedGems === null ? {} : { earnedGems: result.earnedGems }),
-        ...(result.harvestedCount === null ? {} : { harvestedCount: result.harvestedCount })
+        ...(result.harvestedCount === null ? {} : { harvestedCount: result.harvestedCount }),
+        ...(result.fedCount === null ? {} : { fedCount: result.fedCount })
       });
     }
 
@@ -2203,6 +2332,7 @@ handler.saveResourceHearts = saveResourceHearts;
 handler.farmState = farmState;
 handler.grantWeeklyReward = grantWeeklyReward;
 handler.weeklyRewardForRank = weeklyRewardForRank;
+handler.getWeeklyRewardPlan = getWeeklyRewardPlan;
 handler.weeklyRewardGrade = weeklyRewardGrade;
 handler.weeklyPetDropChanceForRank = weeklyPetDropChanceForRank;
 handler.weeklyMysteryPetCandidates = weeklyMysteryPetCandidates;

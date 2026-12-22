@@ -79,6 +79,9 @@ test("farm compaction preserves game state and migrates crop regrowth without lo
   assert.equal(compacted.pets[0].kind, "dog");
   assert.equal(compacted.pets[0].experience, 15);
   assert.equal(compacted.pets[0].experienceRemainder, 0.4);
+  assert.equal(compacted.pets[0].hunger, 100);
+  assert.equal(compacted.pets[0].lastFedAt, 0);
+  assert.equal(compacted.petFood, 0);
   assert.deepEqual(compacted.petCooldowns, { "pet-1": 600 });
   assert.deepEqual(compacted.equippedPets, ["pet-1"]);
   assert.equal(compacted.weather, "rain");
@@ -88,6 +91,48 @@ test("farm compaction preserves game state and migrates crop regrowth without lo
   assert.equal(Object.hasOwn(compacted.animals[0], "legacyPayload"), false);
   assert.equal(Object.hasOwn(compacted.pets[0], "legacyPayload"), false);
   assert.ok(Buffer.byteLength(JSON.stringify(compacted)) < 100_000);
+});
+
+test("farm state bounds learned pet food and normalizes hunger for existing pets", () => {
+  const state = handler.farmState({
+    petFood: 2_000,
+    pets: [{
+      instanceId: "pet-1",
+      kind: "dog",
+      hunger: 130,
+      lastFedAt: 1234
+    }],
+    gardenPetIds: ["pet-1"]
+  });
+
+  assert.equal(state.petFood, 999);
+  assert.equal(state.pets[0].hunger, 100);
+  assert.equal(state.pets[0].lastFedAt, 1234);
+
+  const invalidHunger = handler.farmState({
+    petFood: -3,
+    pets: [{ instanceId: "pet-2", kind: "dog", hunger: -12 }],
+    gardenPetIds: ["pet-2"]
+  });
+  assert.equal(invalidHunger.petFood, 0);
+  assert.equal(invalidHunger.pets[0].hunger, 0);
+});
+
+test("pet feeding and buying are server-managed farm operations", () => {
+  const apiSource = require("node:fs").readFileSync(require("node:path").join(__dirname, "../api/study.js"), "utf8");
+  const featureSource = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
+  const answerHandler = apiSource.slice(apiSource.indexOf('if (action === "answer-submit")'), apiSource.indexOf('if (action === "shop-redeem")'));
+  const farmActionHandler = apiSource.slice(apiSource.indexOf('if (action === "farm-action")'), apiSource.indexOf('return json(res, 400, { error: "Thao tác StudyMap không hợp lệ." })'));
+
+  assert.match(answerHandler, /const foodGranted = !petFoodClaim\.exists && updatedFarm\.petFood < 999/);
+  assert.match(answerHandler, /transaction\.create\(petFoodClaimRef/);
+  assert.match(farmActionHandler, /operation === "feed-pet"/);
+  assert.match(farmActionHandler, /operation === "feed-all-pets"/);
+  assert.match(farmActionHandler, /operation === "buy-pet-food"/);
+  assert.match(farmActionHandler, /FARM_CATALOG\.feedGardenPets/);
+  assert.match(featureSource, /"feed-pet", "feed-all-pets", "buy-pet-food"\]\.includes\(operation\)\) throw error/);
+  assert.match(featureSource, /Chăm cả đàn pet/);
+  assert.match(featureSource, /Mua \$\{FARM_CATALOG\.petFeedPurchaseAmount\} 🍎/);
 });
 
 test("farm state keeps the full pet collection while migrating only ten pets into the garden", () => {
@@ -178,6 +223,11 @@ test("garden pets can be picked back into the backpack from the pasture", () => 
   const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
 
   assert.match(source, /roamingPet\.dataset\.instanceId\s*=\s*instance\.instanceId/);
+  assert.match(source, /farmAction\("store-pet",\s*\{ instanceId: instance\.instanceId \}\)/);
+  assert.match(source, /Mô tả: \$\{config\.ability\}/);
+  assert.match(source, /Nội tại trong vườn: \$\{passiveDescription\}/);
+  assert.match(source, /roamingPet\.addEventListener\("click", interactWithPet\)/);
+  assert.match(source, /farmAction\("feed-pet",\s*\{ instanceId: instance\.instanceId \}\)/);
   assert.match(source, /farmAction\("store-pet",\s*\{ instanceId: instance\.instanceId \}\)/);
   assert.match(source, /operation === "place-pet" \|\| operation === "store-pet"/);
 });

@@ -183,8 +183,8 @@ test("fractional pet XP bonuses accumulate instead of disappearing at harvest ro
 test("garden passives only activate for placed pets and stack by rarity", () => {
   const state = {
     pets: [
-      { instanceId: "common-seed-pet", kind: "dog" },
-      { instanceId: "mythical-seed-pet", kind: "red-fox" }
+      { instanceId: "common-seed-pet", kind: "dog", experience: 19_000, hunger: 100 },
+      { instanceId: "mythical-seed-pet", kind: "red-fox", experience: 19_000, hunger: 100 }
     ],
     gardenPetIds: ["common-seed-pet"]
   };
@@ -238,7 +238,7 @@ test("weather applies bounded garden effects and rain waters available crops", (
 });
 
 test("weather-conditioned pet skills wait for matching weather before activating cooldown", () => {
-  const pet = { instanceId: "kiwi-1", kind: "kiwi" };
+  const pet = { instanceId: "kiwi-1", kind: "kiwi", experience: 19_000, hunger: 100 };
   const state = { pets: [pet], gardenPetIds: [pet.instanceId], weather: "sunny" };
   assert.equal(FARM_CATALOG.getGardenPetEffects(state, "harvest").growthReduction, 0);
   FARM_CATALOG.activateGardenPetEffects(state, "harvest", 10_000);
@@ -266,9 +266,9 @@ test("pet skills trigger on their garden action and use independent rarity-scale
   const start = 10_000;
   const state = {
     pets: [
-      { instanceId: "dog-a", kind: "dog" },
-      { instanceId: "dog-b", kind: "dog" },
-      { instanceId: "cat", kind: "cat" }
+      { instanceId: "dog-a", kind: "dog", experience: 19_000, hunger: 100 },
+      { instanceId: "dog-b", kind: "dog", experience: 19_000, hunger: 100 },
+      { instanceId: "cat", kind: "cat", experience: 19_000, hunger: 100 }
     ],
     gardenPetIds: ["dog-a", "dog-b", "cat"]
   };
@@ -285,6 +285,73 @@ test("pet skills trigger on their garden action and use independent rarity-scale
   const saleEffects = FARM_CATALOG.activateGardenPetEffects(state, "sell", start);
   assert.ok(saleEffects.saleBonus > 0);
   assert.equal(state.petCooldowns.cat, start + 55_000);
+});
+
+test("pet levels and hunger scale passive strength and cooldowns within clear bounds", () => {
+  const dog = FARM_CATALOG.pets.find(({ id }) => id === "dog");
+  const tiredPet = { instanceId: "tired", kind: "dog", experience: 0, hunger: 0 };
+  const thrivingPet = { instanceId: "thriving", kind: "dog", experience: 19_000, hunger: 100 };
+  const tired = { pets: [tiredPet], gardenPetIds: ["tired"] };
+  const thriving = { pets: [thrivingPet], gardenPetIds: ["thriving"] };
+
+  assert.deepEqual(FARM_CATALOG.getPetLevelProgress(0), {
+    level: 1,
+    experience: 0,
+    experienceToNextLevel: 100,
+    totalExperience: 0,
+    maxLevel: 20
+  });
+  assert.equal(FARM_CATALOG.getPetLevelProgress(19_000).level, 20);
+  assert.ok(FARM_CATALOG.getGardenPetEffects(tired).seedReturnChance < FARM_CATALOG.getGardenPetEffects(thriving).seedReturnChance);
+  assert.equal(FARM_CATALOG.getPetPassiveCooldownMs(dog, thrivingPet), 60_000);
+  assert.equal(FARM_CATALOG.getPetPassiveCooldownMs(dog, tiredPet), 120_000);
+});
+
+test("hunger advances by whole hours only for pets currently in the garden", () => {
+  const state = {
+    pets: [
+      { instanceId: "garden", hunger: 80, lastFedAt: 1_000 },
+      { instanceId: "stored", hunger: 80, lastFedAt: 1_000 }
+    ],
+    gardenPetIds: ["garden"]
+  };
+
+  assert.equal(FARM_CATALOG.advancePetHunger(state, 1_000 + 3_600_000 - 1), false);
+  assert.equal(FARM_CATALOG.advancePetHunger(state, 1_000 + 3_600_000), true);
+  assert.equal(state.pets[0].hunger, 75);
+  assert.equal(state.pets[0].lastFedAt, 1_000 + 3_600_000);
+  assert.equal(state.pets[1].hunger, 80);
+});
+
+test("feeding a pet group is atomic and consumes one food per hungry garden pet", () => {
+  const state = {
+    petFood: 1,
+    pets: [
+      { instanceId: "hungry-a", hunger: 20 },
+      { instanceId: "hungry-b", hunger: 50 },
+      { instanceId: "full", hunger: 100 },
+      { instanceId: "stored", hunger: 0 }
+    ],
+    gardenPetIds: ["hungry-a", "hungry-b", "full"]
+  };
+
+  assert.deepEqual(FARM_CATALOG.feedGardenPets(state, state.gardenPetIds, 500), {
+    error: "not-enough-food",
+    required: 2
+  });
+  assert.equal(state.petFood, 1);
+  assert.equal(state.pets[0].hunger, 20);
+
+  state.petFood = 2;
+  assert.deepEqual(FARM_CATALOG.feedGardenPets(state, state.gardenPetIds, 500), {
+    fedCount: 2,
+    foodRemaining: 0
+  });
+  assert.equal(state.pets[0].hunger, 60);
+  assert.equal(state.pets[1].hunger, 90);
+  assert.equal(state.pets[2].hunger, 100);
+  assert.equal(state.pets[3].hunger, 0);
+  assert.deepEqual(FARM_CATALOG.feedGardenPets(state, ["full"], 600), { error: "already-full" });
 });
 
 test("single-harvest crops disappear while multi-harvest crops regrow on a longer cycle", () => {

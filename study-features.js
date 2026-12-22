@@ -134,6 +134,7 @@
   let farmReadOnlyFallback = false;
   let leaderboardRequestSequence = 0;
   let weeklyRewardRefreshTimer = null;
+  let weeklyRewardRequestSequence = 0;
   let farmRequestSequence = 0;
   let farmGrowthTimer = null;
   let farmRefreshTimer = null;
@@ -937,6 +938,7 @@
       if (state.gardenPetIds.includes(instanceId)) throw new Error("Pet này đang ở trong vườn.");
       if (state.gardenPetIds.length >= 10) throw new Error("Vườn đã đủ 10 pet. Hãy cất một bạn vào ba lô trước nhé.");
       state.gardenPetIds.push(instanceId);
+      state.pets = state.pets.map((pet) => pet.instanceId === instanceId ? { ...pet, lastFedAt: now } : pet);
     } else if (operation === "store-pet") {
       const instanceId = String(extra.instanceId || "");
       if (!state.gardenPetIds.includes(instanceId)) throw new Error("Pet này không ở trong vườn.");
@@ -952,6 +954,7 @@
         incomingInstanceId,
         outgoingInstanceId
       );
+      state.pets = state.pets.map((pet) => pet.instanceId === incomingInstanceId ? { ...pet, lastFedAt: now } : pet);
     } else {
       throw new Error("Thao tác nông trại không hợp lệ.");
     }
@@ -998,7 +1001,7 @@
       </button>
       <section class="sf-board-card" id="sf-board-card">
         <header class="sf-section-head">
-          <div><span class="sf-section-icon">🏆</span><div><h4>Bảng xếp hạng tuần</h4><p id="sf-board-caption">Quà bí mật cho Top 1, 2, 3.</p></div></div>
+          <div><span class="sf-section-icon">🏆</span><div><h4>Bảng xếp hạng tuần</h4><p id="sf-board-caption">Điểm được chốt mỗi Thứ Hai.</p></div></div>
           <label class="sf-scope-select"><span class="sf-visually-hidden">Chọn bảng xếp hạng</span><select id="sf-board-scope"><option value="all">Toàn StudyMap</option><option value="6">Lớp 6</option><option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option></select></label>
         </header>
         <div class="sf-weekly-reward" id="sf-weekly-reward"></div>
@@ -1647,6 +1650,10 @@
       local.points += 2;
       writeLocal(LOCAL_PROFILE_KEY, local);
       profile = local;
+      farm = farm || readLocal(LOCAL_FARM_KEY, defaultFarm());
+      farm.petFood = Math.min(999, Math.max(0, Number(farm.petFood) || 0) + 1);
+      writeLocal(LOCAL_FARM_KEY, farm);
+      if (document.body.classList.contains("sf-farm-screen-active")) renderFarm();
       renderStats();
       return;
     }
@@ -1676,16 +1683,25 @@
         } else {
           void loadFarm();
         }
+        if (Number.isInteger(result.petFood)) {
+          if (farm) {
+            farm.petFood = result.petFood;
+            if (document.body.classList.contains("sf-farm-screen-active")) renderFarm();
+          } else {
+            void loadFarm();
+          }
+        }
       }
       renderStats();
       renderShop();
       if (result.claimed) {
+        const foodNotice = result.foodGranted ? " +1 🍎 thức ăn cho pet trong vườn." : "";
         loadLeaderboard();
         showNotice(result.lessonRewardClaimed && result.seedGranted
-          ? "Đáp án đã được máy chủ xác minh: +2 điểm thi đua, kim cương và 1 hạt giống thường cho ngày học hôm nay."
+          ? `Đáp án đã được máy chủ xác minh: +2 điểm thi đua, kim cương và 1 hạt giống thường cho ngày học hôm nay.${foodNotice}`
           : result.lessonRewardClaimed
-            ? "Đáp án đã được máy chủ xác minh: +2 điểm thi đua, phần thưởng học tập và chuỗi ngày đã đồng bộ."
-          : "Bạn vừa nhận +2 điểm thi đua và kim cương. Cảm ơn bạn đã chăm chỉ!");
+            ? `Đáp án đã được máy chủ xác minh: +2 điểm thi đua, phần thưởng học tập và chuỗi ngày đã đồng bộ.${foodNotice}`
+          : `Bạn vừa nhận +2 điểm thi đua và kim cương. Cảm ơn bạn đã chăm chỉ!${foodNotice}`);
       } else if (result.capped) {
         showNotice("Bạn đã nhận đủ phần thưởng học tập trong ngày. Ngày mai mình tiếp tục nhé.");
       }
@@ -1959,56 +1975,53 @@
 
   async function loadWeeklyRewardStatus() {
     const panel = document.getElementById("sf-weekly-reward");
-    if (!panel) return;
+    if (!panel) return null;
+    const requestSequence = ++weeklyRewardRequestSequence;
     scheduleWeeklyRewardStatusRefresh();
+    panel.hidden = false;
     panel.replaceChildren();
-    panel.append(node("strong", "🎁 Quà bí mật cho Top 1, 2, 3"));
+    panel.append(node("strong", "🎁 Quà tuần trước"));
     if (!user) {
       panel.append(node("span", "Đăng nhập Google để xem và nhận quà tuần trước.", "sf-weekly-reward-note"));
-      return;
+      return null;
     }
     try {
       const status = await api("weekly-reward-status");
+      if (requestSequence !== weeklyRewardRequestSequence) return null;
       const awards = Array.isArray(status.awards)
         ? status.awards
         : [{ ...status, scope: "grade" }];
 
       let renderedAwardCount = 0;
+      let claimedAwardCount = 0;
       for (const award of awards) {
-        if (!award.claimed && (!award.rank || award.rank > 3)) continue;
+        if (award.claimed) {
+          claimedAwardCount += 1;
+          continue;
+        }
+        if (!award.rank || award.rank > 3 || (award.canClaim === false && !award.blockedReason)) continue;
         renderedAwardCount += 1;
         const scope = award.scope === "all" ? "all" : "grade";
         const entry = node("div", undefined, "sf-weekly-reward-entry");
         entry.dataset.weeklyScope = scope;
         if (scope === "grade") entry.dataset.weeklyGrade = String(award.grade || status.grade || profile?.grade || "");
-        if (award.claimed) entry.classList.add("sf-weekly-claimed");
         const content = node("div", undefined, "sf-weekly-reward-copy");
         const title = scope === "all"
-          ? "🌐 Top 1, 2, 3 toàn StudyMap"
-          : `🎓 Top 1, 2, 3 khối ${award.grade || status.grade || profile?.grade || ""}`;
+          ? `🌐 Top ${award.rank} toàn StudyMap`
+          : `🎓 Top ${award.rank} khối ${award.grade || status.grade || profile?.grade || ""}`;
         content.append(node("strong", title));
         const button = node("button", "", "sf-weekly-claim");
         button.type = "button";
         button.dataset.weeklyScope = scope;
         if (scope === "grade") button.dataset.weeklyGrade = String(award.grade || status.grade || profile?.grade || "");
 
-        if (award.claimed) {
+        if (award.rank && award.rank <= 3) {
           const seedName = FARM_CATALOG.seeds.find((seed) => seed.id === award.award)?.name;
           const eggName = FARM_CATALOG.eggs.find((egg) => egg.id === award.egg)?.name;
-          const petName = PET_NAMES[award.petAwardId] || "pet bí ẩn";
+          const petChanceText = award.petAvailable ? ` · Pet ${award.petChancePercent}%` : "";
           content.append(node("span",
-            `Bạn đã nhận quà Top ${award.rank} tuần trước${seedName ? `: ${seedName}` : ""}${eggName ? ` và ${eggName}` : ""}${award.petAwardId ? `, pet ${petName}` : award.petRollAttempted ? " (lần rút pet này chưa trúng)" : ""}${award.rainbowUnlocked ? " và khung cầu vồng" : ""}.`));
-          button.textContent = `✅ Đã nhận quà Top ${award.rank}`;
-          button.disabled = true;
-        } else if (award.rank && award.rank <= 3) {
-          const seedName = FARM_CATALOG.seeds.find((seed) => seed.id === award.award)?.name;
-          const eggName = FARM_CATALOG.eggs.find((egg) => egg.id === award.egg)?.name;
-          const petChanceText = award.petAvailable
-            ? ` Có ${award.petChancePercent}% cơ hội nhận pet; nếu trúng, pet được rút theo độ hiếm.`
-            : " Pet lượt này hiện không còn trong danh sách trao thưởng.";
-          content.append(node("span",
-            `Bạn đạt Top ${award.rank}${scope === "all" ? " toàn StudyMap" : ` khối ${award.grade || status.grade || ""}`} tuần trước. Quà gồm ${seedName || "1 hạt giống"}${eggName ? ` và ${eggName}` : ""}.${petChanceText}${award.blockedReason ? ` ${award.blockedReason}` : ""}`));
-          button.textContent = award.blockedReason ? "Kiểm tra lại kho" : `Nhận quà Top ${award.rank}`;
+            `${seedName || "1 hạt giống"}${eggName ? ` · ${eggName}` : ""}${petChanceText}${award.blockedReason ? ` · ${award.blockedReason}` : ""}`));
+          button.textContent = award.blockedReason ? "Kho đầy" : `Nhận Top ${award.rank}`;
           button.addEventListener("click", award.blockedReason
             ? () => { void loadWeeklyRewardStatus(); }
             : () => { void claimWeeklyReward(scope, award.grade); }, { once: true });
@@ -2019,9 +2032,17 @@
         panel.append(entry);
       }
       if (renderedAwardCount === 0) {
-        panel.append(node("span", "Tuần trước bạn không thuộc Top 3 nên không có quà thưởng.", "sf-weekly-reward-note"));
+        if (claimedAwardCount > 0) {
+          panel.replaceChildren();
+          panel.hidden = true;
+        } else {
+          panel.append(node("span", "Tuần trước bạn không thuộc Top 3 nên không có quà thưởng.", "sf-weekly-reward-note"));
+        }
       }
-    } catch (error) {      console.error("Không tải được trạng thái quà tuần:", error);
+      return status;
+    } catch (error) {
+      if (requestSequence !== weeklyRewardRequestSequence) return null;
+      console.error("Không tải được trạng thái quà tuần:", error);
       const entry = node("div", undefined, "sf-weekly-reward-entry");
       const content = node("div", undefined, "sf-weekly-reward-copy");
       content.append(node("span", error.message));
@@ -2030,6 +2051,7 @@
       button.addEventListener("click", () => { void loadWeeklyRewardStatus(); }, { once: true });
       entry.append(content, button);
       panel.append(entry);
+      return null;
     }
   }
 
@@ -2061,16 +2083,13 @@
       });
     } catch (error) {
       console.error("Không nhận được quà tuần:", error);
-      await loadWeeklyRewardStatus();
-      const refreshedButton = panel?.querySelector(buttonSelector);
-      if (refreshedButton?.textContent.includes("Đã nhận quà")) {
+      const refreshedStatus = await loadWeeklyRewardStatus();
+      const alreadyClaimed = refreshedStatus?.awards?.some((award) => award.claimed
+        && award.scope === scope
+        && (scope === "all" || String(award.grade) === gradeKey));
+      if (alreadyClaimed) {
         showNotice("Quà tuần đã được ghi nhận trên máy chủ. Mình đã cập nhật lại trạng thái nhận quà.");
         return;
-      }
-      if (refreshedButton) {
-        refreshedButton.disabled = false;
-        refreshedButton.textContent = "Thử nhận lại quà tuần trước";
-        refreshedButton.addEventListener("click", () => { void claimWeeklyReward(scope, gradeKey); }, { once: true });
       }
       showNotice(error.message, true);
       return;
@@ -2085,8 +2104,17 @@
       ...(result.rainbowUnlocked ? ["khung cầu vồng"] : [])
     ];
     const category = scope === "all" ? "toàn StudyMap" : `khối ${gradeKey}`;
-    showWeeklyRewardCelebration(result, rewards, scope, category, gradeKey);
     showNotice(`🎉 Quà Top ${result.rank} ${category} đã được trao: ${rewards.join(", ")}.`);
+    weeklyRewardRequestSequence += 1;
+    const claimedGradeSelector = scope === "all" ? "" : `[data-weekly-grade="${gradeKey}"]`;
+    const claimedEntry = panel?.querySelector(
+      `.sf-weekly-reward-entry[data-weekly-scope="${scope}"]${claimedGradeSelector}`
+    );
+    claimedEntry?.remove();
+    if (panel && !panel.querySelector(".sf-weekly-reward-entry")) {
+      panel.replaceChildren();
+      panel.hidden = true;
+    }
     try {
       if (result.profile) {
         profile.owned = result.profile.owned || profile.owned || ["default"];
@@ -2103,27 +2131,6 @@
       console.error("Quà tuần đã được trao nhưng giao diện chưa làm mới được:", error);
       showNotice("Quà tuần đã được trao thành công. Nếu kho chưa hiện quà, hãy tải lại trang.");
     }
-  }
-
-  function showWeeklyRewardCelebration(result, rewards, scope, category, grade) {
-    const panel = document.getElementById("sf-weekly-reward");
-    const gradeSelector = scope === "all" ? "" : `[data-weekly-grade="${String(grade)}"]`;
-    const entry = panel?.querySelector(`.sf-weekly-reward-entry[data-weekly-scope="${scope}"]${gradeSelector}`);
-    if (!entry) return;
-    entry.classList.add("sf-weekly-claimed", "sf-weekly-reveal");
-    const content = node("div", undefined, "sf-weekly-reward-copy");
-    content.append(
-      node("strong", `🎉 Quà Top ${result.rank} ${category} đã được trao!`),
-      node("span", `Đã thêm vào tài khoản: ${rewards.join(" · ")}.`)
-    );
-    const stamp = node("span", "🏆", "sf-weekly-reward-stamp");
-    stamp.setAttribute("aria-hidden", "true");
-    const button = node("button", "✅ Đã nhận", "sf-weekly-claim");
-    button.type = "button";
-    button.disabled = true;
-    button.dataset.weeklyScope = scope;
-    if (scope === "grade") button.dataset.weeklyGrade = String(grade);
-    entry.replaceChildren(stamp, content, button);
   }
 
   function renderShop() {
@@ -2219,6 +2226,7 @@
     return {
       plots: Array(6).fill(null), animals: [],
       seeds: { carrot: 3 }, eggs: {}, incubatingEgg: null, pets: [], gardenPetIds: [], equippedPets: [], petCooldowns: {}, produce: {},
+      petFood: 0,
       shopPurchases: { bucket: -1, seeds: {}, eggs: {} },
       weather: "sunny", weatherAt: Date.now(), version: 3, starterAnimalGranted: false
     };
@@ -2302,6 +2310,7 @@
           }
         } catch (error) {
           if (generation !== userGeneration) return;
+          if (["feed-pet", "feed-all-pets", "buy-pet-food"].includes(operation)) throw error;
           if (!isBackendUnavailable(error) && ![401, 403].includes(error.status)) throw error;
           farm = localFarmAction(operation, extra);
           farmShop = null;
@@ -2357,6 +2366,14 @@
         showNotice(`Đã thu hoạch ${harvestedCount} cây đủ điều kiện. Đã dùng ${FARM_CATALOG.bulkHarvestCost} 💎.`);
         renderProfile();
       }
+      if (operation === "buy-pet-food") {
+        showPurchaseCelebration(`${FARM_CATALOG.petFeedPurchaseAmount} phần thức ăn`, "🍎", pendingButton);
+        showNotice(`Đã mua ${FARM_CATALOG.petFeedPurchaseAmount} phần thức ăn cho pet.`);
+        renderProfile();
+      }
+      if (operation === "feed-pet" || operation === "feed-all-pets") {
+        showNotice(operation === "feed-pet" ? "Pet đã được cho ăn và hồi sức." : "Cả đàn pet đã được cho ăn.");
+      }
       if (operation === "collect-hatched-egg") {
         showNotice("Trứng đã nở! Pet mới đã được thêm vào ba lô.");
       }
@@ -2384,8 +2401,10 @@
 
   function farmActionKey(operation, extra = {}) {
     if (operation === "harvest-all") return operation;
+    if (operation === "feed-all-pets" || operation === "buy-pet-food") return operation;
     if (operation === "swap-garden-pet") return `${operation}:${extra.incomingInstanceId || "farm"}`;
     if (operation === "place-pet" || operation === "store-pet") return `${operation}:${extra.instanceId || "farm"}`;
+    if (operation === "feed-pet") return `${operation}:${extra.instanceId || "farm"}`;
     return `${operation}:${Number.isInteger(Number(extra.slot)) ? extra.slot : extra.seedId || extra.eggId || extra.animalId || "farm"}`;
   }
 
@@ -2393,6 +2412,11 @@
     if (operation === "swap-garden-pet") {
       return [...document.querySelectorAll('[data-farm-operation="swap-garden-pet"]')]
         .find((button) => button.dataset.incomingInstanceId === extra.incomingInstanceId) || null;
+    }
+    if (["feed-pet", "feed-all-pets", "buy-pet-food"].includes(operation)) {
+      return [...document.querySelectorAll(`[data-farm-operation="${operation}"]`)]
+        .find((button) => operation !== "feed-pet"
+          || button.closest(".sf-pasture-pet-chip")?.dataset.instanceId === extra.instanceId) || null;
     }
     if (!["plant", "water", "harvest", "harvest-all"].includes(operation)) return null;
     return operation === "harvest-all"
@@ -2411,7 +2435,11 @@
         ? "Đang tưới…"
         : operation === "swap-garden-pet"
           ? "Đang đổi pet…"
-          : "Đang thu hoạch…";
+          : operation === "feed-pet" || operation === "feed-all-pets"
+            ? "Đang cho ăn…"
+            : operation === "buy-pet-food"
+              ? "Đang mua…"
+              : "Đang thu hoạch…";
   }
 
   function setFarmActionPending(operation, extra) {
@@ -2425,6 +2453,8 @@
     normalizeGardenPetIds(state);
     let changed = refreshFarmWeather(state, now);
     changed = FARM_CATALOG.applyFarmWeather(state, now) || changed;
+    changed = FARM_CATALOG.advancePetHunger(state, now) || changed;
+    state.petFood = Math.max(0, Math.min(999, Math.floor(Number(state.petFood) || 0)));
     if (!state.starterAnimalGranted) {
       if (!state.animals.length) {
         state.animals.push({
@@ -2471,8 +2501,10 @@
     state.shopPurchases = state.shopPurchases || { bucket: -1, seeds: {}, eggs: {} };
     state.incubatingEgg = state.incubatingEgg || null;
     state.pets = Array.isArray(state.pets) ? state.pets : [];
+    state.petFood = Math.max(0, Math.min(999, Math.floor(Number(state.petFood) || 0)));
     state.petCooldowns = state.petCooldowns && typeof state.petCooldowns === "object" ? state.petCooldowns : {};
     normalizeGardenPetIds(state);
+    FARM_CATALOG.advancePetHunger(state, Date.now());
     state.equippedPets = Array.isArray(state.equippedPets) ? state.equippedPets : [];
     const now = Date.now();
     refreshFarmWeather(state, now);
@@ -2649,6 +2681,26 @@
       const instanceId = String(extra.instanceId || "");
       if (!state.gardenPetIds.includes(instanceId)) throw new Error("Pet này không ở trong vườn.");
       state.gardenPetIds = state.gardenPetIds.filter((id) => id !== instanceId);
+    } else if (operation === "feed-pet") {
+      const feeding = FARM_CATALOG.feedGardenPets(state, [extra.instanceId], now);
+      if (feeding.error === "not-garden") throw new Error("Chỉ có thể cho pet đang ở trong vườn ăn.");
+      if (feeding.error === "already-full") throw new Error("Pet này đã no rồi.");
+      if (feeding.error === "not-enough-food") throw new Error("Bạn chưa có thức ăn. Học bài để nhận hoặc mua thêm nhé.");
+    } else if (operation === "feed-all-pets") {
+      const feeding = FARM_CATALOG.feedGardenPets(state, state.gardenPetIds, now);
+      if (feeding.error === "already-full" || feeding.error === "empty") throw new Error("Các pet trong vườn đều đã no.");
+      if (feeding.error === "not-enough-food") {
+        throw new Error(`Cần ${feeding.required} phần thức ăn; hiện có ${state.petFood}.`);
+      }
+    } else if (operation === "buy-pet-food") {
+      const localProfileData = profile || localProfile();
+      const cost = FARM_CATALOG.petFeedGemCost;
+      if (state.petFood + FARM_CATALOG.petFeedPurchaseAmount > 999) throw new Error("Kho thức ăn đã gần đầy. Hãy cho pet ăn trước nhé.");
+      if ((Number(localProfileData.gems) || 0) < cost) throw new Error(`Cần ${cost} 💎 để mua thức ăn.`);
+      localProfileData.gems -= cost;
+      state.petFood += FARM_CATALOG.petFeedPurchaseAmount;
+      profile = localProfileData;
+      writeLocal(LOCAL_PROFILE_KEY, localProfileData);
     } else if (operation === "sell-farm-pet") {
       const pet = state.pets.find((item) => item.instanceId === extra.instanceId);
       if (!pet) throw new Error("Không tìm thấy pet này trong nông trại.");
@@ -2905,10 +2957,28 @@
       const rarity = FARM_CATALOG.rarities?.[pet.rarity] || {};
       const card = node("article", undefined, `sf-backpack-card sf-backpack-pet${inGarden ? " is-in-garden" : ""}`);
       if (rarity.color) card.style.setProperty("--backpack-accent", rarity.color);
+      const progress = FARM_CATALOG.getPetLevelProgress(instance.experience);
+      const progressRatio = progress.experienceToNextLevel
+        ? progress.experience / progress.experienceToNextLevel
+        : 1;
+      const progressTrack = node("span", undefined, "sf-pet-xp-track");
+      progressTrack.setAttribute("role", "progressbar");
+      progressTrack.setAttribute("aria-label", `${pet.name}: kinh nghiệm cấp ${progress.level}`);
+      progressTrack.setAttribute("aria-valuemin", "0");
+      progressTrack.setAttribute("aria-valuemax", String(progress.experienceToNextLevel || 1));
+      progressTrack.setAttribute("aria-valuenow", String(progress.experienceToNextLevel ? progress.experience : 1));
+      const progressFill = node("i");
+      progressFill.style.width = `${Math.round(progressRatio * 100)}%`;
+      progressTrack.append(progressFill);
       card.append(
         node("span", pet.icon, "sf-backpack-item-icon"),
         node("strong", pet.name),
         node("small", `${rarity.label || pet.rarity} · ${inGarden ? "Đang ở vườn" : "Đang trong ba lô"}`),
+        node("small", progress.experienceToNextLevel
+          ? `Cấp ${progress.level} · ${progress.experience}/${progress.experienceToNextLevel} XP đến cấp ${progress.level + 1} · no ${instance.hunger}%`
+          : `Cấp tối đa ${progress.level} · ${progress.totalExperience} XP · no ${instance.hunger}%`),
+        progressTrack,
+        node("small", "Lên cấp giúp nội tại mạnh dần và hồi chiêu nhanh hơn."),
         node("small", `Nội tại tham khảo: ${pet.ability}`),
         node("small", `Tác dụng StudyMap: ${FARM_CATALOG.getPetPassiveDescription(pet)}`),
         node(
@@ -3327,18 +3397,44 @@
       (farm.pets || []).filter((instance) => farm.gardenPetIds.includes(instance.instanceId)).forEach((instance, index) => {
         const config = FARM_CATALOG.pets.find((pet) => pet.id === instance.kind);
         if (!config) return;
+        const petProgress = FARM_CATALOG.getPetLevelProgress(instance.experience);
+        const hunger = Math.max(0, Math.min(100, Number(instance.hunger) || 0));
+        const speedFactor = 0.65 + 0.35 * hunger / 100;
+        const roamingDuration = (44 + index * 2.5) / speedFactor;
         const roamingPet = createRoamingFarmAnimal(
           config.icon,
-          `${config.name} · Pet trong vườn`,
+          `${config.name} · Cấp ${petProgress.level} · No ${hunger}% · ${FARM_CATALOG.getPetPassiveDescription(config)}`,
           index + (farm.animals || []).length,
-          44 + index * 2.5,
+          roamingDuration,
           `farm-pet-${config.rarity}`
         );
         roamingPet.classList.add("sf-roaming-farm-pet");
         roamingPet.dataset.kind = `farm-pet-${config.rarity}`;
         roamingPet.dataset.instanceId = instance.instanceId;
-        roamingPet.title = `${config.name} đang ở trong vườn`;
-        roamingPet.setAttribute("aria-label", `${config.name} đang ở trong vườn`);
+        const passiveDescription = FARM_CATALOG.getPetPassiveDescription(config);
+        const petDetails = `${config.name} · Cấp ${petProgress.level} · No ${hunger}%\nMô tả: ${config.ability}\nNội tại trong vườn: ${passiveDescription}\nDùng nút bên dưới để cho ăn hoặc cất pet.`;
+        roamingPet.title = petDetails;
+        roamingPet.setAttribute("role", "button");
+        roamingPet.tabIndex = 0;
+        roamingPet.setAttribute(
+          "aria-label",
+          `${petDetails.replaceAll("\n", ". ")} ${hunger < 100 && farm.petFood > 0 ? "Nhấn để cho ăn." : "Nhấn để cất vào ba lô."}`
+        );
+        const interactWithPet = () => {
+          if (hunger < 100 && farm.petFood > 0) {
+            if (farmActionsInFlight.has(farmActionKey("feed-pet", { instanceId: instance.instanceId }))) return;
+            void farmAction("feed-pet", { instanceId: instance.instanceId });
+            return;
+          }
+          if (farmActionsInFlight.has(farmActionKey("store-pet", { instanceId: instance.instanceId }))) return;
+          void farmAction("store-pet", { instanceId: instance.instanceId });
+        };
+        roamingPet.addEventListener("click", interactWithPet);
+        roamingPet.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          interactWithPet();
+        });
         pasture.append(roamingPet);
       });
     }
@@ -3351,7 +3447,37 @@
         if (!config) return;
         const chip = node("div", undefined, "sf-pasture-pet-chip");
         chip.dataset.instanceId = instance.instanceId;
-        chip.append(node("span", config.icon, "sf-pasture-pet-chip-icon"), node("strong", config.name));
+        const progress = FARM_CATALOG.getPetLevelProgress(instance.experience);
+        const hunger = Math.max(0, Math.min(100, Number(instance.hunger) || 0));
+        const identity = node("div", undefined, "sf-pasture-pet-chip-info");
+        identity.append(
+          node("span", config.icon, "sf-pasture-pet-chip-icon"),
+          node("strong", config.name),
+          node("small", progress.experienceToNextLevel
+            ? `Cấp ${progress.level} · ${progress.experience}/${progress.experienceToNextLevel} XP`
+            : `Cấp ${progress.level} tối đa`),
+          node("small", hunger <= 20 ? "Đói · kỹ năng yếu, đi chậm" : `No ${hunger}%`)
+        );
+        const hungerTrack = node("span", undefined, `sf-pet-hunger-track${hunger <= 20 ? " is-hungry" : ""}`);
+        hungerTrack.setAttribute("role", "progressbar");
+        hungerTrack.setAttribute("aria-label", `Độ no của ${config.name}: ${hunger}%`);
+        hungerTrack.setAttribute("aria-valuemin", "0");
+        hungerTrack.setAttribute("aria-valuemax", "100");
+        hungerTrack.setAttribute("aria-valuenow", String(hunger));
+        const hungerFill = node("i");
+        hungerFill.style.width = `${hunger}%`;
+        hungerTrack.append(hungerFill);
+        identity.append(hungerTrack);
+        chip.append(identity);
+        const feed = node("button", "🍎", "sf-pasture-pet-feed");
+        feed.type = "button";
+        feed.dataset.farmOperation = "feed-pet";
+        feed.dataset.instanceId = instance.instanceId;
+        feed.title = `Cho ${config.name} ăn · 1 phần thức ăn`;
+        feed.setAttribute("aria-label", feed.title);
+        feed.disabled = hunger >= 100 || farm.petFood < 1
+          || farmActionsInFlight.has(farmActionKey("feed-pet", { instanceId: instance.instanceId }));
+        feed.addEventListener("click", () => void farmAction("feed-pet", { instanceId: instance.instanceId }));
         const store = node("button", "↩ Ba lô", "sf-pasture-pet-store");
         store.type = "button";
         store.title = `Cất ${config.name} vào ba lô`;
@@ -3362,7 +3488,7 @@
           if (farmActionsInFlight.has(farmActionKey("store-pet", { instanceId: instance.instanceId }))) return;
           void farmAction("store-pet", { instanceId: instance.instanceId });
         });
-        chip.append(store);
+        chip.append(feed, store);
         pastureControls.append(chip);
       });
       pastureControls.hidden = pastureControls.childElementCount === 0;
@@ -3389,6 +3515,41 @@
     } else {
       const empty = node("p", "Chưa có vật nuôi. Chọn bạn mới bên dưới để bắt đầu chăm sóc.", "sf-animal-care-status sf-herd-care-empty");
       animalRoot.append(empty);
+    }
+    const gardenPets = (farm.pets || []).filter((instance) => farm.gardenPetIds.includes(instance.instanceId));
+    if (gardenPets.length) {
+      const hungryCount = gardenPets.filter((pet) => Number(pet.hunger) < 100).length;
+      const petCareCard = node("section", undefined, "sf-herd-care-card sf-pet-herd-care-card");
+      const petCareIdentity = node("div", undefined, "sf-herd-care-identity");
+      petCareIdentity.append(node("span", "🍎", "sf-herd-care-icon"));
+      const petCareCopy = node("div", undefined, "sf-herd-care-copy");
+      petCareCopy.append(
+        node("strong", "Chăm cả đàn pet"),
+        node("small", hungryCount
+          ? `Cho ${hungryCount} pet đang đói ăn · tốn ${hungryCount} 🍎`
+          : "Các pet trong vườn đều đã no.")
+      );
+      petCareIdentity.append(petCareCopy);
+      const petCareStatus = node("small", `${farm.petFood || 0} 🍎 · học bài nhận thức ăn; mua ${FARM_CATALOG.petFeedPurchaseAmount} phần / ${FARM_CATALOG.petFeedGemCost} 💎 · đói 5%/giờ, cho ăn +${FARM_CATALOG.petFeedRestore}%`);
+      petCareStatus.className = "sf-animal-care-status sf-pet-food-status";
+      const feedAll = node("button", `🍎 Cho ăn cả đàn · ${hungryCount}`, "sf-feed-herd sf-feed-pet-herd");
+      feedAll.type = "button";
+      feedAll.dataset.farmOperation = "feed-all-pets";
+      feedAll.disabled = !hungryCount || farm.petFood < hungryCount
+        || farmActionsInFlight.has(farmActionKey("feed-all-pets"));
+      feedAll.title = farm.petFood < hungryCount
+        ? `Cần ${hungryCount} phần thức ăn; hiện có ${farm.petFood || 0}.`
+        : "Mỗi pet đang đói dùng 1 phần thức ăn.";
+      feedAll.addEventListener("click", () => void farmAction("feed-all-pets"));
+      const buyFood = node("button", `Mua ${FARM_CATALOG.petFeedPurchaseAmount} 🍎 · ${FARM_CATALOG.petFeedGemCost} 💎`, "sf-buy-pet-food");
+      buyFood.type = "button";
+      buyFood.dataset.farmOperation = "buy-pet-food";
+      buyFood.disabled = Number(profile?.gems ?? localProfile().gems) < FARM_CATALOG.petFeedGemCost
+        || (Number(farm.petFood) || 0) + FARM_CATALOG.petFeedPurchaseAmount > 999
+        || farmActionsInFlight.has(farmActionKey("buy-pet-food"));
+      buyFood.addEventListener("click", () => void farmAction("buy-pet-food"));
+      petCareCard.append(petCareIdentity, petCareStatus, feedAll, buyFood);
+      animalRoot.append(petCareCard);
     }
     updateFarmAnimalActions();
     updateEggActions();

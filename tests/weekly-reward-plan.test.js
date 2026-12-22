@@ -75,6 +75,45 @@ test("weekly board rolls over at Monday 00:00 UTC and starts a fresh week key", 
   assert.equal(handler.priorWeekKey(handler.weekKey(atCutoff)), "2026-12-14");
 });
 
+test("weekly reward plan is randomized once on the server and stable for every claim that week", async () => {
+  const db = createDatabase();
+  const randomValues = [3, 2];
+  const firstPlan = await handler.getWeeklyRewardPlan(db, "2026-12-14", () => randomValues.shift());
+  const retryPlan = await handler.getWeeklyRewardPlan(db, "2026-12-14", () => 0);
+
+  assert.deepEqual(retryPlan, firstPlan);
+  assert.equal(db.documents.get("studyWeeklyRewardPlans/2026-12-14").rewardIndex, 3);
+  assert.equal(db.documents.get("studyWeeklyRewardPlans/2026-12-14").petPoolIndex, 2);
+  assert.deepEqual(
+    handler.weeklyRewardForRank("2026-12-14", 1, firstPlan),
+    handler.weeklyRewardForRank("2026-12-14", 1, retryPlan)
+  );
+  assert.deepEqual(
+    handler.weeklyMysteryPetCandidates("2026-12-14", 1, true, firstPlan),
+    handler.weeklyMysteryPetCandidates("2026-12-14", 1, true, retryPlan)
+  );
+});
+
+test("consecutive weekly plans do not repeat the same seed set or pet pool", async () => {
+  const db = createDatabase({
+    "studyWeeklyRewardPlans/2026-12-07": {
+      week: "2026-12-07",
+      rewardIndex: 3,
+      petPoolIndex: 2
+    }
+  });
+  const choices = [3, 2];
+  const nextPlan = await handler.getWeeklyRewardPlan(
+    db,
+    "2026-12-14",
+    () => choices.shift()
+  );
+  const previous = await handler.getWeeklyRewardPlan(db, "2026-12-07");
+
+  assert.notDeepEqual(nextPlan.reward, previous.reward);
+  assert.notDeepEqual(nextPlan.petPool, previous.petPool);
+});
+
 test("weekly awards use the grade recorded in the ranked entry for the all-study board", () => {
   const entry = { data: () => ({ grade: "8" }) };
 
@@ -181,6 +220,63 @@ test("claim transaction grants each top-three rank its random weekly pet chance 
     assert.match(retry.error, /đã được nhận rồi/);
     assert.equal(db.documents.get(`studyFarms/${uid}`).seeds[rankReward.seed], 1, "retry never duplicates rewards");
   }
+});
+
+test("weekly reward rejects invalid item plans without writing inventory or a claim", async () => {
+  const uid = "invalid-reward";
+  const week = "2026-12-07";
+  const db = createDatabase({
+    [`studyProfiles/${uid}`]: { uid, grade: "6", owned: ["default"] }
+  });
+  const expectedReward = handler.weeklyRewardForRank(week, 1);
+  const result = await handler.grantWeeklyReward(db, {
+    uid,
+    grade: "6",
+    rank: 1,
+    week,
+    profile: { uid, grade: "6", owned: ["default"] },
+    rankReward: { ...expectedReward, seed: "not-a-seed" },
+    points: 100,
+    serverTimestamp: () => "test-time"
+  });
+
+  assert.match(result.error, /không khớp/);
+  assert.equal(db.documents.has(`studyFarms/${uid}`), false);
+  assert.equal(db.documents.has(`studyWeeklySeedClaims/${week}_6_${uid}`), false);
+});
+
+test("weekly reward refuses to exceed the seed or egg inventory limits", async () => {
+  const week = "2026-12-07";
+  const uid = "full-inventory";
+  const reward = handler.weeklyRewardForRank(week, 1);
+  const db = createDatabase({
+    [`studyProfiles/${uid}`]: { uid, grade: "6", owned: ["default"] },
+    [`studyFarms/${uid}`]: {
+      seeds: { [reward.seed]: 99 },
+      eggs: { [reward.egg]: 0 }
+    }
+  });
+  const claim = () => handler.grantWeeklyReward(db, {
+    uid,
+    grade: "6",
+    rank: 1,
+    week,
+    profile: { uid, grade: "6", owned: ["default"] },
+    rankReward: reward,
+    points: 100,
+    serverTimestamp: () => "test-time",
+    randomInt: () => 99
+  });
+
+  assert.match((await claim()).error, /hạt giống tương ứng đã đầy/);
+  assert.equal(db.documents.has(`studyWeeklySeedClaims/${week}_6_${uid}`), false);
+  assert.equal(db.documents.get(`studyFarms/${uid}`).seeds[reward.seed], 99);
+
+  db.documents.get(`studyFarms/${uid}`).seeds[reward.seed] = 0;
+  db.documents.get(`studyFarms/${uid}`).eggs[reward.egg] = 20;
+  assert.match((await claim()).error, /Kho trứng đã đầy/);
+  assert.equal(db.documents.has(`studyWeeklySeedClaims/${week}_6_${uid}`), false);
+  assert.equal(db.documents.get(`studyFarms/${uid}`).eggs[reward.egg], 20);
 });
 
 test("grade and all-StudyMap weekly awards can be claimed independently", async () => {
@@ -356,6 +452,36 @@ test("owned pets remain eligible for another weekly roll and duplicate copies st
   assert.equal(db.documents.get(`studyProfiles/${uid}`).petCopies["moon-cat"], 2);
   assert.equal(db.documents.get(`studyProfiles/${uid}`).owned.filter((pet) => pet === "moon-cat").length, 1);
   assert.equal(handler.sellPetCopy, undefined, "collectible pet copies are not sold from the shop");
+});
+
+test("weekly pet grants never reduce copies when profile and item records disagree", async () => {
+  const uid = "stale-pet-copy-count";
+  const week = "2026-12-07";
+  const profile = {
+    uid,
+    grade: "6",
+    owned: ["default", "moon-cat"],
+    petCopies: { "moon-cat": 1 }
+  };
+  const db = createDatabase({
+    [`studyProfiles/${uid}`]: profile,
+    [`studyOwnedItems/${uid}_moon-cat`]: { uid, itemId: "moon-cat", copies: 3 }
+  });
+  const result = await handler.grantWeeklyReward(db, {
+    uid,
+    grade: "6",
+    rank: 1,
+    week,
+    profile,
+    rankReward: handler.weeklyRewardForRank(week, 1),
+    points: 100,
+    serverTimestamp: () => "test-time",
+    randomInt: () => 0
+  });
+
+  assert.equal(result.petAwardId, "moon-cat");
+  assert.equal(db.documents.get(`studyOwnedItems/${uid}_moon-cat`).copies, 4);
+  assert.equal(db.documents.get(`studyProfiles/${uid}`).petCopies["moon-cat"], 4);
 });
 
 test("weekly pet inventory has no ten-pet collection cap", async () => {

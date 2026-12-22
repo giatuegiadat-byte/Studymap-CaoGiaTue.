@@ -3441,6 +3441,15 @@ html {
 }
 .sf-feed-herd:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 16px rgba(73,119,57,.15),inset 0 1px 0 #fff; }
 .sf-feed-herd:disabled { border-color: #e0e7dc; background: #f0f3ed; color: #83907d; box-shadow: none; cursor: not-allowed; }
+.sf-pet-herd-care-card { grid-template-columns: minmax(0,1fr) auto; }
+.sf-pet-food-status { grid-row: 2; }
+.sf-feed-pet-herd { grid-column: 2; grid-row: 1 / span 2; }
+.sf-buy-pet-food { grid-column: 1 / -1; min-height: 38px; border: 1px solid #e8ce8e; border-radius: 12px; background: linear-gradient(135deg,#fff9e7,#fff0c4); color: #80621e; font: inherit; font-size: .73rem; font-weight: 850; cursor: pointer; }
+.sf-buy-pet-food:hover:not(:disabled) { background: #ffedb5; }
+.sf-buy-pet-food:disabled { opacity: .55; cursor: not-allowed; }
+.sf-pet-xp-track, .sf-pet-hunger-track { display: block; width: 100%; height: 6px; overflow: hidden; border-radius: 999px; background: #e9eee2; }
+.sf-pet-xp-track i, .sf-pet-hunger-track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#9ccc65,#67aa58); transition: width .25s ease; }
+.sf-pet-hunger-track.is-hungry i { background: linear-gradient(90deg,#f3bd65,#e78560); }
 .sf-animal-actions { grid-column: 1/-1; display: grid; grid-template-columns: minmax(0,1fr); gap: 7px; }
 .sf-animal-actions button { min-width: 0; min-height: 44px; padding-inline: 10px; white-space: normal; font-size: .82rem; }
 .sf-companion-banner { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; margin: 0 17px; padding: 11px 13px; border: 1px solid #e2d9f4; border-radius: 13px; background: rgba(255,255,255,.76); color: #65549b; font-size: .77rem; }
@@ -3505,6 +3514,7 @@ html {
   .sf-companion-banner { margin-inline: 10px; }
   .sf-herd-care-card { grid-template-columns: minmax(0,1fr); gap: 9px; padding: 12px; }
   .sf-feed-herd { grid-column: 1; grid-row: auto; width: 100%; }
+  .sf-pet-herd-care-card .sf-feed-pet-herd, .sf-pet-herd-care-card .sf-buy-pet-food { grid-column: 1; grid-row: auto; }
   .sf-companion-banner > #sf-farm-companion { flex-wrap: wrap; }
   .sf-feed-companion { flex: 1 1 100%; white-space: normal; }
 }
@@ -3516,7 +3526,7 @@ html {
   .sf-podium-card, .sf-farm-page, .sf-farm-sky::after, .sf-farm-sky-bird, .sf-incubator-egg { animation: none !important; }
   .sf-game-action[aria-busy="true"]::after { animation: none; }
   .sf-purchase-celebration, .sf-purchase-burst, .sf-purchase-particle, .sf-purchase-success { animation: none !important; }
-  .sf-farm-entry, .sf-plot, .sf-game-action { transition: none !important; }
+  .sf-farm-entry, .sf-plot, .sf-game-action, .sf-pet-xp-track i, .sf-pet-hunger-track i, .sf-pasture-pet-feed { transition: none !important; }
 }
 
 .sf-profile-card {
@@ -3626,28 +3636,29 @@ html {
 .sf-profile-edit-title p { font-size: .72rem; }
 .sf-weekly-reward {
   display: grid;
-  gap: 9px;
-  margin: 0 0 16px;
-  padding: 12px;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 8px;
   border: 1px solid #ebd895;
   border-radius: 15px;
   background: linear-gradient(105deg,#fff8dd,#fffdf4 68%,#f8f2d9);
 }
-.sf-weekly-reward > strong { padding: 0 3px; color: #775a1b; font-size: .88rem; }
-.sf-weekly-reward-entry { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 11px; border: 1px solid rgba(235,216,149,.72); border-radius: 12px; background: rgba(255,255,255,.62); }
-.sf-weekly-reward-copy { display: grid; gap: 4px; min-width: 0; }
-.sf-weekly-reward-copy strong { color: #775a1b; font-size: .88rem; }
-.sf-weekly-reward-copy > span, .sf-weekly-reward-note { color: #82724d; font-size: .73rem; line-height: 1.45; }
+.sf-weekly-reward[hidden] { display: none; }
+.sf-weekly-reward > strong { padding: 0 3px; color: #775a1b; font-size: .8rem; }
+.sf-weekly-reward-entry { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border: 1px solid rgba(235,216,149,.72); border-radius: 10px; background: rgba(255,255,255,.62); }
+.sf-weekly-reward-copy { display: grid; gap: 2px; min-width: 0; }
+.sf-weekly-reward-copy strong { color: #775a1b; font-size: .78rem; }
+.sf-weekly-reward-copy > span, .sf-weekly-reward-note { color: #82724d; font-size: .69rem; line-height: 1.35; }
 .sf-weekly-reward-note { padding: 0 3px; }
 .sf-weekly-claim {
   flex: 0 0 auto;
-  padding: 9px 12px;
+  padding: 7px 10px;
   border: 1px solid #e8cf76;
   border-radius: 11px;
   background: linear-gradient(135deg,#fff0aa,#ffe38c);
   color: #735417;
   font: inherit;
-  font-size: .74rem;
+  font-size: .7rem;
   font-weight: 850;
   cursor: pointer;
   transition: transform .16s ease,box-shadow .16s ease;
@@ -3844,8 +3855,8 @@ html {
   .sf-stat:nth-child(4) { border-top: 1px solid #efedf8; }
   .sf-profile-card > .sf-badges { padding-inline: 11px; }
   .sf-profile-settings { margin-inline: 10px; }
-  .sf-weekly-reward-entry { align-items: stretch; flex-direction: column; gap: 9px; padding: 11px; }
-  .sf-weekly-claim { width: 100%; }
+  .sf-weekly-reward-entry { gap: 7px; padding: 7px; }
+  .sf-weekly-claim { width: auto; }
   .sf-pasture { margin-inline: 10px; }
   .sf-pasture-land { height: 188px; }
   .sf-pasture-fence { top: 29px; }
@@ -4189,14 +4200,19 @@ html {
   filter: drop-shadow(0 4px 3px rgba(48,55,34,.24));
 }
 .sf-roaming-animal:nth-child(even) { bottom: 35px; }
-.sf-roaming-farm-pet { cursor: default; }
+.sf-roaming-farm-pet { cursor: pointer; }
 .sf-roaming-farm-pet.is-highlighted,
 .sf-roaming-farm-pet:hover,
 .sf-roaming-farm-pet:focus-visible { animation-play-state: paused; filter: drop-shadow(0 5px 10px rgba(255,246,174,.95)); }
 .sf-pasture-pet-controls { position: absolute; z-index: 6; right: 10px; bottom: 8px; left: 10px; display: flex; gap: 7px; max-width: 100%; overflow-x: auto; padding: 5px 2px 2px; scrollbar-width: thin; }
-.sf-pasture-pet-chip { display: inline-flex; min-width: max-content; align-items: center; gap: 7px; padding: 5px 6px 5px 8px; border: 1px solid rgba(129,151,98,.36); border-radius: 999px; background: rgba(255,255,255,.94); box-shadow: 0 7px 18px rgba(54,83,43,.14); backdrop-filter: blur(7px); }
+.sf-pasture-pet-chip { display: inline-flex; min-width: 205px; align-items: center; gap: 7px; padding: 6px 7px 6px 9px; border: 1px solid rgba(129,151,98,.36); border-radius: 16px; background: rgba(255,255,255,.95); box-shadow: 0 7px 18px rgba(54,83,43,.14); backdrop-filter: blur(7px); }
 .sf-pasture-pet-chip-icon { font-size: 1.12rem; line-height: 1; }
 .sf-pasture-pet-chip strong { max-width: 92px; overflow: hidden; color: #4a6942; font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
+.sf-pasture-pet-chip-info { display: grid; flex: 1 1 auto; min-width: 88px; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 3px 6px; }
+.sf-pasture-pet-chip-info small, .sf-pasture-pet-chip-info .sf-pet-hunger-track { grid-column: 1 / -1; color: #78866e; font-size: .58rem; line-height: 1.2; }
+.sf-pasture-pet-feed { display: grid; width: 31px; height: 31px; flex: 0 0 auto; place-items: center; border: 1px solid #e8ce8e; border-radius: 10px; background: linear-gradient(145deg,#fff9e7,#ffedc1); font: inherit; cursor: pointer; }
+.sf-pasture-pet-feed:hover:not(:disabled) { transform: translateY(-1px); background: #ffedb5; }
+.sf-pasture-pet-feed:disabled { opacity: .48; cursor: not-allowed; }
 .sf-pasture-pet-store { min-height: 30px; border: 1px solid #c9dcb8; border-radius: 999px; background: #eff7e7; color: #4f7047; font: inherit; font-size: .65rem; font-weight: 850; cursor: pointer; }
 .sf-pasture-pet-store:hover { background: #dff2d0; border-color: #aeca96; }
 .sf-pasture-pet-store:disabled { opacity: .6; cursor: progress; }

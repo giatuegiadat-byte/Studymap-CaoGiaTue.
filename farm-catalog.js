@@ -24,6 +24,12 @@
     transcendent: { buy: 180, sell: 30 }
   };
   const BULK_HARVEST_COST = 10;
+  const PET_MAX_LEVEL = 20;
+  const PET_XP_PER_LEVEL = 100;
+  const PET_HUNGER_PER_HOUR = 5;
+  const PET_FEED_RESTORE = 40;
+  const PET_FEED_GEM_COST = 10;
+  const PET_FEED_PURCHASE_AMOUNT = 5;
   const PET_PASSIVE_RARITY_POWER = Object.freeze({
     common: 0.02,
     uncommon: 0.03,
@@ -218,7 +224,7 @@
       if (!passive || !rarityPower) continue;
       effects[passive.key] = Math.min(
         PET_PASSIVE_CAPS[passive.key],
-        effects[passive.key] + rarityPower * passive.multiplier
+        effects[passive.key] + rarityPower * passive.multiplier * getPetEffectiveness(instance)
       );
     }
 
@@ -276,18 +282,62 @@
       const instance = petsByInstanceId.get(instanceId);
       const pet = instance && petsById.get(instance.kind);
       const triggers = pet && PET_PASSIVE_TRIGGERS[pet.effect];
-      const cooldownMs = pet && PET_PASSIVE_COOLDOWN_MS[pet.rarity];
-      if (!triggers?.includes(trigger) || !cooldownMs || Number(cooldowns[instanceId]) > now) continue;
+      const baseCooldownMs = pet && PET_PASSIVE_COOLDOWN_MS[pet.rarity];
+      if (!triggers?.includes(trigger) || !baseCooldownMs || Number(cooldowns[instanceId]) > now) continue;
       if (!isPetPassiveWeatherActive(pet, state.weather)) continue;
-      cooldowns[instanceId] = now + cooldownMs;
+      cooldowns[instanceId] = now + getPetPassiveCooldownMs(pet, instance);
     }
 
     state.petCooldowns = cooldowns;
     return effects;
   }
 
-  function getPetPassiveCooldownMs(pet) {
-    return PET_PASSIVE_COOLDOWN_MS[pet?.rarity] || 0;
+  function getPetLevelProgress(experience) {
+    const totalExperience = Math.max(0, Math.floor(Number(experience) || 0));
+    let level = 1;
+    let experienceAtLevel = 0;
+    while (level < PET_MAX_LEVEL) {
+      const experienceToNextLevel = level * PET_XP_PER_LEVEL;
+      if (totalExperience - experienceAtLevel < experienceToNextLevel) {
+        return {
+          level,
+          experience: totalExperience - experienceAtLevel,
+          experienceToNextLevel,
+          totalExperience,
+          maxLevel: PET_MAX_LEVEL
+        };
+      }
+      experienceAtLevel += experienceToNextLevel;
+      level += 1;
+    }
+    return {
+      level: PET_MAX_LEVEL,
+      experience: 0,
+      experienceToNextLevel: 0,
+      totalExperience,
+      maxLevel: PET_MAX_LEVEL
+    };
+  }
+
+  function getPetEffectiveness(instance) {
+    const level = getPetLevelProgress(instance?.experience).level;
+    const levelFactor = 0.55 + 0.45 * (level - 1) / (PET_MAX_LEVEL - 1);
+    const savedHunger = Number(instance?.hunger);
+    const hunger = Number.isFinite(savedHunger) ? Math.max(0, Math.min(100, savedHunger)) : 100;
+    const hungerFactor = 0.6 + 0.4 * hunger / 100;
+    return levelFactor * hungerFactor;
+  }
+
+  function getPetPassiveCooldownMs(pet, instance = {}) {
+    const baseCooldownMs = PET_PASSIVE_COOLDOWN_MS[pet?.rarity] || 0;
+    if (!baseCooldownMs) return 0;
+    const level = getPetLevelProgress(instance.experience).level;
+    const levelPenalty = (PET_MAX_LEVEL - level) / (PET_MAX_LEVEL - 1);
+    const savedHunger = Number(instance.hunger);
+    const hungerPenalty = Number.isFinite(savedHunger)
+      ? 1 - Math.max(0, Math.min(100, savedHunger)) / 100
+      : 0;
+    return Math.round(baseCooldownMs * (1 + levelPenalty * 0.5 + hungerPenalty * 0.5));
   }
 
   function getPetPassiveTriggerLabel(pet) {
@@ -327,15 +377,61 @@
     const cooldown = Math.round(getPetPassiveCooldownMs(pet) / 1000);
     const trigger = getPetPassiveTriggerLabel(pet);
     const descriptions = {
-      growth: `${trigger}, giảm thời gian cây lớn ${percent}. Hồi chiêu ${cooldown} giây.`,
-      value: `${trigger}, tăng kim cương bán được ${percent}. Hồi chiêu ${cooldown} giây.`,
-      yield: `${trigger}, có ${percent} cơ hội nhận thêm nông sản. Hồi chiêu ${cooldown} giây.`,
-      seed: `${trigger}, có ${percent} cơ hội nhận lại hạt giống. Hồi chiêu ${cooldown} giây.`,
-      hatch: `${trigger}, rút ngắn thời gian ấp trứng ${percent}. Hồi chiêu ${cooldown} giây.`,
-      xp: `${trigger}, tăng ${percent} XP cho pet trong vườn. Hồi chiêu ${cooldown} giây.`,
-      gems: `${trigger}, có ${percent} cơ hội nhận thêm 1 kim cương. Hồi chiêu ${cooldown} giây.`
+      growth: `${trigger}, giảm thời gian cây lớn tối đa ${percent}. Hiệu lực tăng theo cấp và độ no; hồi chiêu ${cooldown} giây ở cấp tối đa.`,
+      value: `${trigger}, tăng kim cương bán được tối đa ${percent}. Hiệu lực tăng theo cấp và độ no; hồi chiêu ${cooldown} giây ở cấp tối đa.`,
+      yield: `${trigger}, có tối đa ${percent} cơ hội nhận thêm nông sản. Hiệu lực tăng theo cấp và độ no; hồi chiêu ${cooldown} giây ở cấp tối đa.`,
+      seed: `${trigger}, có tối đa ${percent} cơ hội nhận lại hạt giống. Hiệu lực tăng theo cấp và độ no; hồi chiêu ${cooldown} giây ở cấp tối đa.`,
+      hatch: `${trigger}, rút ngắn thời gian ấp tối đa ${percent}. Hiệu lực tăng theo cấp và độ no; hồi chiêu ${cooldown} giây ở cấp tối đa.`,
+      xp: `${trigger}, tăng tối đa ${percent} XP cho pet trong vườn. Hiệu lực tăng theo cấp và độ no; hồi chiêu ${cooldown} giây ở cấp tối đa.`,
+      gems: `${trigger}, có tối đa ${percent} cơ hội nhận thêm 1 kim cương. Hiệu lực tăng theo cấp và độ no; hồi chiêu ${cooldown} giây ở cấp tối đa.`
     };
     return descriptions[pet.effect] || "Nội tại chưa được xác định.";
+  }
+
+  function advancePetHunger(state, now = Date.now()) {
+    if (!Array.isArray(state.pets)) return false;
+    const gardenPetIds = new Set(Array.isArray(state.gardenPetIds) ? state.gardenPetIds : []);
+    let changed = false;
+    state.pets = state.pets.map((pet) => {
+      if (!pet || typeof pet.instanceId !== "string" || !gardenPetIds.has(pet.instanceId)) return pet;
+      const lastFedAt = Number(pet.lastFedAt);
+      if (!Number.isFinite(lastFedAt) || lastFedAt <= 0 || lastFedAt > now) {
+        changed = true;
+        const savedHunger = Number(pet.hunger);
+        const hunger = Number.isFinite(savedHunger) ? Math.max(0, Math.min(100, savedHunger)) : 100;
+        return { ...pet, hunger, lastFedAt: now };
+      }
+      const elapsedHours = Math.floor((now - lastFedAt) / 3_600_000);
+      if (!elapsedHours) return pet;
+      changed = true;
+      return {
+        ...pet,
+        hunger: Math.max(0, Math.min(100, Number(pet.hunger) || 0) - elapsedHours * PET_HUNGER_PER_HOUR),
+        lastFedAt: lastFedAt + elapsedHours * 3_600_000
+      };
+    });
+    return changed;
+  }
+
+  function feedGardenPets(state, instanceIds, now = Date.now()) {
+    const requestedIds = [...new Set(Array.isArray(instanceIds) ? instanceIds : [])];
+    if (!requestedIds.length) return { error: "empty" };
+    const gardenIds = new Set(Array.isArray(state.gardenPetIds) ? state.gardenPetIds : []);
+    const petsById = new Map((Array.isArray(state.pets) ? state.pets : [])
+      .filter((pet) => pet && typeof pet.instanceId === "string")
+      .map((pet) => [pet.instanceId, pet]));
+    const selectedPets = requestedIds.map((id) => petsById.get(id));
+    if (selectedPets.some((pet, index) => !pet || !gardenIds.has(requestedIds[index]))) {
+      return { error: "not-garden" };
+    }
+    const hungryIds = new Set(selectedPets.filter((pet) => pet.hunger < 100).map((pet) => pet.instanceId));
+    if (!hungryIds.size) return { error: "already-full" };
+    if (Number(state.petFood) < hungryIds.size) return { error: "not-enough-food", required: hungryIds.size };
+    state.petFood -= hungryIds.size;
+    state.pets = state.pets.map((pet) => hungryIds.has(pet.instanceId)
+      ? { ...pet, hunger: Math.min(100, pet.hunger + PET_FEED_RESTORE), lastFedAt: now }
+      : pet);
+    return { fedCount: hungryIds.size, foodRemaining: state.petFood };
   }
 
   function getCropGrowMs(baseDuration, effects = {}) {
@@ -839,6 +935,12 @@
     weather: FARM_WEATHER,
     seeds,
     bulkHarvestCost: BULK_HARVEST_COST,
+    petMaxLevel: PET_MAX_LEVEL,
+    petXpPerLevel: PET_XP_PER_LEVEL,
+    petHungerPerHour: PET_HUNGER_PER_HOUR,
+    petFeedRestore: PET_FEED_RESTORE,
+    petFeedGemCost: PET_FEED_GEM_COST,
+    petFeedPurchaseAmount: PET_FEED_PURCHASE_AMOUNT,
     isCropExhausted,
     swapGardenPet,
     getGardenPetEffects,
@@ -847,6 +949,10 @@
     combineFarmEffects,
     applyFarmWeather,
     activateGardenPetEffects,
+    advancePetHunger,
+    feedGardenPets,
+    getPetLevelProgress,
+    getPetEffectiveness,
     getPetPassiveCooldownMs,
     getPetPassiveTriggerLabel,
     getPetPassiveWeatherLabel,
