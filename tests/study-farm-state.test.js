@@ -212,9 +212,16 @@ test("backpack inventory is display-only and sales happen in the farm market", (
 
 test("pasture has a stable pet pickup control instead of a fast moving target", () => {
   const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../study-features.js"), "utf8");
+  const styles = require("node:fs").readFileSync(require("node:path").join(__dirname, "../style.css"), "utf8");
 
   assert.match(source, /sf-pasture-pet-controls/);
   assert.match(source, /sf-pasture-pet-store/);
+  assert.match(source, /chip\.tabIndex = 0/);
+  assert.match(source, /chip\.classList\.toggle\("is-actions-visible"\)/);
+  assert.match(styles, /\.sf-pasture-pet-store \{[^}]*visibility: hidden/);
+  assert.match(styles, /\.sf-pasture-pet-chip:hover \.sf-pasture-pet-store/);
+  assert.match(styles, /\.sf-pasture-pet-chip:focus \.sf-pasture-pet-store/);
+  assert.match(styles, /\.sf-pasture-pet-chip\.is-actions-visible \.sf-pasture-pet-store/);
   assert.match(source, /44 \+ index \* 2\.5/);
   assert.match(source, /Cất .* vào ba lô/);
 });

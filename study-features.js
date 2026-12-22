@@ -3447,6 +3447,13 @@
         if (!config) return;
         const chip = node("div", undefined, "sf-pasture-pet-chip");
         chip.dataset.instanceId = instance.instanceId;
+        chip.tabIndex = 0;
+        chip.setAttribute("role", "group");
+        chip.setAttribute("aria-label", `${config.name} trong vườn. Chạm hoặc focus để hiện thao tác.`);
+        chip.addEventListener("click", (event) => {
+          if (event.target.closest("button")) return;
+          chip.classList.toggle("is-actions-visible");
+        });
         const progress = FARM_CATALOG.getPetLevelProgress(instance.experience);
         const hunger = Math.max(0, Math.min(100, Number(instance.hunger) || 0));
         const identity = node("div", undefined, "sf-pasture-pet-chip-info");

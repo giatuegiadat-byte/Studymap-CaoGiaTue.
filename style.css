@@ -4213,7 +4213,11 @@ html {
 .sf-pasture-pet-feed { display: grid; width: 31px; height: 31px; flex: 0 0 auto; place-items: center; border: 1px solid #e8ce8e; border-radius: 10px; background: linear-gradient(145deg,#fff9e7,#ffedc1); font: inherit; cursor: pointer; }
 .sf-pasture-pet-feed:hover:not(:disabled) { transform: translateY(-1px); background: #ffedb5; }
 .sf-pasture-pet-feed:disabled { opacity: .48; cursor: not-allowed; }
-.sf-pasture-pet-store { min-height: 30px; border: 1px solid #c9dcb8; border-radius: 999px; background: #eff7e7; color: #4f7047; font: inherit; font-size: .65rem; font-weight: 850; cursor: pointer; }
+.sf-pasture-pet-store { min-height: 30px; border: 1px solid #c9dcb8; border-radius: 999px; background: #eff7e7; color: #4f7047; font: inherit; font-size: .65rem; font-weight: 850; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .16s ease, visibility .16s ease; }
+.sf-pasture-pet-chip:hover .sf-pasture-pet-store,
+.sf-pasture-pet-chip:focus .sf-pasture-pet-store,
+.sf-pasture-pet-chip:focus-within .sf-pasture-pet-store,
+.sf-pasture-pet-chip.is-actions-visible .sf-pasture-pet-store { opacity: 1; visibility: visible; pointer-events: auto; }
 .sf-pasture-pet-store:hover { background: #dff2d0; border-color: #aeca96; }
 .sf-pasture-pet-store:disabled { opacity: .6; cursor: progress; }
 .sf-roaming-farm-pet:hover .sf-roaming-animal-body,

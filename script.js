@@ -777,9 +777,7 @@ async function dangNhapGoogle() {
   }
 
   try {
-    const provider = new firebase.auth.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-    await firebaseAuth.signInWithPopup(provider);
+    await firebaseAuth.signInWithPopup(taoNhaCungCapGoogle());
   } catch (error) {
     console.error("Không đăng nhập được bằng Google:", error);
     if ([
@@ -788,7 +786,7 @@ async function dangNhapGoogle() {
       "auth/web-storage-unsupported"
     ].includes(error.code)) {
       try {
-        await firebaseAuth.signInWithRedirect(new firebase.auth.GoogleAuthProvider());
+        await firebaseAuth.signInWithRedirect(taoNhaCungCapGoogle());
         return;
       } catch (redirectError) {
         console.error("Không chuyển được sang đăng nhập Google bằng chuyển hướng:", redirectError);
@@ -801,6 +799,12 @@ async function dangNhapGoogle() {
     }
     capNhatTrangThaiTaiKhoan(`Đăng nhập thất bại: ${error.message}`, true);
   }
+}
+
+function taoNhaCungCapGoogle() {
+  const provider = new firebase.auth.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  return provider;
 }
 
 async function dangNhapBangEmail() {
@@ -947,7 +951,16 @@ async function khoiTaoFirebase() {
     const emailLoginButton = document.getElementById("nut-dang-nhap-email");
     loginButton.disabled = true;
     if (emailLoginButton) emailLoginButton.disabled = true;
-    await firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+    try {
+      await firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+    } catch (localPersistenceError) {
+      console.warn("Không dùng được phiên đăng nhập dài hạn; thử lưu phiên trong trình duyệt hiện tại:", localPersistenceError);
+      try {
+        await firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.SESSION);
+      } catch (sessionPersistenceError) {
+        console.warn("Không lưu được phiên đăng nhập trong trình duyệt; tiếp tục với chế độ phiên mặc định của Firebase:", sessionPersistenceError);
+      }
+    }
     await hoanTatDangNhapBangEmail();
     firebaseAuth.onAuthStateChanged((user) => {
       void napTienDoFirebase(user?.isAnonymous ? null : user);
@@ -955,6 +968,14 @@ async function khoiTaoFirebase() {
       console.error("Không xác định được phiên đăng nhập:", error);
       capNhatTrangThaiTaiKhoan(`Không kiểm tra được đăng nhập: ${error.message}`, true);
     });
+    if (firebaseAuth.getRedirectResult) {
+      try {
+        await firebaseAuth.getRedirectResult();
+      } catch (error) {
+        console.error("Không hoàn tất được đăng nhập Google sau khi chuyển hướng:", error);
+        capNhatTrangThaiTaiKhoan(`Không hoàn tất được đăng nhập Google: ${error.message}`, true);
+      }
+    }
     loginButton.disabled = false;
     if (emailLoginButton) emailLoginButton.disabled = false;
   } catch (error) {
